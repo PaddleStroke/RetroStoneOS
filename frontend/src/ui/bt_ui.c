@@ -339,7 +339,7 @@ static void act_done(struct ui *ui, const struct hw_job_result *r)
 		if (r->status == 0)
 			/* TRANSLATORS: toast; %s is the controller's name */
 			ui_toastf(ui, _("%s connected"), B.act_name);
-		else if (act == ACT_PAIR && (strstr(r->out, "Authentication") || strstr(r->out, "PIN") ||
+		else if (act == ACT_PAIR && !audio && (strstr(r->out, "Authentication") || strstr(r->out, "PIN") ||
 					     strstr(r->out, "asskey")))
 			/* TRANSLATORS: message; pairing without a PIN failed (some pads,
 			 * e.g. a PlayStation 3 pad, must be paired with a USB cable or

@@ -6,7 +6,9 @@
 #   rsos-bt list FILE     write the devices BlueZ knows to FILE (replaced
 #                         atomically), one per line: "MAC<TAB>state<TAB>name",
 #                         state = connected, paired or found (seen by the
-#                         scan, with a name: nameless ones are left out).
+#                         scan, with a name: nameless ones are left out,
+#                         except headphones, listed as "Headphones" and the
+#                         end of their address).
 #                         An optional 4th field holds extras, a comma-separated
 #                         list of key=value (readers ignore unknown keys):
 #                         battery=85 (BlueZ "Battery Percentage", for a
@@ -19,7 +21,9 @@
 #                         itself after RSOS_BT_SCAN_S seconds, default 300) /
 #                         stop it
 #   rsos-bt pair MAC      stop the scan, pair (Just Works, no PIN), trust,
-#                         connect
+#                         connect, all in one bluetoothctl session: some
+#                         headphones drop a pairing whose agent has left
+#                         before they are connected (Bose QC35 II)
 #   rsos-bt connect MAC   connect a paired device
 #   rsos-bt disconnect MAC
 #   rsos-bt forget MAC    remove the pairing (and the device)
@@ -37,7 +41,7 @@ SCAN_S=${RSOS_BT_SCAN_S:-300}
 DAEMON_PID=${RSOS_BT_DAEMON_PID:-/run/rsos-net/bluetoothd.pid}
 PATH=${RSOS_BT_PATH:-/usr/bin:/usr/sbin:/bin:/sbin}
 export PATH
-KINDS=$RUN_DIR/kinds   # MAC<TAB>audio|other cache (bluetoothctl info is slow)
+KINDS=$RUN_DIR/kinds   # MAC<TAB>audio|other|maybe cache (bluetoothctl info is slow)
 
 ESC=$(printf '\033')
 TAB=$(printf '\t')
@@ -75,16 +79,27 @@ devices() {
 # kind MAC: "audio" for an A2DP sink (headphones, speaker), "other" for the
 # rest, empty while BlueZ does not know yet (no UUIDs or icon, e.g. a device
 # the scan has just seen). Known answers are cached: the list runs every 1.5 s.
+# "maybe": services but no input icon. Headphones look like that at first (a
+# Bose QC35 II shows only its LE services until it is paired), so
+# "kind MAC now", for paired devices, asks again.
 kind() {
 	k=$(grep "^$1$TAB" "$KINDS" 2> /dev/null | cut -f2)
-	if [ -z "$k" ]; then
+	if [ -z "$k" ] || { [ "$k" = maybe ] && [ "$2" = now ]; }; then
+		was=$k
+		k=
 		info=$(btctl info "$1")
 		if echo "$info" | grep -qi 'UUID:.*\(Audio Sink\|0000110b-\)\|Icon: audio-'; then
 			k=audio
-		elif echo "$info" | grep -q 'UUID:\|Icon:'; then
+		elif echo "$info" | grep -q 'Icon: input-'; then
 			k=other
+		elif echo "$info" | grep -q 'UUID:\|Icon:'; then
+			k=maybe
 		fi
-		[ -n "$k" ] && mkdir -p "$RUN_DIR" 2> /dev/null && printf '%s\t%s\n' "$1" "$k" >> "$KINDS"
+		if [ -n "$k" ] && [ "$k" != "$was" ]; then
+			mkdir -p "$RUN_DIR" 2> /dev/null
+			[ -z "$was" ] || sed -i "/^$1$TAB/d" "$KINDS"
+			printf '%s\t%s\n' "$1" "$k" >> "$KINDS"
+		fi
 	fi
 	echo "$k"
 }
@@ -94,11 +109,29 @@ bt_running() {
 	[ -f "$DAEMON_PID" ] && kill -0 "$(cat "$DAEMON_PID")" 2> /dev/null
 }
 
+# probe_nameless: ask BlueZ what one device without a name is; one per list,
+# in turn (info takes a moment and a flat has dozens of nameless beacons)
+probe_nameless() {
+	devices | while read -r mac name; do
+		nameless "$mac" "$name" && ! grep -q "^$mac$TAB" "$KINDS" 2> /dev/null && echo "$mac"
+	done > "$RUN_DIR/nameless" 2> /dev/null
+	n=$(wc -l < "$RUN_DIR/nameless" 2> /dev/null)
+	[ "${n:-0}" -gt 0 ] || return 0
+	kind "$(sed -n "$(($(date +%s) / 2 % n + 1))p" "$RUN_DIR/nameless")" > /dev/null
+}
+
+# BlueZ names a device without a name after its address (AA-BB-CC-DD-EE-FF)
+nameless() {
+	[ -z "$2" ] || [ "$(echo "$2" | tr '-' ':' | tr 'a-f' 'A-F')" = "$(echo "$1" | tr 'a-f' 'A-F')" ]
+}
+
 list() {
 	out=$1
 	[ -n "$out" ] || die "usage: rsos-bt list FILE"
 	tab=$(printf '\t')
 	if bt_running; then
+		mkdir -p "$RUN_DIR" 2> /dev/null
+		probe_nameless
 		paired=$(devices Paired | cut -d' ' -f1)
 		conn=$(devices Connected | cut -d' ' -f1)
 		devices | while read -r mac name; do
@@ -110,15 +143,18 @@ list() {
 			elif echo "$paired" | grep -qix "$mac"; then
 				st=paired
 			else
-				# BlueZ names a device without a name after its address
-				# (AA-BB-CC-DD-EE-FF): nothing the player can recognise
-				[ -z "$name" ] && continue
-				[ "$(echo "$name" | tr '-' ':' | tr 'a-f' 'A-F')" = \
-					"$(echo "$mac" | tr 'a-f' 'A-F')" ] && continue
+				# nothing the player can recognise, unless it is known
+				# to be headphones
+				if nameless "$mac" "$name"; then
+					grep -q "^$mac${TAB}audio" "$KINDS" 2> /dev/null || continue
+					name="Headphones ${mac#??:??:??:??:}"
+				fi
 				st=found
 			fi
 			# audio=headphones: an A2DP sink (headphones, speaker)
-			[ "$(kind "$mac")" = audio ] && extra=${extra:+$extra,}audio=headphones
+			now=now
+			[ $st = found ] && now=
+			[ "$(kind "$mac" $now)" = audio ] && extra=${extra:+$extra,}audio=headphones
 			printf '%s%s%s%s%s%s\n' "$mac" "$tab" "$st" "$tab" "$name" "${extra:+$tab$extra}"
 			extra=
 		done > "$out.tmp"
@@ -133,7 +169,7 @@ list() {
 sink() {
 	bt_running || return 1
 	for mac in $(devices Connected | cut -d' ' -f1); do
-		[ "$(kind "$mac")" = audio ] && return 0
+		[ "$(kind "$mac" now)" = audio ] && return 0
 	done
 	return 1
 }
@@ -158,9 +194,29 @@ scan_on() {
 	echo $! > "$RUN_DIR/scan.pid"
 }
 
+# connect_audio MAC: the A2DP sink profile by name. A plain connect picks
+# Bluetooth LE or classic by itself for headphones that have both, and LE
+# carries no sound. The first page after a scan often goes unanswered.
+connect_audio() {
+	dev=/org/bluez/hci0/dev_$(echo "$1" | tr ':a-f' '_A-F')
+	n=0
+	while [ $n -lt 3 ]; do
+		msg=$(dbus-send --system --print-reply --reply-timeout=15000 --dest=org.bluez "$dev" \
+			org.bluez.Device1.ConnectProfile string:0000110b-0000-1000-8000-00805f9b34fb 2>&1) && return 0
+		case $msg in *AlreadyConnected*) return 0 ;; esac
+		n=$((n + 1))
+		sleep 1
+	done
+	die "not connected: $(echo "$msg" | head -n 1)"
+}
+
 # connect_wait MAC: connect, then up to 5 s for "Connected: yes" (a classic
 # pad can also connect by itself right after pairing)
 connect_wait() {
+	if [ "$(kind "$1" now)" = audio ]; then
+		connect_audio "$1"
+		return
+	fi
 	has "$1" Connected && return 0
 	msg=$(btctl --timeout 20 connect "$1" | grep -i 'fail\|error\|not available' | tail -n 1)
 	i=0
@@ -172,14 +228,68 @@ connect_wait() {
 	die "not connected${msg:+: $msg}"
 }
 
+# await TENTHS PATTERN: until the session's output has PATTERN
+await() {
+	i=0
+	while [ $i -lt "$1" ]; do
+		grep -qi "$2" "$SESSION" 2> /dev/null && return 0
+		usleep 100000 2> /dev/null || sleep 0.1
+		i=$((i + 1))
+	done
+	return 1
+}
+
+# pair_session MAC: pair, trust and connect from one bluetoothctl, whose
+# agent (NoInputNoOutput: Just Works, no PIN to type) stays until the end
+pair_session() {
+	SESSION=$RUN_DIR/pair.out
+	mkdir -p "$RUN_DIR" || die "cannot create $RUN_DIR"
+	: > "$SESSION"
+	{
+		await 50 'agent registered'
+		echo "pair $1"
+		if await 300 'pairing successful\|failed to pair\|not available'; then
+			if grep -qi 'pairing successful' "$SESSION"; then
+				echo "trust $1"
+				await 20 'trust succeeded'
+				echo "connect $1"
+				await 200 'connection successful\|failed to connect'
+				sleep 1
+			fi
+		fi
+		echo quit
+	} | bluetoothctl --agent NoInputNoOutput > "$SESSION" 2>&1
+	msg=$(sed "s/$ESC\[[0-9;]*m//g; s/\r//g; s/^.*\(Failed to\)/\1/" "$SESSION" |
+		grep -i 'fail\|error\|not available' | tail -n 1)
+	has "$1" Paired
+}
+
+# find_classic MAC: forget what the scan saw and look for it over classic
+# Bluetooth only. Headphones also advertise over Bluetooth LE, and pairing
+# there gives no sound.
+find_classic() {
+	btctl remove "$1" > /dev/null
+	bluetoothctl --timeout 20 scan bredr < /dev/null > /dev/null 2>&1 &
+	s=$!
+	i=0
+	while [ $i -lt 15 ]; do
+		btctl info "$1" | grep -q 'Class:' && break
+		sleep 1
+		i=$((i + 1))
+	done
+	kill $s 2> /dev/null
+	[ $i -lt 15 ]
+}
+
 pair() {
 	bt_running || die "Bluetooth is off"
 	scan_off
 	if ! has "$1" Paired; then
-		# NoInputNoOutput: Just Works pairing, no PIN to type (pads have none)
-		msg=$(btctl --agent NoInputNoOutput --timeout 30 pair "$1" |
-			grep -i 'fail\|error\|not available' | tail -n 1)
-		has "$1" Paired || die "pairing failed${msg:+: $msg}"
+		k=$(kind "$1" now)
+		if ! pair_session "$1"; then
+			[ "$k" = audio ] && find_classic "$1" && pair_session "$1" ||
+				die "pairing failed${msg:+: $msg}"
+		fi
 	fi
 	btctl trust "$1" > /dev/null
 	has "$1" Trusted || die "cannot trust $1"
