@@ -89,10 +89,12 @@ port("goport", "ok-port.tar", base)
 port("failport", "fail-port.tar", dict(base, dest="failgame"))
 port("slowport", "slow-port.tar", dict(base, dest="slowgame"))
 port("copyport", "copy-port.tar", dict(base, mode="copy", dest="copygame", copy_as="data/rom.z64", output=[]))
-import tarfile
-with tarfile.open(f"{W}/e/ok-port.tar.zst", "w:zst", format=tarfile.USTAR_FORMAT) as t:
+import subprocess, tarfile
+# the zstd program: tarfile's own "w:zst" needs Python 3.14
+with tarfile.open(f"{W}/zstdport.tar", "w", format=tarfile.USTAR_FORMAT) as t:
     for n in ("install", "extract"):
         t.add(f"{W}/pk/ok/{n}", arcname=n)
+subprocess.run(["zstd", "-q", "-f", f"{W}/zstdport.tar", "-o", f"{W}/e/ok-port.tar.zst"], check=True)
 port("zstdport", "ok-port.tar.zst", dict(base, dest="zstdgame"))
 EOF
 python3 "$MC" --entries "$W/e" --base-url "$BASE" -o "$W/out" --key "$W/store.key" --mkupdate "$MK" > /dev/null

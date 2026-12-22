@@ -23,9 +23,10 @@ def sha256_file(path):
 
 
 def unpacked_size(path):
-    """Sum of the file sizes of a tar (plain, or .tar.zst with Python 3.14's tarfile)."""
+    """Sum of the file sizes of a tar, plain or .tar.zst (through the zstd program: tarfile reads zstd from Python 3.14)."""
     total = 0
-    with tarfile.open(path) as t:
+    zstd = subprocess.Popen(["zstd", "-dcq", path], stdout=subprocess.PIPE) if path.endswith(".zst") else None
+    with tarfile.open(fileobj=zstd.stdout, mode="r|") if zstd else tarfile.open(path) as t:
         for m in t:
             if not (m.isfile() or m.isdir()):
                 raise SystemExit(f"{path}: {m.name} is not a plain file or folder")
@@ -33,6 +34,10 @@ def unpacked_size(path):
                 raise SystemExit(f"{path}: unsafe name {m.name}")
             if m.isfile():
                 total += m.size
+    if zstd:
+        zstd.stdout.read()
+        if zstd.wait() != 0:
+            raise SystemExit(f"{path}: zstd cannot unpack it")
     return total
 
 
