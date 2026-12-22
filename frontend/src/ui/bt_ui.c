@@ -30,6 +30,7 @@ enum { ACT_NONE = 0, ACT_PAIR, ACT_CONNECT, ACT_DISCONNECT, ACT_FORGET };
 
 #define BT_MAX 32
 #define BT_LIST_MS 1500
+#define BT_RETRY_MS 2000        /* the scan did not start: Bluetooth is still coming up after the boot */
 #define BT_SCAN_MS 60000        /* scan on again (the helper's scan stops after 5 min) */
 
 struct btdev {
@@ -379,8 +380,10 @@ bool bt_job_done(struct ui *ui, const struct hw_job_result *r)
 {
 	switch (r->tag) {
 	case UI_JOB_BT_SCAN:
-		if (r->status != 0)
+		if (r->status != 0) {
 			LOGW("bt: scan: %s", r->out);
+			B.next_scan = ui->now + BT_RETRY_MS;
+		}
 		return true;
 	case UI_JOB_BT_ACT:
 		act_done(ui, r);
