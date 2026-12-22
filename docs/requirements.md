@@ -211,7 +211,7 @@ The kernel has `RTC_DRV_SUNXI=y` (sunxi_defconfig), and `RTC_HCTOSYS` sets the c
 
 | Item | Status | Pri | How |
 |---|---|---|---|
-| RTC runs on the external crystal | M | P1 | TODO(hw): check that LOSC_CTRL (0x01c20c00) bit 0 = external 32k after boot. Measure drift over 24 h. The internal RC is ±30% |
+| RTC runs on the external crystal | M | P1 | Kernel patch 0007 sets LOSC_CTRL (0x01c20d00) bit 0: it was 0 (internal RC, 2% slow) on the device. The patched driver sets it on the device. TODO(hw): measure the drift over 24 h |
 | Invalid-clock fallback | M | P1 | At shutdown and every 10 min, save the time to `/data/rsos/clock`. At boot, if the RTC is earlier than that (reset to its epoch after a dead battery), set the clock from the file and flag it "unset". Onion does the same on RTC-less devices |
 | Timezone | M | P1 | A POSIX `TZ=` string in settings (no tzdata package). The UI offers ~40 zones |
 | Manual date/time screen | M | P1 | Set the clock, then `hwclock -w` (BusyBox) |

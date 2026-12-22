@@ -12,6 +12,7 @@ Patches for Linux 6.18.54 in `buildroot-external/board/retrostone2/patches/linux
 | 0004 | `exfat: plug the queue around the directory read-ahead` | See below |
 | 0005 | `clk: sunxi-ng: a10: register the CCU driver at subsys_initcall` | See below |
 | 0006 | `drm/sun4i: frontend: route the scaled picture to the backend that uses it` | Compiles, untested on hardware (HDMI on TCON1, panel safety) |
+| 0007 | `rtc: sunxi: run the 32 kHz clock from the crystal` | Tested on hardware (RetroStone2 Pro) |
 
 **Build checks.** Each patch applies with `patch -p1` on a clean v6.18.54 tree. The series builds with `sunxi_defconfig`
 plus `linux.fragment` and `linux-patches.fragment` (zImage and modules), and `drivers/gpu/drm/sun4i/` builds with `W=1`,
@@ -325,6 +326,14 @@ backend side needs no change: a layer's video channel select (`ATTCTL_REG0` bit 
 backend's id on every frontend plane update, right after `sun4i_frontend_init()` (a runtime resume resets the block).
 On be0 it writes the reset value again: the LCD path is unchanged. Status: compiles (built into the
 `retrostoneos-dev-20260928-lcdsafe` image), TODO(hw): the scaled game on HDMI (display-design.md §10).
+
+## Patch 0007: rtc: sunxi: run the 32 kHz clock from the crystal
+
+The A20's LOSC runs from the internal RC oscillator after a power-on and nothing selected the crystal (LOSC_CTRL
+0x01c20d00 read 0x4000). CLK_OUT_A passes that clock to the AP6210, whose Bluetooth half then often received nothing
+([bluetooth-audio.md](bluetooth-audio.md)). The RTC driver now selects the crystal in its probe. Tested by writing the
+same register with `devmem` on the console: 100.0 % of nominal speed instead of 98.0 %, and no deaf start any more. On the
+patched kernel, clearing the bit and binding the driver again (`/sys/bus/platform/drivers/sunxi-rtc/`) sets it back.
 
 ## RetroStone1 0002: drm/sun4i: add the H3 TV encoder (composite output)
 
