@@ -57,6 +57,7 @@
 #include <linux/input-event-codes.h>
 #include <linux/watchdog.h>
 
+#include "audio/audio.h"
 #include "board.h"
 #include "display.h"
 #include "font8x8.h"
@@ -2380,8 +2381,9 @@ static int launch_native(const struct ui_launch *req)
 {
 	char dir[PATH_MAX], home[PATH_MAX], e_home[PATH_MAX + 8], e_cfg[PATH_MAX + 32];
 	char e_data[PATH_MAX + 32], e_dir[PATH_MAX + 16], e_lang[64], e_pads[PATH_MAX + 40];
-	const char *env[12];
+	const char *env[14];
 	const char *slash;
+	struct settings *s;
 	bool suspended;
 	int r, exit_code = -1, ne = 0, ret = 0;
 
@@ -2410,6 +2412,14 @@ static int launch_native(const struct ui_launch *req)
 	/* SDL games: straight to KMS and ALSA, no window system here */
 	env[ne++] = "SDL_VIDEODRIVER=kmsdrm";
 	env[ne++] = "SDL_AUDIODRIVER=alsa";
+	/* Bluetooth headphones connected now: the game plays to them, as an
+	 * emulator does (host.c). SDL opens $AUDIODEV instead of the card. */
+	s = settings_open(M.settings_path);
+	if (settings_get_bool(s, "audio_bluetooth", true) && audio_bt_ready("plug:bluealsa")) {
+		env[ne++] = "AUDIODEV=plug:bluealsa";
+		mlog("native game: sound to the Bluetooth headphones");
+	}
+	settings_close(s);
 	/* the pads set up in Settings > Controls, in the layout SDL games
 	 * expect for their kind (an N64 pad's C buttons on the right stick);
 	 * a file of its own, as the launchers set SDL_GAMECONTROLLERCONFIG */

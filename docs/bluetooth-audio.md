@@ -30,6 +30,9 @@ when none is connected. That failure is the routing rule:
 
 1. `audio_open()` first tries `plug:bluealsa` (`plug` converts the 48 kHz S16 stereo the host writes to whatever
    rate the codec negotiated; 48 kHz is mandatory for an SBC sink, so normally nothing is converted).
+   `/etc/alsa/conf.d/21-rsos-bluealsa.conf` holds the link at 48 kHz stereo. Without it the plug-in moves the
+   headphones to the rate a program asks for: Super Mario 64 opens 32 kHz, and a Bose QC35 II then stopped
+   answering, so the link timed out 20 s later (HCI reason 0x08) and the game stayed silent.
 2. If it opens, the stream is Bluetooth: the buffer is at least `latency_bt_ms` (120 ms, `audio.h`), because
    A2DP delivers in chunks.
 3. If it does not (Bluetooth off, no `bluealsa` daemon, headphones not connected), the existing choice applies,
@@ -44,10 +47,9 @@ the host then reopens on the card (`audio_lost()` in `audio_process()`) and stay
 Headphones that connect *during* a game are picked up at the next open (game start, or return from the menu);
 switching mid-game would need a periodic probe and a pacing reset, which is left out of the prototype.
 
-Native SDL2 ports (not on `main` yet) are separate processes: the launcher should do the same, i.e. export
-`SDL_AUDIODRIVER=alsa` and `AUDIODEV=plug:bluealsa` when `rsos-bt sink` exits 0, and the card's `plughw:` device
-otherwise (`board_get()->audio_internal_dev`). The decision is taken once at launch: a game that is already
-running keeps its device.
+Native SDL2 ports are separate processes: `launch_native()` (`main.c`) opens `plug:bluealsa` once as a test
+(`audio_bt_ready()`) and, when that works, starts the port with `AUDIODEV=plug:bluealsa`, which SDL's ALSA backend
+opens instead of the card. The decision is taken once at launch: a game that is already running keeps its device.
 
 ## Pairing screen and rsos-bt
 

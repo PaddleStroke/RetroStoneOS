@@ -134,6 +134,16 @@ static int setup(snd_pcm_t *pcm, int latency_ms, int periods)
 	return 0;
 }
 
+bool audio_bt_ready(const char *dev)
+{
+	snd_pcm_t *pcm;
+
+	if (snd_pcm_open(&pcm, dev, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) < 0)
+		return false;
+	snd_pcm_close(pcm);
+	return true;
+}
+
 int audio_open(const struct audio_config *cfg, enum audio_output out, int prefill_ms)
 {
 	const char *dev;
