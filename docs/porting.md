@@ -143,6 +143,7 @@ without it on a fake sysfs tree. It also parses every other `board/*/rootfs-over
 | `wifi_sdio_host`, `wifi_sdio_driver` | rsos-net | SDIO host device (and its platform driver) that is unbound to power the WiFi chip down | none (only the module is loaded/unloaded) | `1c12000.mmc`, `sunxi-mmc` | none |
 | `eth_modules` | rsos-net | Ethernet modules to load | none (built-in driver) | `dwmac-sunxi sun4i-emac` | none (GENET built in) |
 | `bt_module` | rsos-net | Bluetooth UART driver module | `hci_uart` | `hci_uart` | `hci_uart` |
+| `bt_mac` | rsos-net | `sid`: the same for a Bluetooth controller that has only its chip's placeholder address (Linux does not use it otherwise): the WiFi MAC + 1 | none (the controller's own) | `sid` | none |
 | `wifi_mac` | rsos-net | `sid`: set a stable, locally administered WiFi MAC derived from the SoC ID (`/sys/bus/nvmem/devices/*sid*/nvmem`) before the interface goes up, for a chip whose nvram has no real MAC | none (the driver's MAC) | `sid` | none (the Pi firmware provides the MAC) |
 
 `board-sh-test.sh` in `board/common/tests/` checks how `board.sh` finds the system disk (`mmcblk0p2`, `sda2`,

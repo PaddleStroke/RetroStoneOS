@@ -42,6 +42,11 @@ RUN_DIR=/run/rsos-net
 #                     dwmac-sunxi, and sun4i-emac in case the PHY is on the
 #                     EMAC); unset: none (a built-in driver)
 #   bt_module         Bluetooth UART driver module (hci_uart, + btbcm)
+#   bt_mac            "sid": give the Bluetooth controller its own address,
+#                     derived like wifi_mac, when it has only its chip's
+#                     placeholder (BCM20702A1 20:70:02:A0:00:00): Linux leaves
+#                     such a controller unconfigured and nothing can be
+#                     searched or paired; unset: the controller's own
 #   wifi_mac          "sid": give the WiFi interface a stable, locally
 #                     administered MAC derived from the SoC's unique ID
 #                     (nvmem "sunxi-sid"; the AP6210 nvram carries the
@@ -146,14 +151,18 @@ udhcpc_start() {
 # the SoC ID and the interface name. Set while the interface is down.
 # TODO(hw): check that the SID is readable and that brcmfmac keeps the
 # address (ip link show wlan0; the router's lease list).
-wifi_mac() {
-	[ "$RSOS_BOARD_WIFI_MAC" = sid ] || return 0
-	for _n in /sys/bus/nvmem/devices/*sid*/nvmem; do
+sid_mac() {
+	for _n in ${RSOS_NVMEM:-/sys/bus/nvmem/devices}/*sid*/nvmem; do
 		[ -r "$_n" ] && break
 	done
-	[ -r "$_n" ] || { msg "no SoC ID (nvmem sunxi-sid), keeping the driver's MAC"; return 0; }
+	[ -r "$_n" ] || return 1
 	_h=$({ dd if="$_n" bs=16 count=1 2> /dev/null; echo "$WIFI_IF"; } | md5sum)
-	_m=$(echo "$_h" | sed 's/^\(..\)\(..\)\(..\)\(..\)\(..\).*/02:\1:\2:\3:\4:\5/')
+	echo "$_h" | sed 's/^\(..\)\(..\)\(..\)\(..\)\(..\).*/02:\1:\2:\3:\4:\5/'
+}
+
+wifi_mac() {
+	[ "$RSOS_BOARD_WIFI_MAC" = sid ] || return 0
+	_m=$(sid_mac) || { msg "no SoC ID (nvmem sunxi-sid), keeping the driver's MAC"; return 0; }
 	ip link set "$WIFI_IF" address "$_m" || msg "could not set the MAC address $_m"
 }
 
@@ -259,6 +268,24 @@ eth_status() {
 }
 
 # ----------------------------------------------------------- Bluetooth
+# board.ini bt_mac = sid: the WiFi address + 1 in the last byte. Only for a
+# controller Linux left unconfigured, which bluetoothd does not offer ("No
+# default controller available"); mgmt sets the address and bluetoothd then
+# finds the controller. It lasts until the chip is powered down (bt off).
+bt_address() {
+	[ "$RSOS_BOARD_BT_MAC" = sid ] || return 0
+	_m=$(sid_mac) || { msg "no SoC ID (nvmem sunxi-sid): Bluetooth has no address"; return 0; }
+	_m=${_m%:*}:$(printf '%02x' $(((0x${_m##*:} + 1) & 255)))
+	_i=0
+	while [ $_i -lt 5 ]; do
+		bluetoothctl --timeout 3 show < /dev/null 2>&1 | grep -q 'Powered:' && return 0
+		bluetoothctl --timeout 3 mgmt.public-addr "$_m" < /dev/null > /dev/null 2>&1
+		sleep 1
+		_i=$((_i + 1))
+	done
+	msg "the Bluetooth controller did not take the address $_m"
+}
+
 bt_on() {
 	mkdir -p "$RUN_DIR"
 	modprobe "$BT_MODULE" || return 1
@@ -278,6 +305,7 @@ bt_on() {
 	if [ ! -f "$RUN_DIR/bluetoothd.pid" ]; then
 		"$BLUETOOTHD" -n > /dev/null 2>&1 9>&- &
 		echo $! > "$RUN_DIR/bluetoothd.pid"
+		bt_address > /dev/null 2>&1 9>&- &
 	fi
 	# Bluetooth headphones: the bluealsa daemon serves the "bluealsa" ALSA PCM (A2DP
 	# source only: no headset / hands-free). It waits for bluetoothd itself.
