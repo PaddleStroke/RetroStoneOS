@@ -958,7 +958,9 @@ ASAN_LDFLAGS  ?= -fsanitize=address,undefined
 # Reports also go to files (log_path): one from a process whose exit status
 # no check looks at (a game child, a helper) still fails the run.
 ASAN_REPORTS   = $(abspath $(ASAN_BUILDDIR))/sanitizer-report
-ASAN_ENV       = ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_sigill=0:log_path=$(ASAN_REPORTS) \
+# RSOS_NO_RLIMIT: rsos-store limits the address space of a port's extractor,
+# and the sanitizer's shadow memory does not fit (make check keeps the limit).
+ASAN_ENV       = RSOS_NO_RLIMIT=1 ASAN_OPTIONS=detect_leaks=1:detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1:handle_segv=0:handle_sigbus=0:handle_sigfpe=0:handle_sigill=0:log_path=$(ASAN_REPORTS) \
 	UBSAN_OPTIONS=print_stacktrace=1:halt_on_error=1:log_path=$(ASAN_REPORTS)
 check-asan:
 	@mkdir -p $(ASAN_BUILDDIR) && rm -f $(ASAN_REPORTS)*
