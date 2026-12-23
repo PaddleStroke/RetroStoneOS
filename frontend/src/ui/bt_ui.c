@@ -50,7 +50,9 @@ static struct {
 	bool listing;                   /* a list job runs */
 	int act;                        /* the action that runs (ACT_*) */
 	char act_mac[18], act_name[80];
+	bool act_audio;                 /* ... on headphones (pairing can take them off the list) */
 	int64_t next_scan;
+	int scan_job;                   /* the last "scan on" while it runs */
 	char dlg_mac[18], dlg_name[80]; /* the device of the open dialog */
 	bool dlg_connected;
 } B;
@@ -69,10 +71,14 @@ static int run(struct ui *ui, const char *a1, const char *a2, int tag)
 
 static void scan(struct ui *ui, bool on)
 {
-	if (run(ui, "scan", on ? "on" : "off", UI_JOB_BT_SCAN) < 0)
+	int id = run(ui, "scan", on ? "on" : "off", UI_JOB_BT_SCAN);
+
+	if (id < 0)
 		LOGW("bt: cannot run %s", ui->cfg.bt_helper);
-	if (on)
+	if (on) {
 		B.next_scan = ui->now + BT_SCAN_MS;
+		B.scan_job = id;
+	}
 }
 
 /* the extras "key=value,key=value": the keys known here, others are ignored */
@@ -240,6 +246,10 @@ static void start_act(struct ui *ui, int act, const char *mac, const char *name)
 	B.act = act;
 	strlcpy_(B.act_mac, mac, sizeof(B.act_mac));
 	strlcpy_(B.act_name, name, sizeof(B.act_name));
+	B.act_audio = false;
+	for (int i = 0; i < B.n; i++)
+		if (!strcmp(B.dev[i].mac, mac))
+			B.act_audio = B.dev[i].audio;
 	if (act == ACT_PAIR)
 		/* TRANSLATORS: toast; %s is the controller's name */
 		ui_toastf(ui, _("Pairing %s..."), name);
@@ -310,12 +320,13 @@ void bt_devices_open(struct ui *ui)
 static void act_done(struct ui *ui, const struct hw_job_result *r)
 {
 	int act = B.act;
-	bool audio = false;
+	bool audio = B.act_audio;
 
 	B.act = 0;
+	/* known as headphones only since: pairing looked at them again */
 	for (int i = 0; i < B.n; i++)
-		if (!strcmp(B.dev[i].mac, B.act_mac))
-			audio = B.dev[i].audio;
+		if (!strcmp(B.dev[i].mac, B.act_mac) && B.dev[i].audio)
+			audio = true;
 	if (r->status != 0)
 		LOGW("bt: %s: %s", B.act_mac, r->out);
 	/* shown at once, before the next list */
@@ -383,6 +394,12 @@ bool bt_job_done(struct ui *ui, const struct hw_job_result *r)
 		if (r->status != 0) {
 			LOGW("bt: scan: %s", r->out);
 			B.next_scan = ui->now + BT_RETRY_MS;
+		}
+		if (r->id == B.scan_job) {
+			B.scan_job = 0;
+			/* the screen was closed meanwhile: its "scan off" may have come first */
+			if (!B.m)
+				scan(ui, false);
 		}
 		return true;
 	case UI_JOB_BT_ACT:

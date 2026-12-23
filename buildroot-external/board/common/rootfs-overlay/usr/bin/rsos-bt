@@ -56,6 +56,15 @@ btctl() {
 	bluetoothctl "$@" < /dev/null 2>&1 | sed "s/$ESC\[[0-9;]*m//g; s/\r//g"
 }
 
+# btctl_in SECONDS COMMAND...: btctl, ended after SECONDS. Not with bluetoothctl's
+# own --timeout: with it, BlueZ 5.79 always stays that long, also when the
+# command is done or has failed.
+btctl_in() {
+	secs=$1
+	shift
+	timeout "$secs" bluetoothctl "$@" < /dev/null 2>&1 | sed "s/$ESC\[[0-9;]*m//g; s/\r//g"
+}
+
 valid_mac() {
 	echo "$1" | grep -qx '[0-9A-Fa-f][0-9A-Fa-f]\(:[0-9A-Fa-f][0-9A-Fa-f]\)\{5\}'
 }
@@ -188,6 +197,14 @@ scan_on() {
 	if [ -f "$RUN_DIR/scan.pid" ] && kill -0 "$(cat "$RUN_DIR/scan.pid")" 2> /dev/null; then
 		return 0
 	fi
+	# Just after Bluetooth was switched on there is no controller yet, and the
+	# scan below would wait without searching: fail, the caller tries again.
+	# "scan off" and "pair" end this process when they come meanwhile.
+	echo $$ > "$RUN_DIR/scan.pid"
+	if ! btctl_in 3 show | grep -q 'Powered: yes'; then
+		rm -f "$RUN_DIR/scan.pid"
+		die "no controller yet"
+	fi
 	# Discovery belongs to the bluetoothctl that asked for it: it stops when
 	# that process exits (killed by "scan off", or after SCAN_S seconds).
 	bluetoothctl --timeout "$SCAN_S" scan on < /dev/null > /dev/null 2>&1 &
@@ -218,7 +235,7 @@ connect_wait() {
 		return
 	fi
 	has "$1" Connected && return 0
-	msg=$(btctl --timeout 20 connect "$1" | grep -i 'fail\|error\|not available' | tail -n 1)
+	msg=$(btctl_in 20 connect "$1" | grep -i 'fail\|error\|not available' | tail -n 1)
 	i=0
 	while [ $i -lt 10 ]; do
 		has "$1" Connected && return 0
@@ -278,7 +295,8 @@ find_classic() {
 		i=$((i + 1))
 	done
 	kill $s 2> /dev/null
-	[ $i -lt 15 ]
+	[ $i -lt 15 ] || return 1
+	kind "$1" now > /dev/null       # its class says what it is
 }
 
 pair() {
@@ -287,8 +305,11 @@ pair() {
 	if ! has "$1" Paired; then
 		k=$(kind "$1" now)
 		if ! pair_session "$1"; then
-			[ "$k" = audio ] && find_classic "$1" && pair_session "$1" ||
-				die "pairing failed${msg:+: $msg}"
+			# "maybe": headphones that have shown only their LE services
+			case $k in
+			audio | maybe) find_classic "$1" && pair_session "$1" ;;
+			*) false ;;
+			esac || die "pairing failed${msg:+: $msg}"
 		fi
 	fi
 	btctl trust "$1" > /dev/null
