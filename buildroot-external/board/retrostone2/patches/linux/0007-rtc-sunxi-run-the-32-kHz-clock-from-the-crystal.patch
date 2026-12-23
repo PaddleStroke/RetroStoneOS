@@ -1,0 +1,56 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: RetroStoneOS <noreply@8bcraft.com>
+Date: Tue, 22 Dec 2026 12:00:00 +0200
+Subject: [PATCH] rtc: sunxi: run the 32 kHz clock from the crystal
+
+After a power-on the A10/A20 runs its 32 kHz clock (LOSC) from the
+internal RC oscillator, and nothing in U-Boot or Linux selects the
+crystal. On the RetroStone2 that clock is about 2 % slow and drifts.
+
+It is not only the RTC's: CLK_OUT_A passes it on to the AP6210 as the
+32.768 kHz low power clock of WiFi and Bluetooth. With the RC oscillator
+the Bluetooth half often comes up deaf: every command succeeds, but it
+receives nothing until its next reset. With the crystal it does not.
+
+Select the crystal when the RTC driver is probed. The automatic switch
+stays enabled: the hardware goes back to the RC oscillator when the
+crystal does not run. Read the register back, and warn when the crystal
+was not selected.
+---
+ drivers/rtc/rtc-sunxi.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
+
+--- a/drivers/rtc/rtc-sunxi.c
++++ b/drivers/rtc/rtc-sunxi.c
+@@ -19,8 +19,12 @@
+ #include <linux/types.h>
+ 
+ #define SUNXI_LOSC_CTRL				0x0000
++#define SUNXI_LOSC_CTRL_KEY			(0x16aa << 16)
++#define SUNXI_LOSC_CTRL_AUTO_SWT_EN		BIT(14)
+ #define SUNXI_LOSC_CTRL_RTC_HMS_ACC		BIT(8)
+ #define SUNXI_LOSC_CTRL_RTC_YMD_ACC		BIT(7)
++#define SUNXI_LOSC_CTRL_EXT_GSM_MID		(2 << 2)
++#define SUNXI_LOSC_CTRL_EXT_OSC			BIT(0)
+ 
+ #define SUNXI_RTC_YMD				0x0004
+ 
+@@ -453,6 +457,18 @@
+ 		return -ENODEV;
+ 	}
+ 
++	/*
++	 * Run the 32 kHz clock from the crystal. After a power-on it runs from
++	 * the internal RC oscillator, which is inaccurate and drifts. The hardware
++	 * goes back to that one by itself when the crystal does not run.
++	 */
++	writel(SUNXI_LOSC_CTRL_KEY | SUNXI_LOSC_CTRL_AUTO_SWT_EN |
++	       SUNXI_LOSC_CTRL_EXT_GSM_MID | SUNXI_LOSC_CTRL_EXT_OSC,
++	       chip->base + SUNXI_LOSC_CTRL);
++	usleep_range(1000, 2000);
++	if (!(readl(chip->base + SUNXI_LOSC_CTRL) & SUNXI_LOSC_CTRL_EXT_OSC))
++		dev_warn(&pdev->dev, "32 kHz crystal not selected, still on the RC oscillator\n");
++
+ 	/* clear the alarm count value */
+ 	writel(0, chip->base + SUNXI_ALRM_DHMS);
+ 
