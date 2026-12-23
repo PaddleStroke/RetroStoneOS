@@ -135,7 +135,7 @@ UART without the menu.
 4. [ ] **Power-off**: Clean shutdown via PL8 turns off CPU, screen and 3.3V rail; saves persist in `/data/saves/`. 10x power-off scope test pending.
 5. [ ] **DRAM clock**: Stable at 624 MHz; `memtester` and Orange Pi One's 672 MHz pending.
 6. [x] **Analog stick**: Verified on hardware. Stock boards without the optional MCP3208 stick have floating inputs pulling CH0 (`ABS_Y = 0`, upward drift). Setting `builtin_stick = none` in `board.ini` fixes this for unpopulated boards.
-7. [x] **Audio**: Tested. Internal speaker and analog volume wheel work with Card 0 (`H3 Audio Codec`). Mainline Linux 6.18 fails `sound-hdmi` probe (`-22`), handled by `audio_pick_device()` fallback in `audio.c`. HDMI audio pending.
+7. [x] **Audio**: Tested. Internal speaker and analog volume wheel work with Card 0 (`H3 Audio Codec`). HDMI audio: up to 0.1.5 the `sound-hdmi` card failed to probe (`-22`: a capture stream, but I2S2 has no `rx` DMA channel) and the sound stayed on the console (issue #17); the card is now `playback-only`. TODO(hw): sound on a TV.
 8. [x] **Charging**: Standard MCP73871 behavior.
 9. [x] **Boot time**: Measured at **348 ms** for `rcS` (init to frontend menu). Total cold boot and HDMI hotplug pending.
 
@@ -226,7 +226,8 @@ The reference port, unchanged in its layout (porting.md, section 6). Review note
 - Display: sun4i-drm (DE2 mixer + sun8i DesignWare HDMI), GPU lima (Mali-400 MP2), the RetroStone2's GPU.
 - **HDMI audio**: mainline has the I2S2 -> HDMI path but no sound card for it in the H3 device tree;
   `board/orangepi-h3/patches/linux/0001-...` adds the `allwinner-hdmi` simple-audio-card (the LibreELEC/Armbian
-  one) and `mmc` aliases (the SD card is always `mmcblk0`). TODO(hw): check that it plays.
+  one, with `playback-only`: see the RetroStone1) and `mmc` aliases (the SD card is always `mmcblk0`). TODO(hw):
+  check that it plays.
 - Console: UART0 (the 3-pin header), `ttyS0`, 115200.
 - CPU class A (the cores are the RetroStone2's `arm-a7` builds). Root file system slots: 512 MiB (about 300 MiB
   used: `sunxi_defconfig` builds almost everything in, 3 MiB of modules).
