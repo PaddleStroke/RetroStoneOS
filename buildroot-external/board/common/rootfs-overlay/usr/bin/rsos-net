@@ -276,12 +276,13 @@ bt_address() {
 	[ "$RSOS_BOARD_BT_MAC" = sid ] || return 0
 	_m=$(sid_mac) || { msg "no SoC ID (nvmem sunxi-sid): Bluetooth has no address"; return 0; }
 	_m=${_m%:*}:$(printf '%02x' $(((0x${_m##*:} + 1) & 255)))
-	_i=0
-	while [ $_i -lt 5 ]; do
-		bluetoothctl --timeout 3 show < /dev/null 2>&1 | grep -q 'Powered:' && return 0
-		bluetoothctl --timeout 3 mgmt.public-addr "$_m" < /dev/null > /dev/null 2>&1
+	# up to 35 s: the driver loads the firmware first. "timeout", not
+	# bluetoothctl's --timeout: that one always waits the full time.
+	_end=$(($(cut -d. -f1 /proc/uptime) + 35))
+	while [ "$(cut -d. -f1 /proc/uptime)" -lt $_end ]; do
+		timeout 3 bluetoothctl show < /dev/null 2>&1 | grep -q 'Powered:' && return 0
+		timeout 3 bluetoothctl mgmt.public-addr "$_m" < /dev/null > /dev/null 2>&1
 		sleep 1
-		_i=$((_i + 1))
 	done
 	msg "the Bluetooth controller did not take the address $_m"
 }
