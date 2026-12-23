@@ -331,7 +331,8 @@ On be0 it writes the reset value again: the LCD path is unchanged. Status: compi
 
 The A20's LOSC runs from the internal RC oscillator after a power-on and nothing selected the crystal (LOSC_CTRL
 0x01c20d00 read 0x4000). CLK_OUT_A passes that clock to the AP6210, whose Bluetooth half then often received nothing
-([bluetooth-audio.md](bluetooth-audio.md)). The RTC driver now selects the crystal in its probe. Tested by writing the
+([bluetooth-audio.md](bluetooth-audio.md)). The RTC driver now selects the crystal in its probe, reads the register back,
+and warns in the kernel log when the crystal was not selected. Tested by writing the
 same register with `devmem` on the console: 100.0 % of nominal speed instead of 98.0 %, and no deaf start any more. On the
 patched kernel, clearing the bit and binding the driver again (`/sys/bus/platform/drivers/sunxi-rtc/`) sets it back.
 

@@ -14,10 +14,11 @@ receives nothing until its next reset. With the crystal it does not.
 
 Select the crystal when the RTC driver is probed. The automatic switch
 stays enabled: the hardware goes back to the RC oscillator when the
-crystal does not run.
+crystal does not run. Read the register back, and warn when the crystal
+was not selected.
 ---
- drivers/rtc/rtc-sunxi.c | 13 +++++++++++++
- 1 file changed, 13 insertions(+)
+ drivers/rtc/rtc-sunxi.c | 16 ++++++++++++++++
+ 1 file changed, 16 insertions(+)
 
 --- a/drivers/rtc/rtc-sunxi.c
 +++ b/drivers/rtc/rtc-sunxi.c
@@ -34,7 +35,7 @@ crystal does not run.
  
  #define SUNXI_RTC_YMD				0x0004
  
-@@ -453,6 +457,15 @@
+@@ -453,6 +457,18 @@
  		return -ENODEV;
  	}
  
@@ -46,6 +47,9 @@ crystal does not run.
 +	writel(SUNXI_LOSC_CTRL_KEY | SUNXI_LOSC_CTRL_AUTO_SWT_EN |
 +	       SUNXI_LOSC_CTRL_EXT_GSM_MID | SUNXI_LOSC_CTRL_EXT_OSC,
 +	       chip->base + SUNXI_LOSC_CTRL);
++	usleep_range(1000, 2000);
++	if (!(readl(chip->base + SUNXI_LOSC_CTRL) & SUNXI_LOSC_CTRL_EXT_OSC))
++		dev_warn(&pdev->dev, "32 kHz crystal not selected, still on the RC oscillator\n");
 +
  	/* clear the alarm count value */
  	writel(0, chip->base + SUNXI_ALRM_DHMS);
