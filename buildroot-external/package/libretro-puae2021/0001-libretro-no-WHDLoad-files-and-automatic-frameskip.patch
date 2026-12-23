@@ -1,0 +1,392 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] libretro: no WHDLoad files, automatic frameskip
+
+- The WHDLoad files compiled into the core (retrodep/WHDLoad_files.zip.c,
+  WHDLoad_prefs.gz.c) are not free software and may not be sold without
+  their author's permission: they are not included any more, WHDLoad stays
+  off, and its options and file types (lha, slave, info) are gone. The
+  package deletes the two files.
+- puae_gfx_framerate = auto: when the frontend's audio buffer runs low
+  (RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK, under 40 %), the next
+  frame is emulated but not drawn, at most two in a row.
+- With any frameskip, one retro_run() is one emulated frame: a skipped frame
+  ends it too and gives the frontend a duplicate picture. Before, one call
+  ran two or three frames.
+- Save disks (floppy write redirect) carry the name of the game: many games
+  call their disks "Disk1.adf" and all saves share one folder.
+- Link with -lm (sinh was undefined at dlopen()).
+
+Upstream: not submitted
+Signed-off-by: RetroStoneOS <noreply@retrostoneos>
+
+diff --git a/Makefile b/Makefile
+index afe040a..835a2be 100644
+--- a/Makefile
++++ b/Makefile
+@@ -29,7 +29,7 @@ endif
+ ifneq (,$(findstring unix,$(platform)))
+    TARGET := $(TARGET_NAME)_libretro.so
+    fpic := -fPIC
+-   LDFLAGS += -lpthread
++   LDFLAGS += -lpthread -lm
+    CFLAGS += -Wstringop-overflow=0 -Wno-unused-result
+    SHARED := -shared -Wl,--version-script=$(CORE_DIR)/libretro/link.T -Wl,--gc-sections
+    ifneq ($(findstring Haiku,$(shell uname -s)),)
+diff --git a/libretro/libretro-core.c b/libretro/libretro-core.c
+index d62ac2a..1f79e70 100644
+--- a/libretro/libretro-core.c
++++ b/libretro/libretro-core.c
+@@ -4,8 +4,10 @@
+ #include "libretro-graph.h"
+ #include "libretro-vkbd.h"
+ 
+-#include "retrodep/WHDLoad_files.zip.c"
+-#include "retrodep/WHDLoad_prefs.gz.c"
++/* RetroStoneOS: the WHDLoad program files are not redistributable, so they
++ * are not built in and WHDLoad stays off (opt_use_whdload is always 0). */
++static const unsigned char whdload_WHDLoad_files_zip[1], whdload_WHDLoad_prefs_gz[1];
++static const unsigned int whdload_WHDLoad_files_zip_len, whdload_WHDLoad_prefs_gz_len;
+ 
+ #include "sysdeps.h"
+ #include "uae.h"
+@@ -121,7 +123,7 @@ bool opt_floppy_sound_empty_mute = false;
+ bool opt_floppy_multidrive = false;
+ bool opt_floppy_write_redirect = false;
+ uint8_t opt_autoloadfastforward = 0;
+-uint8_t opt_use_whdload = 1;
++uint8_t opt_use_whdload = 0;
+ uint8_t opt_use_whdload_theme = 0;
+ uint8_t opt_use_whdload_prefs = 0;
+ bool opt_use_whdload_nowritecache = false;
+@@ -426,6 +428,54 @@ static int ff_counter_off   = 0;
+ static int ff_counter_stuck = 0;
+ static int ff_counter_audio = 0;
+ static int drive_track_prev = 0;
++/* RetroStoneOS: automatic frameskip. The frontend reports how full its audio
++ * buffer is before every retro_run(); when it runs low the next frame is
++ * emulated but not drawn, at most two in a row. */
++bool retro_frameskip_auto = false;
++bool retro_frame_skipped  = false;
++static bool audio_status_active        = false;
++static unsigned audio_status_occupancy = 100;
++
++static void retro_audio_buffer_status(bool active, unsigned occupancy, bool underrun_likely)
++{
++   (void)underrun_likely;
++   audio_status_active    = active;
++   audio_status_occupancy = occupancy;
++}
++
++bool retro_frameskip_next(void)
++{
++   static uint8_t skipped = 0;
++   bool fastforward       = false;
++
++   /* A fast-forwarding frontend shows one picture out of several itself */
++   if (     environ_cb(RETRO_ENVIRONMENT_GET_FASTFORWARDING, &fastforward)
++         && fastforward)
++   {
++      skipped = 0;
++      return false;
++   }
++
++   if (audio_status_active && audio_status_occupancy < 40 && skipped < 2)
++   {
++      skipped++;
++      return true;
++   }
++   skipped = 0;
++   return false;
++}
++
++static void retro_frameskip_set_auto(bool enabled)
++{
++   struct retro_audio_buffer_status_callback cb = { retro_audio_buffer_status };
++
++   if (enabled == retro_frameskip_auto)
++      return;
++   audio_status_active  = false;
++   retro_frameskip_auto = environ_cb(RETRO_ENVIRONMENT_SET_AUDIO_BUFFER_STATUS_CALLBACK,
++                                     enabled ? &cb : NULL) && enabled;
++}
++
+ static void retro_autoloadfastforwarding(void)
+ {
+    if (!libretro_supports_ff_override)
+@@ -1268,78 +1318,6 @@ static void retro_set_core_options()
+          },
+          "disabled"
+       },
+-      {
+-         "puae_use_whdload",
+-         "Media > WHDLoad Support",
+-         "WHDLoad Support",
+-         "Enable pre-installed WHDLoad content launching with helper directory filesystems for booting and saving.\nCore reset required.",
+-         NULL,
+-         "media",
+-         {
+-            { "disabled", NULL },
+-            { "enabled", NULL },
+-            { NULL, NULL },
+-         },
+-         "enabled"
+-      },
+-      {
+-         "puae_use_whdload_theme",
+-         "Media > WHDLoad Theme",
+-         "WHDLoad Theme",
+-         "AmigaOS 'system-configuration' color prefs in WHDLoad helper image. Available only with 'Files' mode.\nCore reset required.\n- 'Default' = Black/White/DarkGray/LightGray\n- 'Native' = Gray/Black/White/LightBlue",
+-         NULL,
+-         "media",
+-         {
+-            { "default", "Default" },
+-            { "native", "Native" },
+-            { NULL, NULL },
+-         },
+-         "default"
+-      },
+-      {
+-         "puae_use_whdload_prefs",
+-         "Media > WHDLoad Splash Screen",
+-         "WHDLoad Splash Screen",
+-         "Space/Enter/Fire works as WHDLoad Start-button. Core reset required.\nOverride with buttons while booting:\n- 'Config': Hold 2nd fire / Blue\n- 'Splash': Hold LMB\n- 'Config + Splash': Hold RMB\n- ReadMe + MkCustom: Hold Red+Blue",
+-         NULL,
+-         "media",
+-         {
+-            { "disabled", NULL },
+-            { "config", "Config (Show only if available)" },
+-            { "splash", "Splash (Show briefly)" },
+-            { "both", "Config + Splash (Wait for user input)" },
+-            { NULL, NULL },
+-         },
+-         "disabled"
+-      },
+-      {
+-         "puae_use_whdload_buttonwait",
+-         "Media > WHDLoad ButtonWait",
+-         "WHDLoad ButtonWait",
+-         "Wait for a button press on internal loading sections if the slave supports it.\nCore reset required.",
+-         NULL,
+-         "media",
+-         {
+-            { "disabled", NULL },
+-            { "enabled", NULL },
+-            { NULL, NULL },
+-         },
+-         "enabled"
+-      },
+-      {
+-         "puae_use_whdload_nowritecache",
+-         "Media > WHDLoad NoWriteCache",
+-         "WHDLoad NoWriteCache",
+-         "Write cache requires running the core a few frames after closing content to trigger WHDLoad quit and flush cache to disk.\nQuitKey = '$2b' = '#' = 'LCtrl + Backslash'.\nCore reset required.",
+-         NULL,
+-         "media",
+-         {
+-            { "disabled", NULL },
+-            { "enabled", NULL },
+-            { NULL, NULL },
+-         },
+-         "disabled"
+-      },
+       {
+          "puae_use_boot_hd",
+          "Media > Global Boot HD",
+@@ -1566,11 +1544,12 @@ static void retro_set_core_options()
+          "puae_gfx_framerate",
+          "Video > Frameskip",
+          "Frameskip",
+-         "Not compatible with 'Cycle-exact'.",
++         "'Automatic' skips drawing only when the sound is about to run dry. Not compatible with 'Cycle-exact'.",
+          NULL,
+          "video",
+          {
+             { "disabled", NULL },
++            { "auto", "Automatic" },
+             { "1", NULL },
+             { "2", NULL },
+             { NULL, NULL },
+@@ -4275,7 +4254,8 @@ static void update_variables(void)
+ 
+    GET_VAR("gfx_framerate")
+    {
+-      int val = 0;
++      int val = 1; /* also for "auto": every frame, unless it is skipped */
++      retro_frameskip_set_auto(!strcmp(var.value, "auto"));
+       if      (!strcmp(var.value, "disabled")) val = 1;
+       else if (!strcmp(var.value, "1"))        val = 2;
+       else if (!strcmp(var.value, "2"))        val = 3;
+@@ -4409,38 +4389,6 @@ static void update_variables(void)
+       }
+    }
+ 
+-   GET_VAR("use_whdload")
+-   {
+-      if      (!strcmp(var.value, "disabled")) opt_use_whdload = 0;
+-      else if (!strcmp(var.value, "enabled"))  opt_use_whdload = 1;
+-   }
+-
+-   GET_VAR("use_whdload_theme")
+-   {
+-      if      (!strcmp(var.value, "default"))  opt_use_whdload_theme = 0;
+-      else if (!strcmp(var.value, "native"))   opt_use_whdload_theme = 1;
+-   }
+-
+-   GET_VAR("use_whdload_prefs")
+-   {
+-      if      (!strcmp(var.value, "disabled")) opt_use_whdload_prefs = 0;
+-      else if (!strcmp(var.value, "config"))   opt_use_whdload_prefs = 1;
+-      else if (!strcmp(var.value, "splash"))   opt_use_whdload_prefs = 2;
+-      else if (!strcmp(var.value, "both"))     opt_use_whdload_prefs = 3;
+-   }
+-
+-   GET_VAR("use_whdload_buttonwait")
+-   {
+-      if (!strcmp(var.value, "disabled")) opt_use_whdload_buttonwait = false;
+-      else                                opt_use_whdload_buttonwait = true;
+-   }
+-
+-   GET_VAR("use_whdload_nowritecache")
+-   {
+-      if (!strcmp(var.value, "disabled")) opt_use_whdload_nowritecache = false;
+-      else                                opt_use_whdload_nowritecache = true;
+-   }
+-
+    GET_VAR("cd_startup_delayed_insert")
+    {
+       if (!strcmp(var.value, "disabled")) opt_cd_startup_delayed_insert = false;
+@@ -5126,6 +5074,9 @@ void retro_deinit(void)
+    /* Free audio buffer */
+    free_output_audio_buffer();
+ 
++   /* The next retro_init() registers the audio status callback again */
++   retro_frameskip_auto = false;
++
+    /* 'Reset' troublesome static variables */
+    pix_bytes_initialized = false;
+    libretro_supports_bitmasks = false;
+@@ -5177,7 +5128,7 @@ void retro_get_system_info(struct retro_system_info *info)
+    info->library_version  = PACKAGE_VERSION "" GIT_VERSION;
+    info->need_fullpath    = true;
+    info->block_extract    = true;
+-   info->valid_extensions = "adf|adz|dms|fdi|raw|ipf|hdf|hdz|lha|slave|info|cue|ccd|nrg|mds|iso|chd|uae|m3u|zip|7z|/";
++   info->valid_extensions = "adf|adz|dms|fdi|raw|ipf|hdf|hdz|cue|ccd|nrg|mds|iso|chd|uae|m3u|zip|7z|/";
+ }
+ 
+ float retro_get_aspect_ratio(unsigned int width, unsigned int height, bool pixel_aspect)
+@@ -5977,7 +5928,8 @@ static void whdload_prefs_copy(void)
+ static void whdload_quitkey(void)
+ {
+    int i;
+-   if (     opt_use_whdload_nowritecache
++   if (     !opt_use_whdload
++         || opt_use_whdload_nowritecache
+          || string_is_empty(currprefs.mountconfig[0].ci.devname))
+       return;
+ 
+@@ -8581,6 +8533,16 @@ void retro_run(void)
+    if (opt_autoloadfastforward)
+       retro_autoloadfastforwarding();
+ 
++   /* RetroStoneOS: a skipped frame did not touch the bitmap, so nothing is
++    * printed over it a second time and the frontend repeats its picture */
++   if (retro_frame_skipped)
++   {
++      video_cb(NULL, retrow_crop, retroh_crop, retrow << (pix_bytes >> 1));
++      upload_output_audio_buffer();
++      retro_frame_skipped = false;
++      goto frame_done;
++   }
++
+    /* Virtual keyboard */
+    if (retro_vkbd)
+       print_vkbd();
+@@ -8595,6 +8557,7 @@ void retro_run(void)
+    if (old_frame)
+       old_frame--;
+ 
++frame_done:
+    if (request_reset_soft)
+       retro_reset_soft();
+    else if (request_reset_hard)
+diff --git a/libretro/libretro-core.h b/libretro/libretro-core.h
+index 2abd51d..b97debe 100644
+--- a/libretro/libretro-core.h
++++ b/libretro/libretro-core.h
+@@ -39,6 +39,9 @@ extern int retro_doublescan;
+ extern bool video_productivity;
+ extern bool retro_av_info_is_lace;
+ extern bool libretro_frame_end;
++extern bool retro_frameskip_auto;
++extern bool retro_frame_skipped;
++extern bool retro_frameskip_next(void);
+ extern bool libretro_runloop_active;
+ extern void libretro_do_restart(int argc, TCHAR **argv);
+ 
+diff --git a/sources/src/disk.c b/sources/src/disk.c
+index bafacc8..a295665 100644
+--- a/sources/src/disk.c
++++ b/sources/src/disk.c
+@@ -57,6 +57,7 @@ int disk_debug_track = -1;
+ #ifdef __LIBRETRO__
+ #include "libretro-core.h"
+ extern bool opt_floppy_write_redirect;
++extern char info_path[];
+ #undef write_log
+ #define write_log
+ #endif
+@@ -931,6 +932,21 @@ static TCHAR *DISK_get_default_saveimagepath (const TCHAR *name)
+ 	_tcscpy(name1, name);
+ 	saveimagecutfilepart(name1);
+ 	fetch_saveimagepath (path, sizeof path / sizeof (TCHAR), 1);
++#ifdef __LIBRETRO__
++	{
++		/* RetroStoneOS: all save disks share one folder and many games call
++		 * their disks "Disk1.adf": start the name with the game's */
++		TCHAR content[MAX_DPATH];
++		int room = 230 - (int)_tcslen (name1);
++
++		snprintf (content, sizeof content / sizeof (TCHAR), "%s", info_path);
++		saveimagecutfilepart (content);
++		if (content[0] && _tcscmp (content, name1) && room > 0) {
++			size_t used = _tcslen (path);
++			snprintf (path + used, sizeof path / sizeof (TCHAR) - used, "%.*s - ", room, content);
++		}
++	}
++#endif
+ 	saveimageaddfilename(path, name1, 0);
+ 	return my_strdup(path);
+ }
+diff --git a/sources/src/drawing.c b/sources/src/drawing.c
+index f99c6b9..3fd781d 100644
+--- a/sources/src/drawing.c
++++ b/sources/src/drawing.c
+@@ -322,6 +322,11 @@ STATIC_INLINE void count_frame (void)
+ 	framecnt++;
+ 	if (framecnt >= currprefs.gfx_framerate)
+ 		framecnt = 0;
++#ifdef __LIBRETRO__
++	/* RetroStoneOS: automatic frameskip (libretro-core.c) */
++	if (retro_frameskip_auto && !currprefs.cpu_cycle_exact)
++		framecnt = retro_frameskip_next() ? 1 : 0;
++#endif
+ 	if (inhibit_frame)
+ 		framecnt = 1;
+ }
+@@ -3648,6 +3653,16 @@ void vsync_handle_redraw (int long_frame, int lof_changed, uae_u16 bplcon0p, uae
+ 
+ 		if (framecnt == 0)
+ 			finish_drawing_frame ();
++#ifdef __LIBRETRO__
++		else if (!inhibit_frame) {
++			/* RetroStoneOS: a skipped frame ends retro_run() too, as
++			 * retro_flush_screen() does for a drawn one; else one
++			 * call runs two or three frames */
++			retro_frame_skipped = true;
++			libretro_frame_end = true;
++			set_special (1);
++		}
++#endif
+ #if 0
+ 		if (interlace_seen > 0) {
+ 			interlace_seen = -1;

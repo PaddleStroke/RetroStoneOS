@@ -1,0 +1,20 @@
+config BR2_PACKAGE_LIBRETRO_PUAE2021
+	bool "libretro-puae2021"
+	depends on BR2_PACKAGE_RSOS_LIBRETRO_ARCH_SUPPORTS # package/libretro-common.mk
+	depends on !BR2_STATIC_LIBS # shared object loaded with dlopen()
+	help
+	  PUAE 2021 (PUAE 2.6.1), the light branch of libretro-uae: the
+	  Commodore Amiga (A500, A600, A1200...), built as a libretro
+	  core (GPL-2.0). A free replacement for the Kickstart ROM
+	  (AROS) is built in; many games need the original Kickstart.
+	  Has its own on-screen keyboard. Built without the WHDLoad
+	  files upstream embeds.
+
+	  Installs /usr/lib/libretro/puae2021_libretro.so and
+	  /usr/share/rsos/cores/puae2021.ini. ROM folder: amiga.
+
+	  https://github.com/libretro/libretro-uae
+
+comment "libretro-puae2021 needs a toolchain w/ dynamic library"
+	depends on BR2_PACKAGE_RSOS_LIBRETRO_ARCH_SUPPORTS
+	depends on BR2_STATIC_LIBS

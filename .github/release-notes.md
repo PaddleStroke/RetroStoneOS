@@ -24,6 +24,11 @@ can be paired in the same screen and the game sound goes to them; this is untest
 arrives a little late (A2DP), and the volume wheel does not change their volume yet. `audio_bluetooth = false` in
 the settings keeps the sound on the speaker.
 
+**New in RetroStoneOS 0.1.6**: **Amiga (experimental)**, asked for in issue #9: folder `amiga`, floppy images
+(`.adf`, zipped or not, `.m3u` for several disks). It is not tested on the console yet: A500 games may need to skip
+some drawing on the RetroStone2, and A1200 games are for the faster boards. Many games need the original Kickstart
+1.3 ROM, which is not included: put it in `bios` as `kick34005.A500`. R opens the on-screen keyboard.
+
 **In RetroStoneOS 0.1.4**: Import from USB and the network upload page recognise every system's folder: the
 WonderSwan, Neo Geo Pocket, Atari 7800, Lynx, ColecoVision, MSX, PC Engine CD and Neo Geo CD folders were reported
 as "not supported", and imported PC Engine CD games went to the HuCard list where they never showed. The Batocera
