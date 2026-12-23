@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: MIT
 /*
- * pigrrl2-buttons: the 12 buttons of an Adafruit PiGRRL 2 as ONE gamepad
- * ("PiGRRL 2 buttons", gpio-keys), for the Raspberry Pi 2/3 images of
+ * pigrrl2-buttons: the 12 buttons of an Adafruit PiGRRL 2 and the four
+ * beside its PiTFT as ONE gamepad ("PiGRRL 2 buttons", gpio-keys), for the Raspberry Pi 2/3 images of
  * RetroStoneOS (docs/boards/pigrrl2.md). config.txt:
  *
  *   dtoverlay=pigrrl2-buttons
  *   dtoverlay=pigrrl2-buttons,a=15,b=14          (other GPIOs, see below)
  *
  * The buttons report the Linux gamepad codes (BTN_DPAD_*, BTN_EAST = A,
- * BTN_SOUTH = B, BTN_NORTH = X, BTN_WEST = Y, BTN_TL/TR, BTN_SELECT/START)
+ * BTN_SOUTH = B, BTN_NORTH = X, BTN_WEST = Y, BTN_TL/TR, BTN_SELECT/START;
+ * the PiTFT's: BTN_TL2/TR2, BTN_THUMBL/THUMBR)
  * and the board profile names this device as the built-in pad
  * (board.ini builtin_pad_prefix = PiGRRL), so the frontend maps it
  * positionally, never through gamecontrollerdb (whose gpio-keys GUID
@@ -17,7 +18,7 @@
  * The default GPIO numbers (BCM numbering) are the ones a PiGRRL 2 tester
  * reported (issue #6: 0.1.4 had up/down, L/Select and R/Start swapped).
  * Each button has a parameter (up, down, left, right, a, b, x, y, l, r,
- * select, start) to move it to another GPIO. A button closes its GPIO
+ * select, start, l2, r2, l3, r3) to move it to another GPIO. A button closes its GPIO
  * to ground (active low, internal pull-up).
  *
  * The pins are configured by the gpio-keys driver itself when it requests
@@ -101,6 +102,27 @@
 					linux,code = <BTN_START>;
 					gpios = <&gpio 6 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
 				};
+				/* the four buttons beside the PiTFT, top to bottom */
+				key_l2: l2 {
+					label = "L2";
+					linux,code = <BTN_TL2>;
+					gpios = <&gpio 17 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+				};
+				key_r2: r2 {
+					label = "R2";
+					linux,code = <BTN_TR2>;
+					gpios = <&gpio 22 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+				};
+				key_l3: l3 {
+					label = "L3";
+					linux,code = <BTN_THUMBL>;
+					gpios = <&gpio 23 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+				};
+				key_r3: r3 {
+					label = "R3";
+					linux,code = <BTN_THUMBR>;
+					gpios = <&gpio 27 (GPIO_ACTIVE_LOW | GPIO_PULL_UP)>;
+				};
 			};
 		};
 	};
@@ -118,5 +140,9 @@
 		r =      <&key_r>, "gpios:4";
 		select = <&key_select>, "gpios:4";
 		start =  <&key_start>, "gpios:4";
+		l2 =     <&key_l2>, "gpios:4";
+		r2 =     <&key_r2>, "gpios:4";
+		l3 =     <&key_l3>, "gpios:4";
+		r3 =     <&key_r3>, "gpios:4";
 	};
 };
