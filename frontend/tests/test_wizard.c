@@ -201,7 +201,14 @@ int main(int argc, char **argv)
 	push(p1, 7, -1, 0, 0);
 	push(p1, 8, -1, 0, 0);
 	push(p1, 9, -1, 0, 0);
+	emit(p1, EV_ABS, ABS_X, 210);            /* the stick leans, then clicks */
+	emit(p1, EV_SYN, SYN_REPORT, 0);
+	step();
 	push(p1, 10, -1, 0, 0);
+	emit(p1, EV_ABS, ABS_X, 128);
+	emit(p1, EV_SYN, SYN_REPORT, 0);
+	step();
+	CHECK(w->step == 15, "a stick pushed in while it leans is L3");
 	push(p1, 11, -1, 0, 0);
 	push(p1, -1, ABS_X, 255, 128);
 	CHECK(w->step == 17, "a stick at rest at 128 of 0..255, pushed right");

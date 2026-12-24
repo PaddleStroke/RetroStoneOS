@@ -148,6 +148,7 @@ struct input {
 	int cap_head, cap_tail;
 	int cap_ctl;                  /* the control captured last, while held; -1 = none */
 	int64_t cap_ctl_at;
+	bool cap_ctl_stick;           /* it is an axis that rests in its middle */
 	/* pending device nodes (inotify create before the node is usable) */
 	char pending[8][32];
 	int64_t pending_at[8];
@@ -1396,9 +1397,10 @@ static void capture_push(struct input *in, const char *elem)
 /*
  * One control at a time: many pads report a trigger as a button and as an
  * axis, and a thumb rolls over two d-pad directions. What moves while the
- * control captured last is still held belongs to the same push.
+ * control captured last is still held belongs to the same push. Except a
+ * button after a stick: a stick leans when it is clicked (L3, R3).
  */
-static void capture_ctl(struct input *in, const struct input_event *ev, bool held, const char *elem)
+static void capture_ctl(struct input *in, const struct input_event *ev, bool held, bool stick, const char *elem)
 {
 	int ctl = ev->type << 16 | ev->code;
 	int64_t now = ui_now_ms();
@@ -1408,9 +1410,11 @@ static void capture_ctl(struct input *in, const struct input_event *ev, bool hel
 			in->cap_ctl = -1;
 		return;
 	}
-	if (in->cap_ctl >= 0 && in->cap_ctl != ctl && now - in->cap_ctl_at < CAP_HOLD_MS)
+	if (in->cap_ctl >= 0 && in->cap_ctl != ctl && now - in->cap_ctl_at < CAP_HOLD_MS &&
+	    !(in->cap_ctl_stick && ev->type == EV_KEY))
 		return;
 	in->cap_ctl = ctl;
+	in->cap_ctl_stick = stick;
 	in->cap_ctl_at = now;
 	capture_push(in, elem);
 }
@@ -1422,7 +1426,7 @@ static void capture_event(struct input *in, struct dev *d, const struct input_ev
 	if (ev->type == EV_KEY && ev->value != 2 && ev->code < KEY_CNT &&
 	    d->btn_index[ev->code] >= 0) {
 		snprintf(e, sizeof(e), "b%d", d->btn_index[ev->code]);
-		capture_ctl(in, ev, ev->value, e);
+		capture_ctl(in, ev, ev->value, false, e);
 	} else if (ev->type == EV_ABS && ev->code >= ABS_HAT0X && ev->code <= ABS_HAT3Y) {
 		int h = (ev->code - ABS_HAT0X) / 2;
 		bool y = (ev->code - ABS_HAT0X) & 1;
@@ -1430,20 +1434,21 @@ static void capture_event(struct input *in, struct dev *d, const struct input_ev
 
 		if (d->hat_index[h] >= 0) {
 			snprintf(e, sizeof(e), "h%d.%d", d->hat_index[h], mask);
-			capture_ctl(in, ev, mask, e);
+			capture_ctl(in, ev, mask, false, e);
 		}
 	} else if (ev->type == EV_ABS && ev->code < ABS_CNT && d->axis_index[ev->code] >= 0) {
 		const struct input_absinfo *ai = &d->absinfo[ev->code];
 		int range = ai->maximum - ai->minimum;
 		int rest = d->abs_rest[ev->code];
 		int delta = ev->value - rest;
+		bool stick = rest != ai->minimum && rest != ai->maximum;
 		uint8_t st = 0;
 
 		if (range <= 0)
 			return;
 		/* half of what the axis can travel: from the centre that is a
 		 * quarter of the range (a stick at 128 of 0..255 moves 127) */
-		if (abs(delta) > (rest == ai->minimum || rest == ai->maximum ? range / 3 : range / 4))
+		if (abs(delta) > (stick ? range / 4 : range / 3))
 			st = delta < 0 ? 1 : 2;
 		else if (abs(delta) < range / 6)
 			st = 0;
@@ -1451,7 +1456,7 @@ static void capture_event(struct input *in, struct dev *d, const struct input_ev
 			return;
 		if (st != d->axis_btn_state[ev->code]) {
 			snprintf(e, sizeof(e), "%ca%d", st == 1 ? '-' : '+', d->axis_index[ev->code]);
-			capture_ctl(in, ev, st, e);
+			capture_ctl(in, ev, st, stick, e);
 		}
 		d->axis_btn_state[ev->code] = st;
 	}
