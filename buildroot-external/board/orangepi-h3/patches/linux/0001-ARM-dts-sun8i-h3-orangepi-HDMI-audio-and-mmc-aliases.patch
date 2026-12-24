@@ -85,7 +85,7 @@ diff -urN a/arch/arm/boot/dts/allwinner/sunxi-h3-h5.dtsi b/arch/arm/boot/dts/all
  			compatible = "allwinner,sun8i-h3-dw-hdmi",
  				     "allwinner,sun8i-a83t-dw-hdmi";
  			reg = <0x01ee0000 0x10000>;
-@@ -977,3 +978,31 @@
+@@ -977,3 +978,34 @@
  		};
  	};
  };
@@ -106,8 +106,11 @@ diff -urN a/arch/arm/boot/dts/allwinner/sunxi-h3-h5.dtsi b/arch/arm/boot/dts/all
 +		simple-audio-card,frame-inversion;
 +		status = "disabled";
 +
++		/* playback-only: I2S2 has no "rx" DMA channel, a capture stream
++		 * makes the card fail (-22). Linux 6.18 reads it from this node. */
 +		simple-audio-card,codec {
 +			sound-dai = <&hdmi>;
++			playback-only;
 +		};
 +
 +		simple-audio-card,cpu {

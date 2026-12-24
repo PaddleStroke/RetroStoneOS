@@ -134,9 +134,36 @@ static int setup(snd_pcm_t *pcm, int latency_ms, int periods)
 	return 0;
 }
 
+/* The card of one output, opened and configured. */
+static int open_card(snd_pcm_t **pcm, enum audio_output out, const char **dev)
+{
+	int err;
+
+	*pcm = NULL;
+	*dev = audio_pick_device(&A.cfg, out);
+	if (!*dev) {
+		hlog(HLOG_WARN, "audio: no ALSA card for the %s", out == AUDIO_OUT_HDMI ? "HDMI output" : "LCD");
+		return -ENODEV;
+	}
+	err = snd_pcm_open(pcm, *dev, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
+	if (err < 0) {
+		hlog(HLOG_WARN, "audio: cannot open %s: %s", *dev, snd_strerror(err));
+		*pcm = NULL;
+		return err;
+	}
+	err = setup(*pcm, A.latency_ms, A.cfg.periods);
+	if (err < 0) {
+		hlog(HLOG_WARN, "audio: cannot configure %s: %s", *dev, snd_strerror(err));
+		snd_pcm_close(*pcm);
+		*pcm = NULL;
+	}
+	return err;
+}
+
 int audio_open(const struct audio_config *cfg, enum audio_output out, int prefill_ms)
 {
 	const char *dev;
+	char tried[64] = "";
 	snd_pcm_t *pcm;
 	int err;
 
@@ -170,22 +197,18 @@ int audio_open(const struct audio_config *cfg, enum audio_output out, int prefil
 		pcm = NULL;
 	}
 	if (!pcm) {
-		dev = audio_pick_device(&A.cfg, out);
-		if (!dev) {
-			hlog(HLOG_WARN, "audio: no ALSA card for the %s", out == AUDIO_OUT_HDMI ? "HDMI output" : "LCD");
-			return -ENODEV;
+		err = open_card(&pcm, out, &dev);
+		if (dev)
+			hstrlcpy(tried, dev, sizeof(tried));
+		if (err < 0 && out == AUDIO_OUT_HDMI && (dev = audio_pick_device(&A.cfg, AUDIO_OUT_LCD)) &&
+		    strcmp(dev, tried)) {
+			/* the TV refuses the sound: better from the console than none */
+			hlog(HLOG_WARN, "audio: no sound on HDMI, using the built-in output");
+			if (open_card(&pcm, AUDIO_OUT_LCD, &dev) >= 0)
+				err = 0;
 		}
-		err = snd_pcm_open(&pcm, dev, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK);
-		if (err < 0) {
-			hlog(HLOG_WARN, "audio: cannot open %s: %s", dev, snd_strerror(err));
+		if (err < 0)
 			return err;
-		}
-		err = setup(pcm, A.latency_ms, A.cfg.periods);
-		if (err < 0) {
-			hlog(HLOG_WARN, "audio: cannot configure %s: %s", dev, snd_strerror(err));
-			snd_pcm_close(pcm);
-			return err;
-		}
 	}
 	hstrlcpy(A.dev, dev, sizeof(A.dev));
 	A.pcm = pcm;
