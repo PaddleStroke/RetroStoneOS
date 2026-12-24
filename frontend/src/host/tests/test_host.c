@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "../../audio/resampler.h"
@@ -18,6 +19,7 @@
 #include "../bench.h"
 #include "../coreinfo.h"
 #include "../draw.h"
+#include "../host_internal.h"
 #include "../hutil.h"
 #include "../ini.h"
 #include "../md5.h"
@@ -25,6 +27,7 @@
 #include "../pacing.h"
 #include "../perf.h"
 #include "../playtime.h"
+#include "../saves.h"
 
 /* A literal's length is never typed by hand (review F-L25: 66 for 65 bytes). */
 #define HWRITE_LIT(path, lit, bak) hwrite_atomic((path), (lit), sizeof(lit) - 1, (bak))
@@ -344,6 +347,63 @@ static void test_drc(void)
 }
 
 /* ------------------------------------------------------------ ini / md5 */
+
+/* ---------------------------------------------------------- battery saves */
+
+/* saves.c alone, with this memory for a core's */
+struct host H;
+static char g_sram[1024];
+
+void host_toast(const char *fmt, ...)
+{
+	(void)fmt;
+}
+
+static void *fake_memory(unsigned id)
+{
+	return id == RETRO_MEMORY_SAVE_RAM ? g_sram : NULL;
+}
+
+static size_t fake_memory_size(unsigned id)
+{
+	return id == RETRO_MEMORY_SAVE_RAM ? sizeof(g_sram) : 0;
+}
+
+/* The .bak of a file larger than the core's memory is made by the write that
+ * works, not lost with one that failed (a full card). */
+static void test_sram_bak_retry(void)
+{
+	char dir[] = "/tmp/rsos-sram-XXXXXX", srm[64], bak[80], tmp[80], big[4096], *back;
+	size_t n = 0;
+
+	printf("battery saves: a failed write, then the file is still kept as .bak\n");
+	if (!mkdtemp(dir))
+		return;
+	snprintf(srm, sizeof(srm), "%s/g.srm", dir);
+	snprintf(bak, sizeof(bak), "%s.bak", srm);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", srm);
+	memset(big, 'G', sizeof(big));
+	hwrite_atomic(srm, big, sizeof(big), false);
+	H.core.get_memory_data = fake_memory;
+	H.core.get_memory_size = fake_memory_size;
+	CHECK(saves_init(dir, dir, "g") == 0, "saves started");
+	sram_load();
+	g_sram[0] = 'x';
+	mkdir(tmp, 0755);                  /* the temporary file cannot be made */
+	sram_flush(true);
+	CHECK(hfile_size(srm) == sizeof(big) && !hfile_exists(bak), "the write failed: the file is untouched");
+	rmdir(tmp);
+	sram_flush(true);
+	back = hread_file(bak, &n);
+	CHECK(hfile_size(srm) == sizeof(g_sram) && back && n == sizeof(big) && !memcmp(back, big, n),
+	      "written the next time, the whole file kept as .bak (%zu bytes)", n);
+	free(back);
+	saves_shutdown();
+	memset(&H, 0, sizeof(H));
+	remove(srm);
+	remove(bak);
+	rmdir(dir);
+}
 
 static void test_ini_md5(void)
 {
@@ -1211,6 +1271,7 @@ int main(void)
 	test_policy();
 	test_drc();
 	test_playtime();
+	test_sram_bak_retry();
 	test_ini_md5();
 	test_options();
 	test_bios();
