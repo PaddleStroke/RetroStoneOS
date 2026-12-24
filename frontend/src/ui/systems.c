@@ -54,6 +54,7 @@ static const struct sysdef g_systems[] = {
 	/* home computers, then the PC and its game engine */
 	{ "atari800", NC_("system", "Atari 800"), "Atari", { "atari800", NULL }, { NULL }, "atari800", "atr,xfd,atx,xex,car,cas", 1979 },
 	{ "c64", NC_("system", "Commodore 64"), "Commodore", { "c64", NULL }, { "commodore64", NULL }, "vice_x64", "d64,g64,t64,tap,prg,crt", 1982 },
+	{ "amiga", NC_("system", "Amiga"), "Commodore", { "amiga", "amiga500", NULL }, { "amiga500", NULL }, "puae2021", "adf,adz,dms,hdf,m3u", 1985 },
 	{ "zxspectrum", NC_("system", "ZX Spectrum"), "Sinclair", { "zxspectrum", "zx", NULL }, { "spectrum", "zx", NULL }, "fuse", "tzx,tap,z80,sna,szx,dsk,trd", 1982 },
 	{ "msx", NC_("system", "MSX"), "Home computer", { "msx", NULL }, { "msx1", NULL }, "bluemsx", "rom,mx1,mx2,dsk", 1983 },
 	{ "amstradcpc", NC_("system", "Amstrad CPC"), "Amstrad", { "amstradcpc", "cpc", NULL }, { "cpc", "amstrad", NULL }, "cap32", "dsk,sna,cdt,tap,cpr", 1984 },

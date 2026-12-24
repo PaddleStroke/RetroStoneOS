@@ -2971,6 +2971,11 @@ msgctxt "system"
 msgid "Commodore 64"
 msgstr ""
 
+#: src/ui/systems.c:57
+msgctxt "system"
+msgid "Amiga"
+msgstr ""
+
 #: src/ui/systems.c:57 src/ui/transfer_ui.c:68
 msgctxt "system"
 msgid "ZX Spectrum"

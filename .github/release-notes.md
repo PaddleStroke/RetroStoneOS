@@ -11,7 +11,12 @@ Puffin Plunge, Raccoon Recycler, Radish Rascals, Seal Shove, Snail Switch, Snowb
 Unicorn Hop. Bomber Mole, Goat Gorge, Lemur Leap, Prickle Patch and Puffin Plunge are one-player games; the 33 others
 support up to four players.
 
-**New in RetroStoneOS 0.1.6** (contributed by KurdtNervanna): **Bluetooth on the RetroStone2**. In 0.1.5 a search
+**New in RetroStoneOS 0.1.7**: **Amiga (experimental)**, asked for in issue #9: folder `amiga`, floppy images
+(`.adf`, zipped or not, `.m3u` for several disks). It is not tested on the console yet: A500 games may need to skip
+some drawing on the RetroStone2, and A1200 games are for the faster boards. Many games need the original Kickstart
+1.3 ROM, which is not included: put it in `bios` as `kick34005.A500`. R opens the on-screen keyboard.
+
+**In RetroStoneOS 0.1.6** (contributed by KurdtNervanna): **Bluetooth on the RetroStone2**. In 0.1.5 a search
 for Bluetooth devices could find nothing at all, controllers included (this may be why pairing failed in issue #13):
 the Bluetooth chip had no valid address, and on many starts it received nothing, because its 32 kHz clock ran about
 2 % slow. It now gets an address of its own, and the clock runs from the crystal. **Bluetooth headphones**: pairing

@@ -58,6 +58,9 @@ a Settings switch "Extra C/Z buttons fitted" (default off) enables the 6-button 
 - **Atari 800 / 5200** (atari800 core): A fires (on the computers B fires too; on the 5200 B is the second button),
   R2 opens the core's on-screen keyboard (its own button is L3/R3, the C/Z buttons); details in docs/cores.md
   "Atari 800 and 5200".
+- **Amiga** (puae2021 core): B fires, A is the second button, Y is up (jump), L switches the D-pad between joystick
+  and mouse, L2/R2 are the mouse buttons, R opens the core's on-screen keyboard (not Select, its default: the core acts when
+  Select is released, so every hotkey would open it); no remap file, these are core options (docs/cores.md "Amiga").
 - **SNES/GBA/GB/NES/PS1**: identity (positional). C/Z are free, and could become turbo buttons later (P2).
 - **N64**: see §1c.
 
