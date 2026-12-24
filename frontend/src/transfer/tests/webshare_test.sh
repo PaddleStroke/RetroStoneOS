@@ -115,6 +115,15 @@ printf 'polish' > "$T/pl.gb"
 expect "Polish and CJK names (review: refused)" 201 \
 	"$(upload 'target=roms&sys=gb&path=%C5%BCaba/%E4%B8%80%E4%BA%8C.gb' "$T/pl.gb")"
 cmp -s "$T/pl.gb" "$ROOT/roms/gb/żaba/一二.gb" && ok "żaba/一二.gb written" || ko "żaba/一二.gb"
+# 100 kana, 304 bytes: one name on the console's exFAT card, too long for
+# ext4 (this test); never stored under a cut name without its extension
+KANA=$(printf '%%E3%%82%%B2%.0s' $(seq 100))
+R=$(upload "target=roms&sys=gamegear&path=$KANA.gg" "$T/pl.gb")
+L=$(ls "$ROOT/roms/gamegear" 2> /dev/null)
+case "$R:$L" in
+201:*.gg | [45]??:) ok "304-byte name not cut ($R)" ;;
+*) ko "304-byte name: $R, stored as $(printf %s "$L" | wc -c) bytes" ;;
+esac
 : > "$T/empty.nes"
 expect "empty file" 201 "$(upload 'target=roms&sys=nes&path=empty.nes' "$T/empty.nes")"
 [ -f "$ROOT/roms/nes/empty.nes" ] && [ ! -s "$ROOT/roms/nes/empty.nes" ] && ok "empty file created" || ko "empty file"

@@ -188,7 +188,7 @@ int transfer_name_check(const char *name)
 
 int transfer_relpath_check(const char *rel)
 {
-	char comp[256 * 3 + 1];
+	char comp[TR_NAME_SIZE];
 	const char *p = rel;
 	int depth = 0;
 
@@ -227,10 +227,12 @@ int transfer_name_sanitize(const char *in, char *out, size_t n)
 
 	if (!in || n < 2)
 		return -EINVAL;
-	while (*p && o + 5 < n) {
+	while (*p) {
 		uint32_t cp;
 		int l = utf8_next(p, &cp);
 
+		if (o + (size_t)(l ? l : 1) >= n)   /* cut, it would lose its extension */
+			return -ENAMETOOLONG;
 		if (!l) {                          /* invalid byte (Latin-1 name) */
 			out[o++] = '_';
 			p++;
@@ -309,7 +311,7 @@ bool tr_is_state_name(const char *name)
 
 int tr_open_dir_chain(int dirfd, const char *rel, bool create)
 {
-	char comp[256 * 3 + 1];
+	char comp[TR_NAME_SIZE];
 	const char *p = rel;
 	int fd = fcntl(dirfd, F_DUPFD_CLOEXEC, 0);   /* review F-L7: CLOEXEC */
 
