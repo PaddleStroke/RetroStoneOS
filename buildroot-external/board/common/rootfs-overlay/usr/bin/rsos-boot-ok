@@ -190,18 +190,29 @@ refund)
 	;;
 esac
 
-# --- Wait for a stable boot (one waiter at a time).
+# --- Wait for a stable boot.
+# The menu is the oldest rsos-frontend process (a game or the splash would
+# be younger): a crash and respawn of the menu changes it. Looked up before
+# the wait for our turn, while the menu that started us runs: later it could
+# be between a crash and its respawn, and a menu that keeps crashing would be
+# confirmed.
+fe=
+for p in $(pidof rsos-frontend); do
+	[ -z "$fe" ] || [ "$p" -lt "$fe" ] && fe=$p
+done
+same_menu() {
+	[ -z "$fe" ] || kill -0 "$fe" 2> /dev/null && return 0
+	msg "the frontend restarted, not confirming (its new instance starts over)"
+	return 1
+}
+
+# One waiter at a time.
 exec 8> "$RUN/boot-ok.wait"
 flock 8
 case "$(state)" in
 confirmed | refunded) exit 0 ;;
 esac
-# The menu is the oldest rsos-frontend process (a game or the splash would
-# be younger): a crash and respawn of the menu changes it.
-fe=
-for p in $(pidof rsos-frontend); do
-	[ -z "$fe" ] || [ "$p" -lt "$fe" ] && fe=$p
-done
+same_menu || exit 1
 waited=0
 while [ ! -e "$RUN/net-applied" ]; do
 	_br=
@@ -214,9 +225,6 @@ while [ ! -e "$RUN/net-applied" ]; do
 	waited=$((waited + 2))
 done
 sleep "$DELAY"
-if [ -n "$fe" ] && ! kill -0 "$fe" 2> /dev/null; then
-	msg "the frontend restarted, not confirming (its new instance starts over)"
-	exit 1
-fi
+same_menu || exit 1
 dram_trial
 confirm
