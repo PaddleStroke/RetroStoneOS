@@ -245,7 +245,8 @@ downloads it again instead of failing on it for ever.
    decompressed and written from 64 KiB on, hashing both the payload (again: a USB drive swapped meanwhile is caught)
    and the image, 8 MiB at a time written back (`sync_file_range`) and dropped from the page cache (the menu's
    cached files stay); the first 64 KiB last, then `fdatasync`;
-6. **pass 3**: the slot is read back from the card (`O_DIRECT`) and its SHA-256 compared with the manifest;
+6. **pass 3**: the slot is read back from the card (`O_DIRECT`) and its SHA-256 compared with the manifest; if it
+   differs, the first 64 KiB are zeroed again: a damaged system is no fallback either;
 7. **the switch**: under `/run/rsos/bootenv.lock` (the lock of `rsos-boot-ok`: a confirmation of the running slot
    cannot land on the new one and skip its trial), the running slot checked again (selected, confirmed), then one
    `fw_setenv -s` with `rsos_slot=<new> rsos_ok=0 rsos_tries=3 rsos_fails=0` and `rsos_fallback`, `rsos_bad`,
