@@ -859,6 +859,21 @@ static void net_job(struct ui *ui, int which, bool on)
 	ui_toastf(ui, "%s", _(msg[on ? 1 : 0][which]));
 }
 
+/* wpa_supplicant reads its file only when it starts ("wifi on" leaves a
+ * running one alone): off and on again. Does nothing while WiFi is off. */
+static void wifi_restart(struct ui *ui)
+{
+	const char *argv[] = { "/bin/sh", "-c", "", NULL };
+	char cmd[512];
+
+	if (!settings_get_bool(ui->settings, "wifi", false))
+		return;
+	snprintf(cmd, sizeof(cmd), "%s wifi off; %s wifi on", ui->cfg.net_helper, ui->cfg.net_helper);
+	argv[2] = cmd;
+	if (hw_job_start(argv, JOB_WIFI) > 0)
+		ui->net_busy[0] = true;
+}
+
 static void ssid_done(struct ui *ui, const char *text, bool ok, void *user)
 {
 	char psk[128] = "";
@@ -866,6 +881,18 @@ static void ssid_done(struct ui *ui, const char *text, bool ok, void *user)
 	(void)user;
 	if (!ok)
 		return;
+	if (!text[0]) {
+		/* no name, no network: the file goes, with its password */
+		if (unlink(ui->cfg.wpa_conf) == 0)
+			wifi_restart(ui);
+		else if (errno != ENOENT)
+			ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
+		return;
+	}
+	if (strlen(text) > HW_SSID_MAX) {
+		message_open(ui, _("A WiFi network name has at most 32 characters (accents count double)."));
+		return;
+	}
 	/* keep the password when only the network name changes */
 	{
 		char *buf = file_read(ui->cfg.wpa_conf, NULL);
@@ -886,8 +913,8 @@ static void ssid_done(struct ui *ui, const char *text, bool ok, void *user)
 	}
 	if (hw_write_wpa(ui->cfg.wpa_conf, text, psk) < 0)
 		ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
-	else if (settings_get_bool(ui->settings, "wifi", false))
-		net_job(ui, 0, true);
+	else
+		wifi_restart(ui);
 }
 
 static void psk_done(struct ui *ui, const char *text, bool ok, void *user)
@@ -910,17 +937,7 @@ static void psk_done(struct ui *ui, const char *text, bool ok, void *user)
 		ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
 		return;
 	}
-	/* restart WiFi so wpa_supplicant reads the new file */
-	if (settings_get_bool(ui->settings, "wifi", false)) {
-		const char *argv[] = { "/bin/sh", "-c", "", NULL };
-		char cmd[512];
-
-		snprintf(cmd, sizeof(cmd), "%s wifi off; %s wifi on", ui->cfg.net_helper,
-			 ui->cfg.net_helper);
-		argv[2] = cmd;
-		if (hw_job_start(argv, JOB_WIFI) > 0)
-			ui->net_busy[0] = true;
-	}
+	wifi_restart(ui);
 	ui_toastf(ui, "%s", _("WiFi password saved"));
 }
 

@@ -253,7 +253,8 @@ int hw_write_wpa(const char *path, const char *ssid, const char *psk)
 		     "ctrl_interface=/var/run/wpa_supplicant\n"
 		     "update_config=1\n"
 		     "network={\n"
-		     "\tssid=\"%s\"\n", ssid);
+		     "\tssid=\"%s\"\n"
+		     "\tscan_ssid=1\n", ssid);   /* also finds a hidden network */
 	if (psk && *psk)
 		n += snprintf(buf + n, sizeof(buf) - (size_t)n, "\tpsk=\"%s\"\n", psk);
 	else

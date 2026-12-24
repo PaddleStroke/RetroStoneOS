@@ -1402,6 +1402,10 @@ msgstr ""
 msgid "Could not save the WiFi settings"
 msgstr ""
 
+#: src/ui/screens.c:896
+msgid "A WiFi network name has at most 32 characters (accents count double)."
+msgstr ""
+
 #: src/ui/screens.c:894
 msgid "A WiFi password has at least 8 characters."
 msgstr ""

@@ -336,6 +336,29 @@ check-ui: $(UIPREVIEW)
 			a wait:1500 expect:osk:WiFi_network_name|q x wait:300 expect:osk:WiFi_network_name|q_ \
 			select wait:300 expect:menu:Network|WiFi_network down a wait:1500 expect:osk:WiFi_password| \
 			select wait:300 expect:menu:Network|WiFi_password"
+	@echo "check-ui: a new WiFi name while WiFi is on: WiFi restarts (wpa_supplicant reads its file only when"
+	@echo "          it starts), the password stays, hidden networks are looked for; no name: no network;"
+	@echo "          a name over 32 bytes is refused (wpa_supplicant would refuse the whole file)"
+	mkdir -p $(UI_CHECK_DIR)/net/data/rsos $(UI_CHECK_DIR)/net/data/roms
+	printf '#!/bin/sh\necho "$$*" >> "$$0.log"\n' > $(UI_CHECK_DIR)/net/rename
+	cp $(UI_CHECK_DIR)/net/rename $(UI_CHECK_DIR)/net/forget
+	chmod +x $(UI_CHECK_DIR)/net/rename $(UI_CHECK_DIR)/net/forget
+	printf 'wifi=1\n' > $(UI_CHECK_DIR)/net/data/rsos/settings.ini
+	printf 'network={\n\tssid="Old Net"\n\tpsk="pass w$$x"y"\n}\n' > $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/rename \
+		--keys "start down down a down a wait:300 expect:osk:WiFi_network_name|Old_Net \
+			type:123456789012345678901234567890123 start wait:300 expect:dialog:A_WiFi_network_name a wait:300 \
+			a wait:300 expect:osk:WiFi_network_name|Old_Net type:New_Net start sleep:800 \
+			expect:menu:Network|WiFi_network"
+	grep -q 'ssid="New Net"$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	grep -qF 'psk="pass w$$x"y"' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	grep -q 'scan_ssid=1$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/rename.log)" = "wifi off wifi on "
+	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/forget \
+		--keys "start down down a down a wait:300 b b b b b b b expect:osk:WiFi_network_name| start sleep:800 \
+			expect:menu:Network|WiFi_network"
+	test ! -e $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/forget.log)" = "wifi off wifi on "
 	@echo "check-ui: Bluetooth devices (tests/fake-rsos-bt.sh): only while Bluetooth is on; pair a found"
 	@echo "          pad, disconnect and forget a paired one, a failed pairing; the scan stops on close"
 	rm -rf $(UI_CHECK_DIR)/bt && printf 'bt=0\n' > $(UI_CHECK_DIR)/data/rsos/settings.ini
