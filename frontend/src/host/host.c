@@ -756,6 +756,17 @@ static void update_ports(bool initial)
 	}
 }
 
+/* The remap first: a remap file resets the d-pad mode of every port, which
+ * update_ports() then sets (N64 without a stick). */
+static void start_ports(void)
+{
+	const char *remap = hin_load_remap(H.system, H.game);
+
+	if (remap)
+		hlog(HLOG_INFO, "remap: %s", remap);
+	update_ports(true);
+}
+
 static void check_p1(void)
 {
 	struct input_port_info pi;
@@ -916,13 +927,16 @@ void host_setting_changed(const char *key, const char *value)
 	hlog(HLOG_INFO, "setting for this game: %s", line);
 }
 
-/* The in-game menu and the switcher stop the play-time clock. */
+/* The in-game menu and the switcher stop the play-time clock and the motors:
+ * the core does not run there, so it could not end its own vibration. Pauses
+ * nest (H.pt counts them). */
 void host_play_pause(bool pause)
 {
 	if (pause)
 		pt_pause(&H.pt, hnow_ms());
 	else
 		pt_resume(&H.pt, hnow_ms());
+	hin_set_rumble(H.rumble && !pause && !H.pt.paused);
 }
 
 static void playtime_report(void)
@@ -1112,12 +1126,38 @@ static void do_hotkey(enum input_hotkey hk)
 	}
 }
 
+/*
+ * The input layer's events while the in-game menu or the switcher is open:
+ * the power key, and the pads plugged in or out. True: the players changed;
+ * the core is told once it runs again (handle_hotkeys()).
+ */
+bool host_menu_hotkeys(void)
+{
+	enum input_hotkey hk;
+	bool changed = false;
+
+	while (hin_next_hotkey(&hk)) {
+		if (hk == IN_HK_POWER_OFF && H.cfg.status_fd < 0) {
+			H.poweroff = true;
+			host_request_quit(HOST_EXIT_POWEROFF);
+		} else if (hk == IN_HK_PAD_CONNECTED || hk == IN_HK_PAD_DISCONNECTED || hk == IN_HK_PORTS_CHANGED) {
+			H.ports_changed = changed = true;
+		}
+	}
+	return changed;
+}
+
 static void handle_hotkeys(void)
 {
 	enum input_hotkey hk;
 
 	while (hin_next_hotkey(&hk))
 		do_hotkey(hk);
+	if (H.ports_changed && !H.quit) {
+		H.ports_changed = false;
+		update_ports(false);
+		check_p1();
+	}
 }
 
 /*
@@ -2576,13 +2616,7 @@ int host_run(const struct host_config *cfg)
 	host_audio_setup();
 	host_reevaluate_pacing();
 	sram_load();
-	update_ports(true);
-	{
-		const char *remap = hin_load_remap(H.system, H.game);
-
-		if (remap)
-			hlog(HLOG_INFO, "remap: %s", remap);
-	}
+	start_ports();
 	if (H.bench_step) {
 		bench_step_load_state();
 	} else if (cfg->load_state_file && hfile_exists(cfg->load_state_file)) {
