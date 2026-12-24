@@ -11,18 +11,30 @@ Puffin Plunge, Raccoon Recycler, Radish Rascals, Seal Shove, Snail Switch, Snowb
 Unicorn Hop. Bomber Mole, Goat Gorge, Lemur Leap, Prickle Patch and Puffin Plunge are one-player games; the 33 others
 support up to four players.
 
-**New in RetroStoneOS 0.1.5**: **Bluetooth controllers**: Settings > Network > **Bluetooth devices** (with
-Bluetooth on) pairs, connects and forgets pads; paired pads reconnect by themselves (issue #13). **Buttons stuck
-held down on the RetroStone2** (issue #10): the face buttons and the D-pad are now read every 5 ms like the
-shoulder buttons; with interrupts, a release could be lost in the kernel, leaving the button held until its next
-press. **Adafruit PiGRRL 2** (issue #6): up/down, L/Select and R/Start were swapped, and the boot logo now fits the
-320x240 screen. **Bluetooth extras** (contributed by KurdtNervanna): a connected pad shows its battery level
+**New in RetroStoneOS 0.1.6** (contributed by KurdtNervanna): **Bluetooth on the RetroStone2**. In 0.1.5 a search
+for Bluetooth devices could find nothing at all, controllers included (this may be why pairing failed in issue #13):
+the Bluetooth chip had no valid address, and on many starts it received nothing, because its 32 kHz clock ran about
+2 % slow. It now gets an address of its own, and the clock runs from the crystal. **Bluetooth headphones**: pairing
+and reconnecting are fixed, and headphones that give no name are listed too. If the Bluetooth devices screen is
+opened while Bluetooth is still starting, it searches again after 2 seconds instead of a minute. **Tested**:
+searching, pairing, reconnecting and the sound of an emulated game, with Bose QC35 II headphones on a RetroStone2
+Pro, by the contributor, with an earlier version of these fixes in their own build. **Not tested yet**: a Bluetooth
+controller, other headphones, a RetroStone2 that is not a Pro, and this exact version on a console. Reports are
+welcome in the issues. WiFi and Bluetooth share one antenna: WiFi can get weaker or drop out during a search.
+
+**In RetroStoneOS 0.1.5**: **Bluetooth controllers**: Settings > Network > **Bluetooth devices** (with
+Bluetooth on) pairs, connects and forgets pads; paired pads reconnect by themselves (issue #13; on the
+RetroStone2, see 0.1.6 above). **Buttons stuck held down on the RetroStone2** (issue #10): the face buttons and
+the D-pad are now read every 5 ms like the shoulder buttons; with interrupts, a release could be lost in the
+kernel, leaving the button held until its next press. **Adafruit PiGRRL 2** (issue #6): up/down, L/Select and
+R/Start were swapped, and the boot logo now fits the 320x240 screen. **Bluetooth extras** (contributed by
+KurdtNervanna): a connected pad shows its battery level
 ("connected, 85%"), and a pad that needs a PIN or a USB cable to pair (a PlayStation 3 pad, for example) now says
 so. A Bluetooth or USB **keyboard** works in the menus and for the in-game hotkeys; a mouse or trackpad no longer
 takes a player port as if it were a gamepad. **Bluetooth headphones (experimental, RetroStone2)**: headphones
-can be paired in the same screen and the game sound goes to them; this is untested on real headphones, the sound
-arrives a little late (A2DP), and the volume wheel does not change their volume yet. `audio_bluetooth = false` in
-the settings keeps the sound on the speaker.
+can be paired in the same screen and the game sound goes to them (pairing with real headphones only works since
+0.1.6); the sound arrives a little late (A2DP), and the volume wheel does not change their volume yet.
+`audio_bluetooth = false` in the settings keeps the sound on the speaker.
 
 **In RetroStoneOS 0.1.4**: Import from USB and the network upload page recognise every system's folder: the
 WonderSwan, Neo Geo Pocket, Atari 7800, Lynx, ColecoVision, MSX, PC Engine CD and Neo Geo CD folders were reported
