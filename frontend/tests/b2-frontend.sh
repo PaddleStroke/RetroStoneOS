@@ -203,6 +203,44 @@ run "wait:300 a wait:500 select wait:300 down down down down down down down a wa
 rc=$?
 t "CANCEL (selected) and B delete nothing" sh -c "[ $rc = 0 ] && [ -e '$W/data/roms/nes/Alpha Quest.nes' ]"
 
+echo "b2-frontend: Rename this game: the saves follow the name the game process uses"
+# (Zelda.zip holds only Zelda.nes, uncompressed)
+zelda_zip() {
+	{
+		printf 'PK\003\004\024\000\000\000\000\000\000\000\041\000\027\317\346\045\011\000\000\000\011\000\000'
+		printf '\000\011\000\000\000Zelda.nesNES\032ZeldaPK\001\002\024\000\024\000\000\000\000\000\000\000\041'
+		printf '\000\027\317\346\045\011\000\000\000\011\000\000\000\011\000\000\000\000\000\000\000\000\000\000'
+		printf '\000\200\001\000\000\000\000Zelda.nesPK\005\006\000\000\000\000\001\000\001\0007\000\000\0000'
+		printf '\000\000\000\000\000'
+	} > "$W/data/roms/nes/Zelda.zip"
+}
+saves() { # saves NAME: its save and state
+	printf 'SRAM' > "$W/data/saves/nes/$1.srm"
+	printf 'ST' > "$W/data/states/nes/$1.state1"
+}
+# the keyboard opens on "q", after the name: Zelda -> Zeldaq
+RENAME="select wait:300 up up up expect:|Rename_this_game a wait:300 a wait:200 start wait:500 term"
+zelda_zip
+saves Zelda
+run "wait:300 a wait:500 up expect:game=Zelda $RENAME"
+t "the run" [ $? = 0 ]
+t "a zip the menu unpacks: the saves keep the name of the game in it" sh -c "cd '$W/data' && \
+	[ -e roms/nes/Zeldaq.zip ] && [ -s saves/nes/Zelda.srm ] && [ -s states/nes/Zelda.state1 ] && \
+	[ ! -e saves/nes/Zeldaq.srm ]"
+rm -f "$W/data/roms/nes/"Zelda*
+printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+mkdir -p "$W/data/roms/nes/copy"
+cp "$W/data/roms/nes/Zelda.nes" "$W/data/roms/nes/copy/Zelda.nes"
+rm -f "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+saves Zelda
+run "wait:300 a wait:500 up expect:game=Zelda $RENAME"
+t "the run" [ $? = 0 ]
+t "one of two copies: each has the saves" sh -c "cd '$W/data' && [ \$(find roms/nes -name Zeldaq.nes | wc -l) = 1 ] && \
+	[ \$(find roms/nes -name Zelda.nes | wc -l) = 1 ] && for n in Zelda Zeldaq; do \
+	[ \"\$(cat saves/nes/\$n.srm)\" = SRAM ] && [ \"\$(cat states/nes/\$n.state1)\" = ST ] || exit 1; done"
+rm -rf "$W/data/roms/nes/copy"
+rm -f "$W/data/roms/nes/"Zelda* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+
 echo "b2-frontend: review: Delete a game whose save name another ROM shares (Echo.zip): the saves are kept"
 printf 'NES\032Echo' > "$W/data/roms/nes/Echo.nes"
 # (Echo.zip is listed too, as a second "Echo": the list orders games of the

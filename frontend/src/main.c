@@ -2306,6 +2306,21 @@ static int game_saves(const struct ui_launch *req, bool remove, void *user)
 	return n;
 }
 
+/* ui cb.save_name (Rename this game) */
+static void save_name(const struct ui_launch *req, char *name, size_t n, void *user)
+{
+	char core[PATH_MAX] = "";
+	const char *core_path = req->core_path;
+
+	(void)user;
+	if (!core_path || !*core_path) {
+		if (host_pick_core(req->system, req->rom_path, core, sizeof(core)) < 0)
+			core[0] = 0;
+		core_path = core;
+	}
+	host_game_name(core_path, req->rom_path, name, n);
+}
+
 static int launch_game(const struct ui_launch *req, void *user)
 {
 	char core[PATH_MAX], msg[256] = "", game[256], p1dev[320] = "";
@@ -3265,6 +3280,7 @@ int main(int argc, char **argv)
 	uc.cb.launch = launch_game;
 	uc.cb.has_resume = has_resume;
 	uc.cb.game_saves = game_saves;
+	uc.cb.save_name = save_name;
 	uc.cb.setting_changed = setting_changed;
 	M.ui = ui_create(&uc);
 	if (!M.ui) {

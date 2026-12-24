@@ -2537,15 +2537,26 @@ static void game_delete_ask(struct ui *ui, struct game *g)
  * or .m3u keeps the track / disc files it lists (they are not renamed).
  */
 struct ren_ctx {
-	char system[32], path[1024], rel[1024], root[1024], stem[256], ext[32];
+	char system[32], path[1024], rel[1024], root[1024], stem[256], ext[32], core_path[512];
 };
 
 static struct ren_ctx g_ren;
 
+static bool copy_save(const char *from, const char *to)
+{
+	size_t len;
+	char *buf = file_read(from, &len);
+	bool ok = buf && file_write_atomic(to, buf, len) == 0;
+
+	free(buf);
+	return ok;
+}
+
 /* <dir>/<old>.<x> -> <dir>/<new>.<x>, for the files of the game; never over
- * a file. The names are collected first: readdir() may return a file again
- * under its new name while the folder changes. */
-static int rename_by_stem(const char *dir, const char *old_stem, const char *new_stem, int kind)
+ * a file. copy: the old ones stay, another game uses them too. The names are
+ * collected first: readdir() may return a file again under its new name while
+ * the folder changes. */
+static int rename_by_stem(const char *dir, const char *old_stem, const char *new_stem, int kind, bool copy)
 {
 	DIR *dh = opendir(dir);
 	struct dirent *de;
@@ -2568,10 +2579,10 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 		snprintf(b, sizeof(b), "%s/%s%s", dir, new_stem, names[i] + l);
 		if (access(b, F_OK) == 0)
 			LOGW("ui: rename: %s exists, %s kept", b, a);
-		else if (rename(a, b) == 0)
+		else if (copy ? copy_save(a, b) : rename(a, b) == 0)
 			n++;
 		else
-			LOGW("ui: rename %s: %s", a, strerror(errno));
+			LOGW("ui: %s %s: %s", copy ? "copy" : "rename", a, strerror(errno));
 		free(names[i]);
 	}
 	free(names);
@@ -2585,12 +2596,27 @@ static void rename_cover_answer(struct ui *ui, int choice, void *user)
 		covers_start_one(ui, g_ren.system, g_ren.root, g_ren.path);
 }
 
+/* Do the game's saves go by its file name <stem>? Not those of a zip the host
+ * unpacks: they go by the file in it. */
+static bool saves_by_stem(struct ui *ui, const char *path, const char *stem)
+{
+	const struct ui_launch req = { .rom_path = path, .system = g_ren.system, .core_path = g_ren.core_path };
+	char name[256];
+
+	if (!ui->cfg.cb.save_name)
+		return true;
+	ui->cfg.cb.save_name(&req, name, sizeof(name), ui->cfg.cb.user);
+	return !strcmp(name, stem);
+}
+
 static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 {
 	char name[256], newpath[1300], newrel[1300], dir[1100], root[1024], sub[1100];
+	const struct ui_launch req = { .rom_path = g_ren.path, .system = g_ren.system, .core_path = g_ren.core_path };
 	const char *slash;
 	size_t l;
 	int nsaves = 0;
+	bool follow, shared;
 
 	(void)user;
 	if (!ok || !text)
@@ -2616,6 +2642,11 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 		message_open(ui, _("Another game already has this name."));
 		return;
 	}
+	/* shared: another ROM (Game.zip next to Game.nes, the copy on another
+	 * disk) uses the same saves: each gets its own */
+	follow = saves_by_stem(ui, g_ren.path, g_ren.stem);
+	shared = follow && ui->cfg.cb.game_saves &&
+		 ui->cfg.cb.game_saves(&req, false, ui->cfg.cb.user) == -EEXIST;
 	if (rename(g_ren.path, newpath) < 0) {
 		char msg[400];
 
@@ -2627,12 +2658,14 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 	LOGI("ui: renamed %s -> %s", g_ren.path, newpath);
 	/* what goes by its name */
 	snprintf(sub, sizeof(sub), "%s/media/covers", g_ren.root);
-	rename_by_stem(sub, g_ren.stem, name, GF_COVERS);
-	path_dirname(ui->cfg.data_dir, root, sizeof(root));
-	snprintf(sub, sizeof(sub), "%s/saves/%s", root, g_ren.system);
-	nsaves += rename_by_stem(sub, g_ren.stem, name, GF_SAVES);
-	snprintf(sub, sizeof(sub), "%s/states/%s", root, g_ren.system);
-	nsaves += rename_by_stem(sub, g_ren.stem, name, GF_STATES);
+	rename_by_stem(sub, g_ren.stem, name, GF_COVERS, false);
+	if (follow && saves_by_stem(ui, newpath, name)) {
+		path_dirname(ui->cfg.data_dir, root, sizeof(root));
+		snprintf(sub, sizeof(sub), "%s/saves/%s", root, g_ren.system);
+		nsaves += rename_by_stem(sub, g_ren.stem, name, GF_SAVES, shared);
+		snprintf(sub, sizeof(sub), "%s/states/%s", root, g_ren.system);
+		nsaves += rename_by_stem(sub, g_ren.stem, name, GF_STATES, shared);
+	}
 	slash = strrchr(g_ren.rel, '/');
 	if (slash)
 		snprintf(newrel, sizeof(newrel), "%.*s/%s%s", (int)(slash - g_ren.rel), g_ren.rel, name, g_ren.ext);
@@ -2661,7 +2694,8 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 
 static void game_rename_ask(struct ui *ui, struct game *g)
 {
-	const char *base = path_basename(g->path), *dot;
+	const char *base = path_basename(g->path), *dot, *core_name;
+	const struct core_info *ci = systems_core(ui_game_core(ui, g, &core_name));
 	size_t lp = strlen(g->path), lr = strlen(g->rel);
 
 	if (game_is_builtin(ui, g) || lr + 1 >= lp)
@@ -2670,6 +2704,7 @@ static void game_rename_ask(struct ui *ui, struct game *g)
 	strlcpy_(g_ren.system, g->system, sizeof(g_ren.system));
 	strlcpy_(g_ren.path, g->path, sizeof(g_ren.path));
 	strlcpy_(g_ren.rel, g->rel, sizeof(g_ren.rel));
+	strlcpy_(g_ren.core_path, ci ? ci->library : "", sizeof(g_ren.core_path));
 	/* the system's ROM folder (the covers' parent): the path without rel */
 	snprintf(g_ren.root, sizeof(g_ren.root), "%.*s", (int)(lp - lr - 1), g->path);
 	strlcpy_(g_ren.stem, base, sizeof(g_ren.stem));
