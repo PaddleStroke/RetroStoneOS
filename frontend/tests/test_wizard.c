@@ -224,6 +224,34 @@ int main(int argc, char **argv)
 	CHECK(d1.source == IN_MAP_USER, "the pad uses it");
 	CHECK(d2.source == IN_MAP_USER, "so does the second, identical pad");
 
+	/* both triggers on one axis (three pads of the SDL database; the steps
+	 * above write it for others): right half L2, left half R2 */
+	{
+		struct input_port_info pi;
+		int port = 0;
+
+		input_save_user_mapping(in, a, "a:b0,lefttrigger:+a2,righttrigger:-a2");
+		for (int i = 0; i < INPUT_MAX_PORTS; i++) {
+			input_port_info(in, i, &pi);
+			if (pi.device == a)
+				port = i;
+		}
+		emit(p1, EV_ABS, ABS_RX, 128);
+		emit(p1, EV_SYN, SYN_REPORT, 0);
+		step();
+		CHECK(!input_port_buttons(in, port) && input_port_analog_button(in, port, IN_R2) < 0x400,
+		      "one axis for L2 and R2: none at rest");
+		emit(p1, EV_ABS, ABS_RX, 255);
+		emit(p1, EV_SYN, SYN_REPORT, 0);
+		step();
+		CHECK(input_port_buttons(in, port) == 1 << IN_L2, "pushed one way: L2");
+		emit(p1, EV_ABS, ABS_RX, 0);
+		emit(p1, EV_SYN, SYN_REPORT, 0);
+		step();
+		CHECK(input_port_buttons(in, port) == 1 << IN_R2, "the other way: R2");
+		CHECK(input_port_analog_button(in, port, IN_R2) > 0x7f00, "with its full analog value");
+	}
+
 	/* unplugged in the middle */
 	wizard_open(ui, b);
 	push(p2, -1, ABS_HAT0Y, -1, 0);

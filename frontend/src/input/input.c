@@ -43,7 +43,8 @@ enum ax_kind { AX_NONE = 0, AX_STICK, AX_BUTTONS, AX_TRIGGER, AX_HAT };
 struct axmap {
 	uint8_t kind;
 	int8_t a, b;       /* STICK: stick, axis; BUTTONS: neg btn, pos btn;
-			    * TRIGGER: btn, -; HAT: 0 = x, 1 = y */
+			    * TRIGGER: btn, btn of the - half (0: none);
+			    * HAT: 0 = x, 1 = y */
 	bool invert;
 	bool half;         /* TRIGGER on a full-range axis: only the + half */
 };
@@ -527,8 +528,13 @@ static int apply_sdl_mapping(struct dev *d, const char *mapping)
 				d->ax[code] = (struct axmap){ AX_STICK, (int8_t)stick, (int8_t)axis,
 							      invert, false };
 			} else if (t == IN_L2 || t == IN_R2) {
-				d->ax[code] = (struct axmap){ AX_TRIGGER, (int8_t)t, 0, invert,
-							      sign == '+' };
+				/* "+a2" and "-a2": the two halves of one axis */
+				if (!sign || d->ax[code].kind != AX_TRIGGER || !d->ax[code].half)
+					d->ax[code] = (struct axmap){ AX_TRIGGER, 0, 0, invert, sign != 0 };
+				if (sign == '-')
+					d->ax[code].b = (int8_t)t;
+				else
+					d->ax[code].a = (int8_t)t;
 			} else if (t >= 0) {
 				if (d->ax[code].kind != AX_BUTTONS)
 					d->ax[code] = (struct axmap){ AX_BUTTONS, -1, -1, false, false };
@@ -1275,6 +1281,16 @@ static void update_stick_nav(struct pad *p)
 	p->stick_nav[3] = x > (p->stick_nav[3] ? off : on);
 }
 
+/* btn: IN_L2 or IN_R2. */
+static void set_trigger(struct pad *p, int btn, int16_t t)
+{
+	p->trig[btn == IN_R2] = t;
+	if (t > 16384)
+		p->axis_btns |= BTN_MASK(btn);
+	else if (t < 8192)
+		p->axis_btns &= (uint16_t)~BTN_MASK(btn);
+}
+
 static void handle_abs(struct input *in, struct dev *d, int code, int v)
 {
 	struct axmap *m = &d->ax[code];
@@ -1321,19 +1337,12 @@ static void handle_abs(struct input *in, struct dev *d, int code, int v)
 		if (m->a == 0)
 			update_stick_nav(p);
 		break;
-	case AX_TRIGGER: {
-		int16_t t = scale_trigger(ai, v, m->invert, m->half);
-		int idx = m->a == IN_R2 ? 1 : 0;
-
-		p->trig[idx] = t;
-		if (m->a < 0 || m->a >= IN_NUM_BUTTONS)
-			break;
-		if (t > 16384)
-			p->axis_btns |= BTN_MASK(m->a);
-		else if (t < 8192)
-			p->axis_btns &= (uint16_t)~BTN_MASK(m->a);
+	case AX_TRIGGER:
+		if (m->a)
+			set_trigger(p, m->a, scale_trigger(ai, v, m->invert, m->half));
+		if (m->b)
+			set_trigger(p, m->b, scale_trigger(ai, ai->minimum + ai->maximum - v, m->invert, true));
 		break;
-	}
 	case AX_BUTTONS: {
 		int c = (ai->minimum + ai->maximum) / 2, half = (ai->maximum - ai->minimum) / 2;
 		bool neg = half > 0 ? v < c - half / 2 : v < 0;
