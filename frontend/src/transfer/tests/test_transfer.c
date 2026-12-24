@@ -14,6 +14,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -36,6 +37,36 @@ static int g_fail, g_pass;
 	} while (0)
 
 static char g_tmp[256];
+
+/* A card that fails late: with g_fail_dir set, fsync() of that folder is an
+ * I/O error; with g_fail_syncfs, syncfs() is (these replace libc's). */
+static char g_fail_dir[600];
+static int g_fail_syncfs;
+
+int fsync(int fd)
+{
+	char l[64], p[600];
+	ssize_t n;
+
+	snprintf(l, sizeof(l), "/proc/self/fd/%d", fd);
+	if (g_fail_dir[0] && (n = readlink(l, p, sizeof(p) - 1)) > 0) {
+		p[n] = 0;
+		if (!strcmp(p, g_fail_dir)) {
+			errno = EIO;
+			return -1;
+		}
+	}
+	return (int)syscall(SYS_fsync, fd);
+}
+
+int syncfs(int fd)
+{
+	if (g_fail_syncfs) {
+		errno = EIO;
+		return -1;
+	}
+	return (int)syscall(SYS_syncfs, fd);
+}
 
 /* ------------------------------------------------------------ fs helpers */
 
@@ -794,6 +825,32 @@ static void test_import_move(void)
 		r = transfer_import_run(p, &o, NULL, NULL, NULL, &res);
 		CHECK(res.moved == 0 && exists(src, "roms/n64/A.z64"));
 		transfer_plan_free(p);
+		p = NULL;
+	}
+
+	/* 7. the destination fails when the last folder, or the whole drive, is
+	 * flushed: the copies may not be there after a power cut, so the only
+	 * good ones stay */
+	for (int i = 0; i < 2; i++) {
+		char rel[64];
+
+		pathf(rel, sizeof(rel), "roms/gb/Late%d.gb", i);
+		put_file(src, rel, 900, 47, 1600000000);
+		r = transfer_plan_build(src, dst, &p);
+		CHECK(r == 0 && p);
+		if (!p)
+			break;
+		if (i == 0)
+			pathf(g_fail_dir, sizeof(g_fail_dir), "%s/roms/gb", dst);
+		else
+			g_fail_syncfs = 1;
+		transfer_import_run(p, &o, NULL, NULL, NULL, &res);
+		g_fail_dir[0] = 0;
+		g_fail_syncfs = 0;
+		CHECK(res.moved == 0 && res.move_held > 0 && exists(src, rel));
+		CHECK(res.state == TRANSFER_FAILED && res.err == -EIO);
+		transfer_plan_free(p);
+		p = NULL;
 	}
 	pathf(cmd, sizeof(cmd), "rm -rf '%s' '%s'", src, dst);
 	CHECK(system(cmd) == 0);
