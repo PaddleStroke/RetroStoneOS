@@ -42,6 +42,16 @@ for t in fw_printenv fw_setenv; do
 	printf '#!/bin/bash\nexec -a %s %s/fw_printenv -c %s/fw_env.config -l %s "$@"\n' "$t" "$H" "$W" "$W" > "$W/bin/$t"
 	chmod +x "$W/bin/$t"
 done
+# Some builds of BusyBox (Ubuntu's, Alpine's) run their own pidof... before
+# they look in PATH: when `sh` is one of them, the real commands would run
+# on this computer instead of the stubs.
+for t in pidof fw_printenv fw_setenv; do
+	[ "$(PATH="$W/bin:$PATH" sh -c "command -v $t")" = "$W/bin/$t" ] || {
+		kill $FE
+		echo "boot-ok-test: this computer's sh runs its own $t instead of the test's: not run" >&2
+		exit 2
+	}
+done
 
 echo "== confirm at once (now) a counted boot of a confirmed slot"
 env_init rsos_slot=a rsos_ok=1 rsos_tries=0 rsos_fails=1
