@@ -410,6 +410,80 @@ run_dp; rc=$?
 check "next (clean) boot: no check" "[ $rc -eq 0 ] && ! said 'not unmounted cleanly'"
 cleanup
 
+# --- Used cards. clone_to <size MiB>: the card copied byte for byte to a
+# larger one (the tail beyond the old card is blank).
+clone_to() {
+	sync; cleanup
+	truncate -s "${1}M" "$W/card.img"
+	LOOP=$(losetup -P -f --show "$W/card.img")
+	sleep 1
+}
+entry1() { sfdisk -d "$LOOP" | sed -n "s#^${LOOP}p1 : ##p"; }
+tail_blank() { # <first MiB>: nothing written from there to the end of the card
+	cmp -s -n $(( $(stat -c %s "$W/card.img") - $1 * 1048576 )) -i "$(( $1 * 1048576 )):0" "$W/card.img" /dev/zero
+}
+OLD=$((SEEDOFF_MIB + 480))                 # the used card: 480 MiB of data partition
+
+echo "== T: a used exFAT card copied to a slightly larger card: the partition and every file stay as they are =="
+make_card $OLD
+run_dp > /dev/null
+mkdir -p "$W/mnt"; mount -t exfat "${LOOP}p1" "$W/mnt"
+head -c 220M /dev/zero > "$W/mnt/deleted.bin"   # games deleted since: the others lie far into the partition
+for i in 01 02 03 04 05 06 07 08 09 10 11 12 13 14 15 16; do
+	head -c 13M /dev/urandom > "$W/mnt/roms/psx/game$i.bin"
+done
+rm "$W/mnt/deleted.bin"
+(cd "$W/mnt" && find . -type f | sort | while read -r f; do md5sum "$f"; done) > "$W/used-sums.txt"
+umount "$W/mnt"
+settle; before=$(entry1)
+clone_to $((OLD + 20))
+run_dp RSOS_TEST_ABORT=before_sfdisk       # (a power cut, if a conversion is started: a backup is on the card by then)
+run_dp; rc=$?
+damaged=$(grep -vxFf "$W/sums.txt" "$W/used-sums.txt" | grep -c game)
+check "exit 0, every file intact ($damaged of 16 games damaged)" "[ $rc -eq 0 ] && cmp -s $W/used-sums.txt $W/sums.txt"
+check "same partition ($before), exFAT, writable" "[ \"\$(entry1)\" = \"$before\" ] && [ \"\$(mounted_fs)\" = exfat ] && ! mounted_ro"
+check "nothing written outside it (no backup, no marker)" "tail_blank $OLD && ! said 'backing up' && ! said formatting"
+check "said in one line" "[ \$(grep -c 'keeps its size' $W/out.txt) -eq 1 ]"
+start=$(date +%s%N); run_dp; rc=$?; end=$(date +%s%N)
+check "next boot in $(( (end - start) / 1000000 )) ms: a normal one (no trace, no watchdog), files intact" \
+	"[ $rc -eq 0 ] && [ ! -e $W/run/firstboot.trace ] && [ ! -s $W/wd ] && cmp -s $W/used-sums.txt $W/sums.txt"
+clone_to $BIG
+run_dp; rc=$?
+check "copied to a much larger card: the same" \
+	"[ $rc -eq 0 ] && cmp -s $W/used-sums.txt $W/sums.txt && [ \"\$(entry1)\" = \"$before\" ] && tail_blank $OLD"
+cleanup
+
+echo "== T2: seed with files, a card too small for a backup past the seed's end: keep FAT32, nothing overwritten =="
+make_card $((IMG_MIB + 40))
+head -c 80M /dev/zero > "$W/pad.bin"; head -c 40M /dev/urandom > "$W/far.bin"
+mt mcopy "$W/pad.bin" ::pad.bin; mt mcopy "$W/far.bin" ::roms/psx/far.bin; mt mdel ::pad.bin   # far.bin ends near the seed's end
+partx -u "$LOOP"
+run_dp RSOS_TEST_ABORT=before_sfdisk
+check "a power cut before the partition table is written leaves the seed intact" "mt mcopy ::roms/psx/far.bin - | cmp -s - $W/far.bin"
+run_dp; rc=$?
+check "FAT32 kept, type 0c, the file intact" \
+	"[ $rc -eq 0 ] && [ \"\$(fstype)\" = vfat ] && [ \"\$(ptype)\" = c ] && has $W/far.bin ./roms/psx/far.bin"
+run_dp; rc=$?
+check "next boot: no retry" "[ $rc -eq 0 ] && ! said 'too small' && ! said 'backing up' && has $W/far.bin ./roms/psx/far.bin"
+cleanup
+
+echo "== T3: a full-size FAT32 with files in a type 07 entry (formatted by the user): no backup into it =="
+make_card $((SEEDOFF_MIB + 200))
+echo ',+,7' | sfdisk --quiet --no-reread -N 1 "$LOOP"; partx -u "$LOOP"
+mt mformat -F -T $((200 * 2048)) -h 64 -s 32 ::
+mt mmd ::roms ::roms/psx
+mt mcopy "$W/pad.bin" ::pad.bin; mt mcopy "$W/pad.bin" ::pad2.bin
+mt mcopy "$W/big.bin" ::roms/psx/big.bin; mt mdel ::pad.bin ::pad2.bin                         # big.bin ends 20 MiB before the end
+partx -u "$LOOP"
+run_dp RSOS_TEST_ABORT=before_sfdisk
+check "the file intact on the card" "mt mcopy ::roms/psx/big.bin - | cmp -s - $W/big.bin"
+run_dp; rc=$?
+check "FAT32 kept (type 0c), the file intact" \
+	"[ $rc -eq 0 ] && [ \"\$(fstype)\" = vfat ] && [ \"\$(ptype)\" = c ] && has $W/big.bin ./roms/psx/big.bin"
+run_dp; rc=$?
+check "next boot: a normal one" "[ $rc -eq 0 ] && [ ! -e $W/run/firstboot.trace ] && has $W/big.bin ./roms/psx/big.bin"
+cleanup
+
 echo "== I (S14): the backup step fails: keep FAT32 and do not retry at every boot =="
 make_card $BIG
 seed_files
@@ -417,6 +491,29 @@ run_dp RSOS_TEST_FAIL=backup; rc=$?
 check "exit 0, FAT32 kept, files intact" "[ $rc -eq 0 ] && [ \"\$(mounted_fs)\" = vfat ] && seed_ok"
 check "entry grown, type 0c" "[ \"\$(ptype)\" = c ] && [ $(psize_mib) -gt $GROWN ]"
 run_dp RSOS_TEST_FAIL=backup; rc=$?
+check "second boot: no new backup attempt" "[ $rc -eq 0 ] && ! said 'backing up' && seed_ok"
+cleanup
+
+# A damaged seed: the last file of the archive (the last entry of the root
+# folder) loses the second half of its cluster chain, reading it ends in EIO.
+echo "== I2: the last file cannot be read to its end: backup failed, keep FAT32, nothing formatted =="
+make_card $BIG
+seed_files
+mt mcopy "$W/new.bin" ::zlast.bin
+le() { od -An -tu"$2" -j"$1" -N"$2" "$OUT/images/data.vfat" | tr -d ' '; }   # a number of its boot sector
+cl=$(mt mshowfat ::zlast.bin | sed -n 's/.*<\([0-9]*\)-.*/\1/p')
+cl=$((cl + 5 * 1048576 / 2 / ($(le 11 2) * $(le 13 1))))
+for f in 0 1; do
+	printf '\377\377\377\017' | dd of="$W/card.img" bs=1 conv=notrunc status=none \
+		seek=$((SEEDOFF + ($(le 14 2) + f * $(le 36 4)) * $(le 11 2) + cl * 4))
+done
+partx -u "$LOOP"
+run_dp; rc=$?
+check "exit 0, FAT32 kept, type 0c, no marker" \
+	"[ $rc -eq 0 ] && said 'backup failed' && ! said 'exFAT created' && [ \"\$(fstype)\" = vfat ] && [ \"\$(ptype)\" = c ] && [ -z \"\$(marker)\" ]"
+check "the other files intact, what can be read of the last one too" \
+	"seed_ok && mkdir -p $W/mnt && mount -t vfat -o ro ${LOOP}p1 $W/mnt && cmp -s -n 2000000 $W/new.bin $W/mnt/zlast.bin; r=\$?; umount $W/mnt; [ \$r -eq 0 ]"
+run_dp; rc=$?
 check "second boot: no new backup attempt" "[ $rc -eq 0 ] && ! said 'backing up' && seed_ok"
 cleanup
 
