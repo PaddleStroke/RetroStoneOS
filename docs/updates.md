@@ -223,7 +223,8 @@ card (also after a power cut or a new attempt later). A server that ignores Rang
 of another size on the server (a rebuilt release) is refused; an asset size that is not a plausible byte count
 (negative, not finite) makes the release not installable. Complete: fsync, renamed to `<name>`. The downloaded
 package stays there until the new system is confirmed, then it is deleted (a package the user copied is never
-deleted). The download runs under the update lock (`/run/rsos/update.lock`), held from the download to the end of the
+deleted), also when an install was stopped or cut and the next check finds the complete download on the card. A new
+download first deletes the packages of other versions left in that folder. The download runs under the update lock (`/run/rsos/update.lock`), held from the download to the end of the
 install: two `rsos-update` (the menu and the UART) never write the same `.part`. A complete file of the right size
 is taken as downloaded without hashing it there (nor is a resumed `.part` trusted more): the install checks it, and
 **deletes our own download when it turns out damaged** (format, signature or payload hash), so the next attempt

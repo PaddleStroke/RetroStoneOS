@@ -1341,6 +1341,28 @@ static void test_download(void)
 	snprintf(url, sizeof(url), "http://127.0.0.1:%d/dl/pkg.rsu", g_port);
 	e = upd_download(&c, url, "retrostoneos-0.2.0-retrostone2.rsu", p.len, path, sizeof(path));
 	CHECK(e == RSU_E_TLS, "plain http refused on the device: %s", rsu_err_code(e));
+	/* what older downloads left (90 MB each) goes when another one starts;
+	 * the user's own package and other files stay */
+	{
+		static const char *const old[] = {
+			"rsos/update/retrostoneos-0.1.5-retrostone2.rsu",
+			"rsos/update/retrostoneos-0.1.6-retrostone2.rsu.part",
+			"rsos/update/retrostoneos-0.1.6-retrostone2.rsu.part.info",
+			"update/retrostoneos-0.1.5-retrostone2.rsu", "rsos/update/notes.txt",
+		};
+		char f[5][1024];
+
+		for (int i = 0; i < 5; i++) {
+			snprintf(f[i], sizeof(f[i]), "%s/data/%s", root, old[i]);
+			put_text(f[i], "x");
+		}
+		c.allow_http = true;
+		unlink(path);
+		e = upd_download(&c, url, "retrostoneos-0.2.0-retrostone2.rsu", p.len, path, sizeof(path));
+		CHECK(e == RSU_OK && access(path, F_OK) == 0 && access(f[0], F_OK) < 0 && access(f[1], F_OK) < 0 &&
+		      access(f[2], F_OK) < 0, "older downloads removed: %s", rsu_err_code(e));
+		CHECK(access(f[3], F_OK) == 0 && access(f[4], F_OK) == 0, "the user's files are kept");
+	}
 	/* the package itself: the full install from the download */
 	c.allow_http = true;
 	{
