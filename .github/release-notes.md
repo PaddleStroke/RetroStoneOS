@@ -68,7 +68,8 @@ Game source: [RetroStone VC c900b9839c15](https://github.com/PaddleStroke/RetroS
 
 {{BOARDS_TABLE}}
 
-- **tested on hardware**: the RetroStoneOS developers ran this image on the device.
+- **tested on hardware**: the RetroStoneOS developers have run RetroStoneOS on this device, but not necessarily this
+  exact version.
 - **community-tested**: the image builds, but the developers have not run it on that hardware. Reports and fixes are
   welcome in the issues ([porting guide]({{REPO_URL}}/blob/{{TAG}}/docs/porting.md)).
 

@@ -343,6 +343,8 @@ jobs:
           df -h "$RSOS_CI_WORK" | tail -n 1
 
       - name: Release notes and SHA256SUMS
+        env:
+          MATRIX: ${{ needs.boards.outputs.matrix }}
         run: |
           D=$RSOS_CI_WORK/dist
           U=$RSOS_CI_WORK/upload
@@ -351,6 +353,8 @@ jobs:
             echo "::error::unsigned update packages in a release: $(cd "$D" && ls ./*-unsigned.rsu)"
             exit 1
           fi
+          RSOS_CI_BOARDS=$(printf '%s' "$MATRIX" | python3 -c 'import json, sys; print(" ".join(b["board"] for b in json.load(sys.stdin)["include"]))')
+          export RSOS_CI_BOARDS
           sh scripts/ci/release-notes.sh "$TAG" "$D" > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
           mkdir -p "$U"

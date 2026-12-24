@@ -6,6 +6,8 @@
 # Placeholders of the template:
 #   inline:            {{VERSION}} {{TAG}} {{DATE}} {{REPO_URL}} {{COMMIT}} {{BUILDROOT}}
 #   on their own line: {{PRERELEASE}} {{BOARDS_TABLE}} {{HOMEBREW}} {{UPDATES}} {{LEGAL_FILES}} {{CHANGELOG}}
+# RSOS_CI_BOARDS (defconfig names, separated by spaces): a board of this list
+# without a file in <dist directory> is named under the boards table.
 # The changelog is the commit list since the previous v* tag (needs the full
 # history: actions/checkout with fetch-depth 0).
 set -eu
@@ -46,6 +48,17 @@ done
 	echo "| Board | Image | Download size | Status | Bundled games |"
 	echo "|---|---|---|---|---|"
 	sort "$T/rows" | cut -f 2-
+	# RSOS_CI_BOARDS: the boards this release was to have (defconfig names)
+	for b in ${RSOS_CI_BOARDS:-}; do
+		(
+			info=$(sh "$HERE/board-info.sh" "$b") || exit 0
+			eval "$info"
+			ls "$DIST"/retrostoneos-*-"$IMAGE".info > /dev/null 2>&1 && exit 0
+			echo
+			echo "There is no $NAME image in $VERSION: its build did not finish. For that board, the last release that has one"
+			echo "is still the latest version."
+		)
+	done
 } > "$T/BOARDS_TABLE"
 hb_yes=$(grep -c '^y ' "$T/hb" || true)
 hb_no=$(grep -c '^n ' "$T/hb" || true)
