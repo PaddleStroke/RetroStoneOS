@@ -8,6 +8,8 @@
  * part of the state (as in real cores: loading a state brings its copy of
  * the battery save back); =late: the same, and the SRAM is exposed only
  * from frame 5 on (a core that gives its memory after the first frame).
+ * RSOS_TESTCORE=rot1..rot3 asks for SET_ROTATION like FBNeo (the answer is
+ * ignored) and draws a red top left and a green top right corner.
  * It also declares v0 options and has 1 KB of SRAM (a frame counter):
  * testcore_speed (logged at load: the options regression test),
  * testcore_cost (busy milliseconds per frame: the benchmark test picks the
@@ -34,6 +36,7 @@ static unsigned frame;
 static double phase;
 static int cost_ms;
 static int crash;
+static bool corners;    /* RSOS_TESTCORE=rot<n> */
 static retro_log_printf_t log_cb;
 
 static bool env_is(const char *name, const char *value)
@@ -125,6 +128,15 @@ RETRO_API bool retro_load_game(const struct retro_game_info *g)
 		/* the no-content tests (RetroStone VC games) */
 		log_cb(RETRO_LOG_INFO, "testcore: content %s\n", !g ? "none" : g->path ? g->path : "(data only)");
 	}
+	{
+		const char *mode = getenv("RSOS_TESTCORE");
+		unsigned r = mode && !strncmp(mode, "rot", 3) ? (unsigned)atoi(mode + 3) : 0;
+
+		if (r) {
+			env(RETRO_ENVIRONMENT_SET_ROTATION, &r);
+			corners = true;
+		}
+	}
 	return env(RETRO_ENVIRONMENT_SET_PIXEL_FORMAT, &f);
 }
 
@@ -166,6 +178,11 @@ RETRO_API void retro_run(void)
 	for (int y = 0; y < 120; y++)
 		for (int x = 0; x < 160; x++)
 			fb[y * 160 + x] = (uint16_t)((((x + frame) & 31) << 11) | ((y & 63) << 5) | (frame & 31));
+	for (int y = 0; corners && y < 16; y++)
+		for (int x = 0; x < 16; x++) {
+			fb[y * 160 + x] = 0xf800;
+			fb[y * 160 + 159 - x] = 0x07e0;
+		}
 	video(fb, 160, 120, 160 * 2);
 	for (int i = 0; i < 735; i++) {
 		int16_t v = (int16_t)(8000 * sin(phase));

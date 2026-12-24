@@ -231,6 +231,12 @@ void host_video_setup(void)
 		mw = 320;
 		mh = 240;
 	}
+	if (H.rotation & 1) {
+		unsigned t = mw;
+
+		mw = mh;
+		mh = t;
+	}
 	fmt = H.hw_requested ? DRM_FORMAT_XRGB8888 : H.drm_format;
 	need = (size_t)mw * mh * 4;
 	if (need > H.shadow_size) {
@@ -319,6 +325,32 @@ static void present(const void *data, unsigned w, unsigned h, size_t pitch)
 	present_wait_us += hnow_us() - t0;
 }
 
+/* SET_ROTATION: the frame as the player sees it, for everything that uses it
+ * (the screen, the in-game menu, thumbnails, screenshots). */
+static bool rotate_frame(const void **data, unsigned *w, unsigned *h, size_t *pitch)
+{
+	int bpp = fmt_bpp(H.drm_format);
+	size_t need = (size_t)*w * *h * (size_t)bpp;
+	unsigned t = *w;
+
+	if (need > H.rot_size) {
+		void *n = realloc(H.rot_frame, need);
+
+		if (!n)
+			return false;
+		H.rot_frame = n;
+		H.rot_size = need;
+	}
+	frame_rotate(H.rot_frame, *data, (int)*w, (int)*h, (int)*pitch, bpp, H.rotation);
+	if (H.rotation & 1) {
+		*w = *h;
+		*h = t;
+	}
+	*data = H.rot_frame;
+	*pitch = (size_t)*w * (size_t)bpp;
+	return true;
+}
+
 void host_video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
 {
 	if (data == RETRO_HW_FRAME_BUFFER_VALID) {
@@ -362,6 +394,11 @@ void host_video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
 	}
 	if (!H.hw_requested && !H.skip_video)
 		H.frames_delivered++; /* (GLES frames are counted above) */
+	if (H.rotation && !H.hw_requested) {
+		if (H.skip_video && !H.cfg.headless)
+			return;       /* not shown: last_frame stays the last turned one */
+		rotate_frame(&data, &w, &h, &pitch);
+	}
 	H.last_frame = data;
 	H.last_w = w;
 	H.last_h = h;
@@ -2740,6 +2777,7 @@ out_info:
 	free(H.aout);
 	free(H.shadow);
 	free(H.headless_frame);
+	free(H.rot_frame);
 	free(BOV.spx);
 	free(B.ft);
 	if (ret == HOST_EXIT_POWEROFF && cfg->status_fd < 0 && cfg->poweroff_cmd)

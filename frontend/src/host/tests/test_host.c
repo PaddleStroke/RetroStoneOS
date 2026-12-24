@@ -1195,9 +1195,47 @@ static void test_blit_huge(void)
 	free(rgb);
 }
 
+/* Issue #21: frames of cores that ask for SET_ROTATION, against the plain
+ * definition; a padded source, sizes around the tile size, both depths. */
+static void test_rotate(void)
+{
+	static const int sizes[][2] = { { 1, 1 }, { 3, 2 }, { 16, 16 }, { 17, 15 }, { 320, 224 }, { 33, 100 } };
+
+	printf("frame rotation\n");
+	for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++)
+		for (int bpp = 2; bpp <= 4; bpp += 2)
+			for (unsigned turns = 1; turns <= 3; turns++) {
+				int w = sizes[k][0], h = sizes[k][1], pitch = (w + 5) * bpp, bad = 0;
+				int dw = turns & 1 ? h : w;
+				uint8_t *src = malloc((size_t)pitch * (size_t)h);
+				uint8_t *dst = malloc((size_t)w * (size_t)h * (size_t)bpp);
+
+				for (int i = 0; src && i < pitch * h; i++)
+					src[i] = (uint8_t)(i * 7 + (i >> 8));
+				if (src && dst)
+					frame_rotate(dst, src, w, h, pitch, bpp, turns);
+				for (int y = 0; src && dst && y < h; y++)
+					for (int x = 0; x < w; x++) {
+						/* counter-clockwise: the top right corner
+						 * goes to the top left */
+						int dx = turns == 1 ? y : turns == 2 ? w - 1 - x : h - 1 - y;
+						int dy = turns == 1 ? w - 1 - x : turns == 2 ? h - 1 - y : x;
+
+						bad += memcmp(dst + ((size_t)dy * (size_t)dw + (size_t)dx) * (size_t)bpp,
+							      src + (size_t)y * (size_t)pitch + (size_t)x * (size_t)bpp,
+							      (size_t)bpp) != 0;
+					}
+				CHECK(src && dst && !bad, "%dx%d, %d bytes a pixel, %u degrees (%d wrong)", w, h, bpp,
+				      turns * 90, bad);
+				free(src);
+				free(dst);
+			}
+}
+
 int main(void)
 {
 	hlog_set_level(HLOG_WARN);
+	test_rotate();
 	test_log_rate();
 	test_blit_huge();
 	test_batt_overlay();

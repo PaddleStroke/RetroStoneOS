@@ -219,7 +219,7 @@ of the first batch, including parallel-n64. The second-batch cores use a subset 
 | `SET_SYSTEM_AV_INFO` | fceumm, picodrive, gambatte, gpsp, pcsx, fbneo, n64 | new surface if max size changed, pacing mode and resample ratio re-evaluated |
 | `GET_CAN_DUPE` | snes9x2010, gambatte, pcsx, n64 | true; a NULL frame keeps the screen, and in vsync mode waits one vblank (`drmWaitVBlank`) |
 | `GET_OVERSCAN` | - | true (show it) |
-| `SET_ROTATION` | mame, fbneo | **false**: the planes cannot rotate, the cores rotate in software. TODO(hw): check a vertical shooter |
+| `SET_ROTATION` | fbneo (mame, wswan) | 1-3: **true**, the host turns every frame in software before anything uses it (`frame_rotate()`; the planes cannot rotate). 0: noted, but **false**, so that MAME 2003-Plus and Beetle WonderSwan, which try 0 first, keep rotating by themselves. FBNeo never looks at the answer (issue #21). TODO(hw): check a vertical shooter in `fbneo` |
 | `GET_TARGET_REFRESH_RATE` | fbneo | the rate the host really runs the core at (display Hz in vsync mode, else the core fps) |
 | `GET_THROTTLE_STATE` | - | vsync / none / fast-forward, with the rate |
 | `GET_AUDIO_VIDEO_ENABLE` | snes9x×2, fbneo, n64 | video off on fast-forward frames that are not shown |
@@ -1055,7 +1055,8 @@ Reproduce: `src/host/tests/mk_test_roms.py OUTDIR`, then `rsos-run --headless ..
 ## 17. Limits and open items
 
 - Zero-copy HW rendering and the readback fallback are both implemented but untested on lima (no GPU in WSL).
-- `SET_ROTATION` is refused: vertical arcade games rely on the cores' software rotation (to check on hardware).
+- `SET_ROTATION`: FBNeo's vertical games are turned by the host, one more copy per frame (its cost on the A20 is not
+  measured); MAME 2003-Plus and WonderSwan turn theirs in the core.
 - Rumble: waits for an input-layer FF API. Cheats, rewind, netplay, RetroAchievements: not implemented (dropped in
   docs/requirements.md).
 - The menu's scaling choice is per session; persisting it per game is a UI/settings decision.
