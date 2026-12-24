@@ -1344,6 +1344,21 @@ static enum rsu_err writer_put(struct writer *w, const uint8_t *p, size_t n)
 	return RSU_OK;
 }
 
+/* the slot holds an unfinished, damaged or unchecked system: without its
+ * superblock U-Boot never falls back to it, as after an interrupted write.
+ * tfd is the descriptor the slot was written through (O_EXCL, checked not to
+ * be the running system). */
+static void invalidate_slot(struct upd_ctx *c, int tfd)
+{
+	uint8_t *zero = calloc(1, HEAD_HOLD);
+
+	if (!zero || write_full(tfd, zero, HEAD_HOLD, 0) < 0 || fdatasync(tfd) < 0)
+		upd_logf("warning: %s: could not clear the slot", c->target);
+	else
+		upd_logf("slot %c cleared", c->target_slot);
+	free(zero);
+}
+
 /* pass 2: decompress, write, hash both sides */
 static enum rsu_err write_image(struct upd_ctx *c, int pfd, const struct rsu_header *h, int tfd, uint8_t *inbuf,
 				uint8_t *outbuf)
@@ -1468,6 +1483,7 @@ static enum rsu_err write_image(struct upd_ctx *c, int pfd, const struct rsu_hea
 	maybe_abort("head", 0);
 	if (write_full(tfd, w.head, w.head_len, 0) < 0 || fdatasync(tfd) < 0) {
 		seterr(c, "writing %s: %s", c->target, strerror(errno));
+		invalidate_slot(c, tfd);
 		e = RSU_E_IO;
 		goto out;
 	}
@@ -1537,23 +1553,6 @@ static enum rsu_err readback(struct upd_ctx *c, const struct rsu_header *h, uint
 	}
 	upd_logf("slot %c read back: identical", c->target_slot);
 	return RSU_OK;
-}
-
-/* the slot holds a damaged system (it did not read back as written): without
- * its superblock U-Boot never falls back to it, as after an interrupted
- * write */
-static void invalidate_slot(struct upd_ctx *c)
-{
-	uint8_t *zero = calloc(1, HEAD_HOLD);
-	int fd = open(c->target, O_WRONLY | O_CLOEXEC);
-
-	if (!zero || fd < 0 || write_full(fd, zero, HEAD_HOLD, 0) < 0 || fdatasync(fd) < 0)
-		upd_logf("warning: %s: could not clear the damaged slot", c->target);
-	else
-		upd_logf("slot %c cleared", c->target_slot);
-	if (fd >= 0)
-		close(fd);
-	free(zero);
 }
 
 /* the one boot environment write (docs/build.md "Updater contract"), under
@@ -1738,16 +1737,15 @@ enum rsu_err upd_apply_file(struct upd_ctx *c, const char *path, bool downloaded
 		goto out;
 	}
 	e = write_image(c, pfd, h, tfd, buf, out);
-	close(tfd);
-	tfd = -1;
 	if (e)
 		goto out;
 	e = readback(c, h, buf);
 	if (e) {
-		if (e != RSU_E_CANCELLED)
-			invalidate_slot(c);
+		invalidate_slot(c, tfd);
 		goto out;
 	}
+	close(tfd);
+	tfd = -1;
 	maybe_abort("before-env", 0);
 	if (c->cancel) {
 		e = RSU_E_CANCELLED;
