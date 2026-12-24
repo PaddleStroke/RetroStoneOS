@@ -1060,8 +1060,12 @@ static void boot_event(struct ui *ui, const char *ev, const char *ver)
 		ui_message(ui, msg);
 		U.announced = true;           /* once, even if the helper says it again */
 	}
+	/* said here: main.c's boot note reads /run/rsos/boot-fallback once, when
+	 * the menu starts, and rsos-boot-ok only writes it 30 s later */
+	if (!strcmp(ev, "failed"))
+		ui_message(ui, _("The last update didn't start; the previous version was restored."));
 	if (!strcmp(ev, "none") || !strcmp(ev, "confirmed") || !strcmp(ev, "failed"))
-		U.boot_done = true;       /* failed: main.c's boot note says it */
+		U.boot_done = true;
 }
 
 /* ------------------------------------------------------------ polling */
