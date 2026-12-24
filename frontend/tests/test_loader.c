@@ -21,6 +21,8 @@
  * 7-10. image memory cache, per-game cores, legacy folders, games copied
  *    from a PC
  * 11. Refresh game lists rescans even what the caches call unchanged
+ * 12-14. hundreds of folders, playlists beside their discs' folder, a game
+ *    renamed to a deleted one's name
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -641,6 +643,106 @@ int main(int argc, char **argv)
 		CHECK(strstr(st2, "ngp:1") && strstr(st2, "complete=1"),
 		      "Refresh game lists finds it again (%s)", field(st2, "carousel", f1, sizeof(f1)));
 		ui_destroy(ui);
+	}
+
+	/* One folder per game (PlayStation, DOS) is a common layout: the scan
+	 * stopped after 256 folders and the other games were not listed. */
+	printf("12. one folder per game, 300 of them\n");
+	{
+		char p[700], cores[700], romdir[700], cache[700];
+		struct gamelist *gl;
+		struct games_load_stats gs;
+
+		dir("many");
+		dir("many/psx");
+		dir("many/cores");
+		put("many/cores/c_psx.ini", "[core]\nid = c_psx\nsystems = psx\nextensions = cue, chd, m3u\n");
+		for (int i = 0; i < 300; i++) {
+			snprintf(p, sizeof(p), "many/psx/Game %03d", i);
+			dir(p);
+			snprintf(p, sizeof(p), "many/psx/Game %03d/Game %03d.chd", i, i);
+			put(p, "x");
+		}
+		snprintf(cores, sizeof(cores), "%s/many/cores", W);
+		snprintf(romdir, sizeof(romdir), "%s/many/psx", W);
+		snprintf(cache, sizeof(cache), "%s/many/cache", W);
+		systems_load_cores(cores);
+		gl = games_load("psx", romdir, cache, NULL, &gs);
+		CHECK(gl && gl->n == 300, "every game is listed (%d of 300)", gl ? gl->n : -1);
+		games_free(gl);
+		gl = games_load("psx", romdir, cache, NULL, &gs);
+		CHECK(gl && gl->n == 300 && gs.from_cache, "and from the scan cache (%d, cache %d)", gl ? gl->n : -1,
+		      gs.from_cache);
+		copied_from_pc("many/psx/Game 299", "Added.chd");
+		CHECK(gl && games_changed(gl), "a game added to the last folder is noticed");
+		games_free(gl);
+		gl = games_load("psx", romdir, cache, NULL, &gs);
+		CHECK(gl && gl->n == 301, "and listed (%d of 301)", gl ? gl->n : -1);
+		games_free(gl);
+	}
+
+	/* The discs were hidden or not depending on which name readdir() gave
+	 * first, the playlist or the folder. */
+	printf("13. a playlist next to the folder of its discs\n");
+	{
+		char p[700], romdir[700];
+		struct gamelist *gl;
+		int extra = 0;
+
+		dir("lists");
+		dir("lists/psx");
+		for (int i = 0; i < 20; i++) {
+			snprintf(p, sizeof(p), "lists/psx/Epic %d discs", i);
+			dir(p);
+			snprintf(p, sizeof(p), "lists/psx/Epic %d discs/Disc 1.chd", i);
+			put(p, "x");
+			snprintf(p, sizeof(p), "lists/psx/Epic %d.m3u", i);
+			{
+				char t[200];
+
+				snprintf(t, sizeof(t), "Epic %d discs/Disc 1.chd\r\nEpic %d discs/Disc 2.chd\r\n", i, i);
+				put(p, t);
+			}
+		}
+		snprintf(romdir, sizeof(romdir), "%s/lists/psx", W);
+		gl = games_load("psx", romdir, NULL, NULL, NULL);
+		for (int i = 0; gl && i < gl->n; i++)
+			extra += strstr(gl->games[i].rel, ".chd") != NULL;
+		CHECK(gl && gl->n - extra == 20 && !extra, "20 games, no disc on its own (%d discs listed)", extra);
+		games_free(gl);
+		systems_free();
+	}
+
+	/* A game renamed to a name gamedb still knew (a deleted game's): the
+	 * emptied old entry was found first, before the renamed game's. */
+	printf("14. rename to the name of a game deleted before\n");
+	{
+		char db_path[700];
+		struct gamedb *db;
+		struct game g = { .system = "nes", .rel = "Mario.nes", .path = "/x/Mario.nes", .name = "Mario" };
+		struct gamelist gl = { .games = &g, .n = 1 };
+
+		snprintf(db_path, sizeof(db_path), "%s/gamedb-ren.tsv", W);
+		put("gamedb-ren.tsv", "nes\tMario.nes\t0\t1000\t2\t\t60\nnes\tMario (U).nes\t1\t2000\t9\t\t7200\n");
+		db = gamedb_open(db_path);
+		gamedb_forget(db, "nes", "Mario.nes");
+		CHECK(gamedb_rename(db, "nes", "Mario (U).nes", "Mario.nes"), "renamed");
+		CHECK(gamedb_playtime(db, "nes", "Mario.nes") == 7200, "its play time is found under the new name (%lld)",
+		      (long long)gamedb_playtime(db, "nes", "Mario.nes"));
+		gamedb_apply(db, &gl);
+		CHECK(g.favorite && g.playcount == 9, "and its favorite mark");
+		gamedb_played(db, &g, 3000);
+		CHECK(gamedb_save(db) == 0, "saved");
+		gamedb_close(db);
+		memset(&g, 0, sizeof(g));
+		g.system = "nes";
+		g.rel = "Mario.nes";
+		db = gamedb_open(db_path);
+		gamedb_apply(db, &gl);
+		CHECK(g.lastplayed == 3000 && g.playcount == 10 && g.favorite && g.playtime == 7200,
+		      "a session played after the rename is kept (last played %lld, %d times)", (long long)g.lastplayed,
+		      g.playcount);
+		gamedb_close(db);
 	}
 
 	printf(g_fail ? "test_loader: %d FAILED\n" : "test_loader: all passed\n", g_fail);
