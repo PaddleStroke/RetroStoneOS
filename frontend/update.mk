@@ -69,7 +69,7 @@ RSOS_UPDATE_PUBKEY ?= $(UPD_DIR)/assets/update.pub
 # publishes its own signed updates sets both.
 RSOS_UPDATE_REPO ?=
 
-.PHONY: update-all check-update update-install mkupdate
+.PHONY: update-all check-update check-covers update-install mkupdate
 
 update-all: $(UPD_BIN)
 
@@ -100,6 +100,14 @@ $(COVERS_BIN): $(COVERS_OBJS)
 
 update-all: $(COVERS_BIN)
 
+# rsos-covers against a fake server that fails when told to
+COVERS_TEST = $(UPD_BUILD)/test-covers
+$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/tests/covers_fake.o
+	$(CC) $(LDFLAGS) -o $@ $^
+
+check-covers: $(COVERS_TEST)
+	sh $(UPD_DIR)/src/update/tests/covers_test.sh $(COVERS_TEST) $(abspath $(UPD_BUILD))
+
 $(UPD_TEST): $(UPD_OBJS) $(UPD_BUILD)/src/update/tests/test_update.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_LIBS)
 
@@ -111,6 +119,7 @@ $(UPD_MKUPDATE): $(UPD_MKUPDATE_SRCS) $(wildcard $(UPD_DIR)/src/update/*.h)
 
 mkupdate: $(UPD_MKUPDATE)
 
+check-update: check-covers
 check-update: $(UPD_TEST) $(UPD_BIN) $(UPD_MKUPDATE)
 	$(UPD_TEST) $(abspath $(BUILDDIR))/update-check
 	sh $(UPD_DIR)/src/update/tests/cli_test.sh $(UPD_BIN) $(UPD_MKUPDATE) $(abspath $(BUILDDIR))/update-cli
