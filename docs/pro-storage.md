@@ -104,7 +104,8 @@ the A20 and added SPI flash to their boards. So:
 * **Saves on both disks** (`sd-full`, `merge_saves`): the card may hold newer saves than the eMMC, so per save the
   copy with the **newest date** ends up on the card. The other copy, when it differs, goes first to
   **`old-saves/<n>/`** on the card, with the same folders inside (the menu and the emulators never look there; to
-  use one again, copy it back to `saves/` or `states/`); the last 5 numbers are kept. The date only chooses: it can
+  use one again, copy it back to `saves/` or `states/`); the last 5 numbers are kept (a copy that is only in a number
+  about to go is kept again in the new one). The date only chooses: it can
   be wrong (no RTC backup cell, `docs/power.md`), so a losing copy is always kept. Up to 2 seconds apart counts as
   the same date, and then the eMMC's copy (the system in use) wins. Identical copies are left alone, a save on one
   side only stays or is copied, and the eMMC is never written.

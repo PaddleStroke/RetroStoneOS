@@ -97,5 +97,11 @@ check "the older ones in old-saves" 'is "$C/old-saves/1/saves/gb/Gold.srm" "card
 check "a save keeps its date on exFAT" \
 	'[ "$(stat -c %Y "$C/saves/gb/Gold.srm")" = "$(stat -c %Y "$W/data/saves/gb/Gold.srm")" ]'
 
+echo "== a third run, before the restart: the microSD holds a system now"
+rm -f "$W/env"
+sd_full; rc=$?
+check "refused (notstarter), the system untouched" '[ $rc != 0 ] && is "$W/run/storage-progress" "error notstarter" &&
+	cmp -s "${EMMC}p2" "${SD}p2" && [ ! -e "$W/env" ]'
+
 echo "sd-full: $pass passed, $fail failed"
 [ "$fail" = 0 ]

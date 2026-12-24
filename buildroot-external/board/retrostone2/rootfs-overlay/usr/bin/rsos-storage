@@ -421,13 +421,14 @@ save_names() {
 				name = substr(name, 1, RSTART)
 			key = key name
 		}
-		print key "\t" $0
+		# (exFAT: Zelda.srm and zelda.rtc are the same game)
+		print tolower(key) "\t" $0
 	}'
 }
 
 put_file() { # <src> <dst>: with its date; a power cut leaves the old or the new file
 	mkdir -p "${2%/*}" && cp -p "$1" "$2.copying" && fsync "$2.copying" &&
-		mv -f "$2.copying" "$2" && fsync "${2%/*}" && return 0
+		mv -fT "$2.copying" "$2" && fsync "${2%/*}" && return 0
 	rm -f "$2.copying"
 	return 1
 }
@@ -452,9 +453,11 @@ keep_old() { # <root> <winner> <card>: <root>'s save to <card>/old-saves/<n>/, o
 	save_in "$1" "$2" "$2" && return 0
 	_last=0
 	for _o in "$3"/old-saves/[0-9]*; do
-		[ -d "$_o" ] || continue
-		save_in "$1" "$_o" "$2" && return 0
-		[ "${_o##*/}" -gt $_last ] 2> /dev/null && _last=${_o##*/}
+		[ -d "$_o" ] && [ "${_o##*/}" -gt $_last ] 2> /dev/null && _last=${_o##*/}
+	done
+	for _o in "$3"/old-saves/[0-9]*; do
+		# (not in one that this run may remove at its end, see merge_saves)
+		[ "${_o##*/}" -gt $((_last - 4)) ] 2> /dev/null && save_in "$1" "$_o" "$2" && return 0
 	done
 	[ -n "$OLD" ] || OLD=$3/old-saves/$((_last + 1))
 	while IFS= read -r _f; do
@@ -462,6 +465,8 @@ keep_old() { # <root> <winner> <card>: <root>'s save to <card>/old-saves/<n>/, o
 		put_file "$1/$_f" "$OLD/$_f" && continue
 		# no room: nothing half kept
 		while IFS= read -r _f; do rm -f "$OLD/$_f"; done < "$RUN/save-files"
+		# (an empty number would push out an older one)
+		find "$OLD" -depth -type d -exec rmdir {} \; 2> /dev/null
 		return 1
 	done < "$RUN/save-files"
 	msg "$_save: two different copies, the one of $1 is older: kept in ${OLD#"$3"/} on the microSD"

@@ -100,6 +100,24 @@ check "the same .srm, another .rtc: both kept" 'is "$C/saves/gb/Silver.rtc" card
 check "the date of a .bak does not count" 'is "$C/saves/gb/Red.srm" card && [ ! -e "$C/saves/gb/Red.srm.bak" ]'
 check "a name with a dot is another game" 'is "$C/saves/gb/Red v1.1.srm" emmc'
 
+start "a game's files in upper and lower case (the same name on exFAT)"
+save "$E/saves/gb/Gold.srm" $NEWER emmc
+save "$C/saves/gb/gold.srm" $OLDER card
+save "$C/saves/gb/gold.rtc" $OLDER card
+merge
+check "one save: no old .rtc next to the new .srm" 'is "$C/saves/gb/Gold.srm" emmc && [ ! -e "$C/saves/gb/gold.rtc" ] &&
+	is "$C/old-saves/1/saves/gb/gold.srm" card && is "$C/old-saves/1/saves/gb/gold.rtc" card'
+
+start "a file on one side, a folder of that name on the other"
+save "$E/saves/doom/Doom1" $NEWER emmc
+save "$C/saves/doom/Doom1/a.dsg" $OLDER card
+save "$E/saves/doom/Doom2/a.dsg" $NEWER emmc
+save "$C/saves/doom/Doom2" $OLDER card
+merge
+rc=$?
+check "a failure, the card's stay, nothing hidden in the folder" \
+	'[ $rc = 1 ] && [ "$(files "$C")" = "./saves/doom/Doom1/a.dsg ./saves/doom/Doom2 " ] && is "$C/saves/doom/Doom2" card'
+
 start "states: each slot with its picture and its .sram"
 for x in "" .png .sram; do
 	save "$E/states/gb/Gold.state.auto$x" $NEWER emmc
@@ -215,6 +233,26 @@ while [ $i -le 8 ]; do
 done
 check "the last 5 are kept" '[ "$(ls "$C/old-saves" | tr "\n" " ")" = "3 4 5 6 7 README.txt " ] &&
 	is "$C/old-saves/7/saves/gb/A.srm" "emmc 7"'
+
+save "$C/saves/gb/A.srm" $OLDER "emmc 3"      # taken back from old-saves/3, which this run removes
+save "$E/saves/gb/A.srm" $NEWER "emmc 9"
+save "$E/saves/gb/B.srm" $NEWER emmc
+save "$C/saves/gb/B.srm" $OLDER card
+merge
+check "a copy is never only in a folder that is removed" \
+	'[ -n "$(find "$C" -type f -exec grep -lx "emmc 3" {} \;)" ]'
+before=$(files "$C/old-saves")
+i=1
+while [ $i -le 6 ]; do
+	save "$C/saves/gb/C.srm" $OLDER card
+	save "$E/saves/gb/C.srm" $NEWER emmc
+	(
+		put_file() { case "$2" in */old-saves/*) mkdir -p "${2%/*}"; return 1 ;; esac; real_put_file "$@"; }
+		merge
+	)
+	i=$((i + 1))
+done
+check "runs without room to keep a copy do not use up the 5" '[ "$(files "$C/old-saves")" = "$before" ]'
 
 echo "storage saves: $pass passed, $fail failed ($RSOS_TEST_SH)"
 [ "$fail" = 0 ]
