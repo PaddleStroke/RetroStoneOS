@@ -135,7 +135,7 @@ UART without the menu.
 4. [ ] **Power-off**: Clean shutdown via PL8 turns off CPU, screen and 3.3V rail; saves persist in `/data/saves/`. 10x power-off scope test pending.
 5. [ ] **DRAM clock**: Stable at 624 MHz; `memtester` and Orange Pi One's 672 MHz pending.
 6. [x] **Analog stick**: Verified on hardware. Stock boards without the optional MCP3208 stick have floating inputs pulling CH0 (`ABS_Y = 0`, upward drift). Setting `builtin_stick = none` in `board.ini` fixes this for unpopulated boards.
-7. [x] **Audio**: Tested. Internal speaker and analog volume wheel work with Card 0 (`H3 Audio Codec`). HDMI audio: up to 0.1.5 the `sound-hdmi` card failed to probe (`-22`: a capture stream, but I2S2 has no `rx` DMA channel) and the sound stayed on the console (issue #17); the card is now `playback-only`. TODO(hw): sound on a TV.
+7. [x] **Audio**: Tested. Internal speaker and analog volume wheel work with Card 0 (`H3 Audio Codec`). HDMI audio: up to 0.1.6 the `sound-hdmi` card failed to probe (`-22`: a capture stream, but I2S2 has no `rx` DMA channel) and the sound stayed on the console (issue #17); the card is now `playback-only`. TODO(hw): sound on a TV.
 8. [x] **Charging**: Standard MCP73871 behavior.
 9. [x] **Boot time**: Measured at **348 ms** for `rcS` (init to frontend menu). Total cold boot and HDMI hotplug pending.
 
