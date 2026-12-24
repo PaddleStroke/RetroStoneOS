@@ -178,6 +178,30 @@ unset RSOS_UPDATE_SYNC
 t "the helper ran with RES_OPTIONS=timeout:2 attempts:1" grep -q '^timeout:2 attempts:1|--machine boot' "$W/update-env.log"
 rm -f "$W/data/rsos/update-state.ini"
 
+echo "b2-ui: Rename this game takes its own saves and cover, not those of a longer name"
+N="$W/data/saves/nes $W/data/states/nes $W/data/roms/nes/media/covers"
+mkdir -p $N
+rm -f "$W/data/roms/nes/"*.nes "$W/data/rsos/gamedb.tsv"*
+for g in "Super Mario Bros" "Super Mario Bros. 3"; do
+	printf 'NES' > "$W/data/roms/nes/$g.nes"
+	for f in "saves/nes/$g.srm" "saves/nes/$g.srm.bak" "states/nes/$g.state1" "states/nes/$g.state1.png" \
+		"states/nes/$g.state.auto" "roms/nes/media/covers/$g.jpg"; do
+		printf '%s' "$g" > "$W/data/$f"
+	done
+done
+# ENTER: Rename is the 3rd item from the end (then Play time, File)
+pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up expect:|Rename_this_game a wait:300 \
+	type:Mario_1 start wait:500"
+t "renamed" [ -f "$W/data/roms/nes/Mario 1.nes" ]
+t "its save, backup, states and cover followed" sh -c "cd '$W/data' && for f in 'saves/nes/Mario 1.srm' \
+	'saves/nes/Mario 1.srm.bak' 'states/nes/Mario 1.state1' 'states/nes/Mario 1.state1.png' \
+	'states/nes/Mario 1.state.auto' 'roms/nes/media/covers/Mario 1.jpg'; do \
+	[ \"\$(cat \"\$f\")\" = 'Super Mario Bros' ] || exit 1; done"
+t "Super Mario Bros. 3 keeps its own" sh -c "cd '$W/data' && for f in 'saves/nes/Super Mario Bros. 3.srm' \
+	'saves/nes/Super Mario Bros. 3.srm.bak' 'states/nes/Super Mario Bros. 3.state1' \
+	'states/nes/Super Mario Bros. 3.state1.png' 'states/nes/Super Mario Bros. 3.state.auto' \
+	'roms/nes/media/covers/Super Mario Bros. 3.jpg'; do [ -f \"\$f\" ] || exit 1; done"
+
 if [ $fails = 0 ]; then
 	echo "b2-ui: ALL OK"
 else

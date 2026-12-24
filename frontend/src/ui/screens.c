@@ -2325,6 +2325,25 @@ struct del_ctx {
 
 static struct del_ctx g_del;
 
+/* Is <name> a file of the game <stem> in the folder of this kind? Only what
+ * follows the stem tells: "Super Mario Bros. 3.srm" also starts with
+ * "Super Mario Bros" and a dot, and is another game's. */
+enum { GF_SAVES = 0, GF_STATES, GF_COVERS };
+
+static bool game_file_of(const char *name, const char *stem, int kind)
+{
+	size_t l = strlen(stem);
+	const char *x = name + l;
+
+	if (strncmp(name, stem, l) || *x != '.')
+		return false;
+	if (kind == GF_SAVES)       /* .srm, .rtc, their .bak copies */
+		return (!strncmp(x, ".srm", 4) || !strncmp(x, ".rtc", 4)) && (!x[4] || x[4] == '.');
+	if (kind == GF_STATES)      /* .state, .state1-9, .state.auto, their .png and .bak */
+		return !strncmp(x, ".state", 6);
+	return !strchr(x + 1, '.'); /* one extension: .jpg, .png */
+}
+
 /* Saves and states of the game: count (remove = false) or delete them.
  * The launch callback's helper knows the exact names (a zip's inner file);
  * without it, <data>/saves|states/<system>/<ROM stem>.* */
@@ -2353,10 +2372,9 @@ static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 		snprintf(dir, sizeof(dir), "%s/%s/%s", root, kinds[k], d->system);
 		dh = opendir(dir);
 		while (dh && (de = readdir(dh))) {
-			size_t l = strlen(stem);
 			char p[1400];
 
-			if (strncmp(de->d_name, stem, l) || de->d_name[l] != '.')
+			if (!game_file_of(de->d_name, stem, k == 0 ? GF_SAVES : GF_STATES))
 				continue;
 			n++;
 			snprintf(p, sizeof(p), "%s/%s", dir, de->d_name);
@@ -2501,32 +2519,39 @@ struct ren_ctx {
 
 static struct ren_ctx g_ren;
 
-/* <dir>/<old>.<x> -> <dir>/<new>.<x>, for every <x>; never over a file */
-static int rename_by_stem(const char *dir, const char *old_stem, const char *new_stem)
+/* <dir>/<old>.<x> -> <dir>/<new>.<x>, for the files of the game; never over
+ * a file. The names are collected first: readdir() may return a file again
+ * under its new name while the folder changes. */
+static int rename_by_stem(const char *dir, const char *old_stem, const char *new_stem, int kind)
 {
 	DIR *dh = opendir(dir);
 	struct dirent *de;
 	size_t l = strlen(old_stem);
-	int n = 0;
+	char **names = NULL;
+	int n = 0, nn = 0;
 
 	while (dh && (de = readdir(dh))) {
-		char a[1400], b[1400];
-
-		if (strncmp(de->d_name, old_stem, l) || de->d_name[l] != '.')
+		if (!game_file_of(de->d_name, old_stem, kind))
 			continue;
-		snprintf(a, sizeof(a), "%s/%s", dir, de->d_name);
-		snprintf(b, sizeof(b), "%s/%s%s", dir, new_stem, de->d_name + l);
-		if (access(b, F_OK) == 0) {
-			LOGW("ui: rename: %s exists, %s kept", b, a);
-			continue;
-		}
-		if (rename(a, b) == 0)
-			n++;
-		else
-			LOGW("ui: rename %s: %s", a, strerror(errno));
+		names = xrealloc(names, sizeof(*names) * (size_t)(nn + 1));
+		names[nn++] = xstrdup(de->d_name);
 	}
 	if (dh)
 		closedir(dh);
+	for (int i = 0; i < nn; i++) {
+		char a[1400], b[1400];
+
+		snprintf(a, sizeof(a), "%s/%s", dir, names[i]);
+		snprintf(b, sizeof(b), "%s/%s%s", dir, new_stem, names[i] + l);
+		if (access(b, F_OK) == 0)
+			LOGW("ui: rename: %s exists, %s kept", b, a);
+		else if (rename(a, b) == 0)
+			n++;
+		else
+			LOGW("ui: rename %s: %s", a, strerror(errno));
+		free(names[i]);
+	}
+	free(names);
 	return n;
 }
 
@@ -2579,12 +2604,12 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 	LOGI("ui: renamed %s -> %s", g_ren.path, newpath);
 	/* what goes by its name */
 	snprintf(sub, sizeof(sub), "%s/media/covers", g_ren.root);
-	rename_by_stem(sub, g_ren.stem, name);
+	rename_by_stem(sub, g_ren.stem, name, GF_COVERS);
 	path_dirname(ui->cfg.data_dir, root, sizeof(root));
 	snprintf(sub, sizeof(sub), "%s/saves/%s", root, g_ren.system);
-	nsaves += rename_by_stem(sub, g_ren.stem, name);
+	nsaves += rename_by_stem(sub, g_ren.stem, name, GF_SAVES);
 	snprintf(sub, sizeof(sub), "%s/states/%s", root, g_ren.system);
-	nsaves += rename_by_stem(sub, g_ren.stem, name);
+	nsaves += rename_by_stem(sub, g_ren.stem, name, GF_STATES);
 	slash = strrchr(g_ren.rel, '/');
 	if (slash)
 		snprintf(newrel, sizeof(newrel), "%.*s/%s%s", (int)(slash - g_ren.rel), g_ren.rel, name, g_ren.ext);
