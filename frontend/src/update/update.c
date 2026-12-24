@@ -1539,6 +1539,23 @@ static enum rsu_err readback(struct upd_ctx *c, const struct rsu_header *h, uint
 	return RSU_OK;
 }
 
+/* the slot holds a damaged system (it did not read back as written): without
+ * its superblock U-Boot never falls back to it, as after an interrupted
+ * write */
+static void invalidate_slot(struct upd_ctx *c)
+{
+	uint8_t *zero = calloc(1, HEAD_HOLD);
+	int fd = open(c->target, O_WRONLY | O_CLOEXEC);
+
+	if (!zero || fd < 0 || write_full(fd, zero, HEAD_HOLD, 0) < 0 || fdatasync(fd) < 0)
+		upd_logf("warning: %s: could not clear the damaged slot", c->target);
+	else
+		upd_logf("slot %c cleared", c->target_slot);
+	if (fd >= 0)
+		close(fd);
+	free(zero);
+}
+
 /* the one boot environment write (docs/build.md "Updater contract"), under
  * the boot state lock shared with rsos-boot-ok; the running slot is checked
  * again under it. rsos_bad goes: the slot it named is either the one just
@@ -1726,8 +1743,11 @@ enum rsu_err upd_apply_file(struct upd_ctx *c, const char *path, bool downloaded
 	if (e)
 		goto out;
 	e = readback(c, h, buf);
-	if (e)
+	if (e) {
+		if (e != RSU_E_CANCELLED)
+			invalidate_slot(c);
 		goto out;
+	}
 	maybe_abort("before-env", 0);
 	if (c->cancel) {
 		e = RSU_E_CANCELLED;

@@ -725,6 +725,19 @@ static bool slot_untouched(const char *path, size_t n)
 	return r;
 }
 
+/* a failing card: a byte of the slot changes after it was written */
+static void card_fails(struct upd_ctx *c, const char *phase, uint64_t done, uint64_t total)
+{
+	int fd;
+
+	if (strcmp(phase, "write") || done != total)
+		return;
+	fd = open(c->target_dev, O_WRONLY);
+	if (fd < 0 || pwrite(fd, "?!?!", 4, 200000) != 4)
+		exit(2);
+	close(fd);
+}
+
 static void test_install(void)
 {
 	char root[400], pkgp[1024], slot[1024], st[1024];
@@ -933,6 +946,30 @@ static void test_install(void)
 	e = upd_apply_file(&c, pkgp, false, h);
 	CHECK(e == RSU_OK && slot_equals(slot, p.image, p.image_len) && env_is(root, "rsos_slot", "b"),
 	      "the retry installs: %s", rsu_err_code(e));
+	free_pkg(&p);
+
+	/* the slot does not read back as written (a failing card): it must not
+	 * stay a fallback target with a damaged system either */
+	make_system(root, "0.1.0", "release", "root=/dev/mmcblk0p2 rsos.slot=a", env_a, true);
+	make_slot(slot, SLOT);
+	make_pkg(&p, "retrostone2", "0.2.0", 1790000000, 1u << 20, &g_sk, 7, 1, 1);
+	write_pkg(pkgp, &p);
+	init_ctx(&c, root);
+	snprintf(c.target_dev, sizeof(c.target_dev), "%s", slot);
+	upd_load_system(&c);
+	c.progress = card_fails;
+	e = upd_apply_file(&c, pkgp, false, h);
+	{
+		size_t len;
+		uint8_t *s = (uint8_t *)get_file(slot, &len);
+		bool zero = s != NULL;
+
+		for (size_t i = 0; zero && i < 65536; i++)
+			zero = s[i] == 0;
+		CHECK(e == RSU_E_IMAGE && zero && env_is(root, "rsos_slot", "a") && env_is(root, "rsos_ok", "1"),
+		      "read back differently: %s, %s superblock", rsu_err_code(e), zero ? "no" : "still a");
+		free(s);
+	}
 	free_pkg(&p);
 
 	/* a slot smaller than the image */
