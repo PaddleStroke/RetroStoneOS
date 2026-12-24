@@ -353,12 +353,31 @@ check-ui: $(UIPREVIEW)
 	grep -q 'ssid="New Net"$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	grep -qF 'psk="pass w$$x"y"' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	grep -q 'scan_ssid=1$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
-	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/rename.log)" = "wifi off wifi on "
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/rename.log)" = "-n wifi off wifi on "
 	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/forget \
 		--keys "start down down a down a wait:300 b b b b b b b expect:osk:WiFi_network_name| start sleep:800 \
 			expect:menu:Network|WiFi_network"
 	test ! -e $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
-	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/forget.log)" = "wifi off wifi on "
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/forget.log)" = "-n wifi off wifi on "
+	@echo "          the password typed while WiFi still restarts for the new name restarts it once more;"
+	@echo "          the same name again changes nothing (a file made by hand stays)"
+	printf '#!/bin/sh\necho "$$*" >> "$$0.log"\ncase "$$*" in\n"wifi off") echo wifi=0 > "$$SET" ;;\n"wifi on") sleep 3; echo wifi=1 > "$$SET" ;;\nesac\n' \
+		> $(UI_CHECK_DIR)/net/setup
+	cp $(UI_CHECK_DIR)/net/rename $(UI_CHECK_DIR)/net/same
+	chmod +x $(UI_CHECK_DIR)/net/setup
+	SET=$(UI_CHECK_DIR)/net/data/rsos/settings.ini $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
+		--net-helper $(UI_CHECK_DIR)/net/setup \
+		--keys "start down down a down a wait:300 type:New_Net start sleep:500 wait:1500 down a wait:300 \
+			expect:osk:WiFi_password type:pass_word start sleep:800"
+	test "$$(grep -cx -- '-n wifi off' $(UI_CHECK_DIR)/net/setup.log)" = 2
+	printf 'network={\n\tssid="Home"\n\tpsk="home pass"\n}\nnetwork={\n\tssid="Work"\n\tpsk="work pass"\n}\n' \
+		> $(UI_CHECK_DIR)/net/two.conf
+	cp $(UI_CHECK_DIR)/net/two.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/same \
+		--keys "start down down a down a wait:300 expect:osk:WiFi_network_name|Home start sleep:800 \
+			expect:menu:Network|WiFi_network"
+	cmp $(UI_CHECK_DIR)/net/two.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	test ! -e $(UI_CHECK_DIR)/net/same.log
 	@echo "check-ui: Bluetooth devices (tests/fake-rsos-bt.sh): only while Bluetooth is on; pair a found"
 	@echo "          pad, disconnect and forget a paired one, a failed pairing; the scan stops on close"
 	rm -rf $(UI_CHECK_DIR)/bt && printf 'bt=0\n' > $(UI_CHECK_DIR)/data/rsos/settings.ini

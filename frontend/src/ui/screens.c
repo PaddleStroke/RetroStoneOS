@@ -860,15 +860,19 @@ static void net_job(struct ui *ui, int which, bool on)
 }
 
 /* wpa_supplicant reads its file only when it starts ("wifi on" leaves a
- * running one alone): off and on again. Does nothing while WiFi is off. */
+ * running one alone): off and on again. Does nothing while WiFi is off.
+ * -n: the setting stays on meanwhile. "wifi on" takes about 10 s without a
+ * connection (udhcpc: a new name still with the old password), and a password
+ * entered in that time must restart WiFi too. */
 static void wifi_restart(struct ui *ui)
 {
 	const char *argv[] = { "/bin/sh", "-c", "", NULL };
-	char cmd[512];
+	char cmd[1024];
 
 	if (!settings_get_bool(ui->settings, "wifi", false))
 		return;
-	snprintf(cmd, sizeof(cmd), "%s wifi off; %s wifi on", ui->cfg.net_helper, ui->cfg.net_helper);
+	snprintf(cmd, sizeof(cmd), "%s -n wifi off; %s wifi on || { %s wifi off; exit 1; }",
+		 ui->cfg.net_helper, ui->cfg.net_helper, ui->cfg.net_helper);
 	argv[2] = cmd;
 	if (hw_job_start(argv, JOB_WIFI) > 0)
 		ui->net_busy[0] = true;
@@ -876,10 +880,15 @@ static void wifi_restart(struct ui *ui)
 
 static void ssid_done(struct ui *ui, const char *text, bool ok, void *user)
 {
-	char psk[128] = "";
+	char psk[128] = "", old[64];
 
 	(void)user;
 	if (!ok)
+		return;
+	hw_read_wpa_ssid(ui->cfg.wpa_conf, old, sizeof(old));
+	/* the same name again: the file (perhaps made by hand, with more
+	 * networks) and the connection stay as they are */
+	if (text[0] && !strcmp(text, old))
 		return;
 	if (!text[0]) {
 		/* no name, no network: the file goes, with its password */
