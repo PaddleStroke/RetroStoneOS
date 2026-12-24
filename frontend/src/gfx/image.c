@@ -448,33 +448,47 @@ static bool img_info_(const char *path, int *w, int *h)
 	}
 }
 
-/* Natural sizes already read (a direct-mapped memo under g_mu): the layout
- * of an image the worker prepared asks for its size again on the UI
- * thread; this answers without opening the file (a stat() only). */
-#define INFO_SLOTS 512
-static struct {
+/* Natural sizes already read (a memo under g_mu): the layout of an image the
+ * worker prepared asks for its size again on the UI thread; this answers
+ * without opening the file (a stat() only). A size may be in any of the
+ * INFO_WAYS places of its row, the most recent first: with one place each,
+ * two images of one screen could push each other out for good. */
+#define INFO_ROWS 128
+#define INFO_WAYS 8
+struct info {
 	uint64_t key;
 	int32_t w, h;
-} g_info[INFO_SLOTS];
+};
+static struct info g_info[INFO_ROWS][INFO_WAYS];
+
+/* Puts it first in its row (under g_mu); way: where it was, or the last. */
+static void info_first(struct info *row, int way, struct info it)
+{
+	memmove(row + 1, row, sizeof(*row) * (size_t)way);
+	row[0] = it;
+}
 
 bool img_info(const char *path, int *w, int *h)
 {
 	struct ui_cost_scope cs;
 	struct src_id id;
+	struct info *row;
 	uint64_t key;
-	unsigned slot;
 	bool r;
 
 	if (!path || !*path || !src_stat(path, &id))
 		return false;
 	key = make_key(path, &id, -2, -2, 0) | 1;
-	slot = (unsigned)(key % INFO_SLOTS);
+	row = g_info[(key >> 1) % INFO_ROWS];
 	pthread_mutex_lock(&g_mu);
-	if (g_info[slot].key == key) {
-		*w = g_info[slot].w;
-		*h = g_info[slot].h;
-		pthread_mutex_unlock(&g_mu);
-		return true;
+	for (int i = 0; i < INFO_WAYS; i++) {
+		if (row[i].key == key) {
+			*w = row[i].w;
+			*h = row[i].h;
+			info_first(row, i, row[i]);
+			pthread_mutex_unlock(&g_mu);
+			return true;
+		}
 	}
 	pthread_mutex_unlock(&g_mu);
 	ui_cost_begin(&cs, UI_COST_CACHE);
@@ -482,9 +496,7 @@ bool img_info(const char *path, int *w, int *h)
 	ui_cost_end(&cs);
 	if (r) {
 		pthread_mutex_lock(&g_mu);
-		g_info[slot].key = key;
-		g_info[slot].w = *w;
-		g_info[slot].h = *h;
+		info_first(row, INFO_WAYS - 1, (struct info){ key, *w, *h });
 		pthread_mutex_unlock(&g_mu);
 	}
 	return r;
