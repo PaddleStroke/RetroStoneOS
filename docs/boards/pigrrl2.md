@@ -7,7 +7,8 @@ amplifier on the Pi's analog audio. RetroStoneOS runs on it with the normal Rasp
 
 **Status: first test on a PiGRRL 2 done** (issue #6, 0.1.4 on a Pi 3): the PiTFT picture and the sound work. Up/down,
 L/Select and R/Start were swapped; 0.1.5 fixes them (the table below), and shrinks the boot logo to fit the
-320x240 screen (0.1.4 showed only its middle). The PiTFT side buttons are not mapped. Reports are welcome.
+320x240 screen (0.1.4 showed only its middle). The four PiTFT side buttons are mapped after 0.1.6 (not tried on a
+PiGRRL 2 yet). Reports are welcome.
 
 ## Setup
 
@@ -32,7 +33,7 @@ To go back to HDMI, undo the two edits.
 |---|---|
 | `vc4-kms-v3d,nohdmi` | The Pi's own display driver (vc4) keeps the GPU (N64 cores) but has no HDMI output. The frontend opens the first DRM device that has a connector: with HDMI off, that is the PiTFT. The frontend drives only one screen, so HDMI and the PiTFT cannot be used together. |
 | `pitft28-resistive,drm` | The PiTFT on SPI0 (CE0, D/C on GPIO 25) through the kernel's ILI9341 DRM driver (`drm` selects it instead of the old fbtft framebuffer). It registers an `SPI-1` connector, which the board profile treats as the built-in screen (`internal_display = spi`). `rotate=90` gives a landscape 320x240 picture, the RetroStone2's own resolution. The backlight is always on (a GPIO of the STMPE610). The touchscreen is not used. |
-| `pigrrl2-buttons` | RetroStoneOS's overlay: the 12 buttons as one gamepad named "PiGRRL 2 buttons" (gpio-keys, Linux gamepad codes). The board profile makes it the built-in pad (`builtin_pad_prefix = PiGRRL`), so it is player 1 and its hotkeys always work. |
+| `pigrrl2-buttons` | RetroStoneOS's overlay: the 12 buttons and the PiTFT's four as one gamepad named "PiGRRL 2 buttons" (gpio-keys, Linux gamepad codes). The board profile makes it the built-in pad (`builtin_pad_prefix = PiGRRL`), so it is player 1 and its hotkeys always work. |
 | `dtparam=audio=on` | The Pi's analog audio (3.5 mm jack / PWM pins), where the PiGRRL 2 amplifier is wired. A board hook loads `snd-bcm2835` once the menu is up; the game sound goes to it because the built-in screen is in use. |
 
 ### The picture
@@ -64,6 +65,10 @@ connects its GPIO to ground (active low, internal pull-up).
 | R | 13 | `r` | `BTN_TR` |
 | Select | 5 | `select` | `BTN_SELECT` |
 | Start | 6 | `start` | `BTN_START` |
+| PiTFT, 1st from the top: L2 | 17 | `l2` | `BTN_TL2` |
+| PiTFT, 2nd: R2 | 22 | `r2` | `BTN_TR2` |
+| PiTFT, 3rd: L3 | 23 | `l3` | `BTN_THUMBL` |
+| PiTFT, 4th: R3 | 27 | `r3` | `BTN_THUMBR` |
 
 If a button does the wrong thing, give it its real GPIO, for example:
 
@@ -71,12 +76,16 @@ If a button does the wrong thing, give it its real GPIO, for example:
 dtoverlay=pigrrl2-buttons,a=15,b=14
 ```
 
+Two buttons cannot share a GPIO: the kernel then refuses the whole gamepad. If you wired a button to 17, 22, 23 or
+27, also move the PiTFT button that has it by default to a free GPIO, for example `select=17,l2=21`.
+
 GPIO 14/15 are also the serial console (`ttyAMA0`); with the buttons there, the console is not usable. The
-PiTFT itself uses GPIO 7-11 (SPI0), 24 (touch interrupt) and 25 (D/C); its four side buttons (GPIO 17, 22, 23,
-27 on PiTFTs that have them) are not mapped.
+PiTFT itself uses GPIO 7-11 (SPI0), 24 (touch interrupt) and 25 (D/C). On a PiTFT without side buttons GPIO 17, 22,
+23 and 27 simply stay unused.
 
 Hotkeys are the usual ones (README.md): **Select+Start** exits a game, **Select+X** opens the in-game menu,
-**Select+R/L** save/load a state.
+**Select+R/L** save/load a state. With the PiTFT buttons also **Select+R2** fast-forward on/off and **Select+L2**
+screenshot; L2 and R2 are buttons of their own in PlayStation games.
 
 ## Why a `config.txt` block and not a PiGRRL 2 image
 
