@@ -2473,7 +2473,8 @@ int host_run(const struct host_config *cfg)
 	hin_set_p1_policy((enum input_p1_policy)H.cfg.p1_policy);
 	if (H.cfg.p1_device && *H.cfg.p1_device) {
 		hin_set_p1_device(H.cfg.p1_device);
-		hlog(HLOG_INFO, "input: launched by %s (player 1 under the auto policy)", H.cfg.p1_device);
+		hlog(HLOG_INFO, "input: launched by %.*s (player 1 under the auto policy)",
+		     input_id_log_len(H.cfg.p1_device), H.cfg.p1_device);
 	}
 	hlog(HLOG_INFO, "input: %s, player 1 %s, C/Z buttons %s", hin_backend(),
 	     H.cfg.p1_policy == INPUT_P1_BUILTIN ? "built-in" : H.cfg.p1_policy == INPUT_P1_EXTERNAL ? "external" : "auto",

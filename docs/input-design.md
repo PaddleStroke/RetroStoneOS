@@ -169,7 +169,10 @@ Additional handling:
   Sony and Nintendo pads report their address over USB too; other USB pads have at most a serial number, often the same
   on every unit, so they are not recognised. A place is kept until the game ends (in the main menu: until the Player 1
   setting changes or the console restarts). While player 1 is away, opening the in-game menu or plugging a TV in does
-  not reorder the others. `place_keep()` and `places_take_back()` in `src/input/input.c`.
+  not reorder the others. But if only the built-in buttons are left in its place, another pad turned on in the in-game
+  menu is placed by the Player 1 setting (on a TV, or External: player 1): the first one may never return (empty
+  battery). The logs show a pad's id without its address. `place_keep()` and `places_take_back()` in
+  `src/input/input.c`.
 - Up to 4 ports: SNES multitap, N64 and arcade are 4-player; the core's port count is respected.
 - Port reassignment happens live, with a toast ("Player 1: 8BitDo SN30").
 - Tests: `src/host/tests/test_host.c` (`test_input_ports`): the launching pad becomes port 0, a missing id falls back

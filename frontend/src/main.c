@@ -2373,7 +2373,7 @@ static int launch_game(const struct ui_launch *req, void *user)
 		if (p1dev[0]) {
 			args[na++] = "--p1-device";
 			args[na++] = p1dev;
-			mlog("launch: player 1 = %s", p1dev);
+			mlog("launch: player 1 = %.*s", input_id_log_len(p1dev), p1dev);
 		}
 	}
 	/* batch 2: the game switcher's list, the game's CPU profile (shown in

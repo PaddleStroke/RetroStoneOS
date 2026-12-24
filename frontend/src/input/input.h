@@ -167,6 +167,17 @@ void input_set_p1_policy(struct input *in, enum input_p1_policy p);
  * (same address) takes its old place again, player 1's too.
  */
 const char *input_last_source_id(const struct input *in);
+/* An id in a log line: "%.*s" with this length leaves out the address (the
+ * logs are attached to public bug reports). */
+static inline int input_id_log_len(const char *id)
+{
+	const char *p = id;
+
+	for (int bars = 0; *p; p++)
+		if (*p == '|' && ++bars == 2)
+			break;
+	return (int)(p - id);
+}
 void input_set_p1_device(struct input *in, const char *id);
 
 /* Pure player-assignment helpers (unit-tested in the host tests). */

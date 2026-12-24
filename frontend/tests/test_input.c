@@ -625,6 +625,17 @@ static void pad_comes_back(void)
 	on(V2, 9);
 	input_set_docked(vin, true);
 	PLAYERS("ABCb", "player 2 back, then a TV");
+	game("A", VA);
+	input_set_docked(vin, true);
+	off(VA);
+	press(VB, BTN_NORTH, 1);
+	press(VB, BTN_NORTH, 0);
+	input_set_mode(vin, INPUT_MODE_UI);
+	on(VC, 2);
+	PLAYERS("Cb--", "player 1's battery is empty, another pad turned on in the in-game menu");
+	input_set_mode(vin, INPUT_MODE_GAME);
+	on(VA, 1);
+	PLAYERS("ACb-", "... player 1 is back after all");
 	game("ABC", VB);
 	input_set_p1_policy(vin, INPUT_P1_EXTERNAL);
 	PLAYERS("ABCb", "Player 1 = External");
@@ -667,6 +678,16 @@ static void pad_comes_back(void)
 	PLAYERS("Bb--", "away when the game starts");
 	on(VA, 2);
 	PLAYERS("ABb-", "player 1 once it is there");
+	input_set_docked(vin, false);
+	off(VA);
+	input_set_docked(vin, false);
+	PLAYERS("Bb--", "gone again: the others keep their order too");
+	on(VA, 2);
+	PLAYERS("ABb-", "... and back");
+	CHECK(strstr(id, "|e4:17:d8:00:00:01") && id[input_id_log_len(id)] == '|' &&
+	      !strcmp(id + input_id_log_len(id), "|e4:17:d8:00:00:01"), "a log line leaves the address out");
+	CHECK(input_id_log_len("builtin") == 7 && input_id_log_len("/dev/input/event5|05") == 20,
+	      "... and shows an id without one whole");
 
 	puts("input: a USB pad (its number may be the same on every unit)");
 	game("UW", VU);

@@ -876,7 +876,8 @@ static void places_take_back(struct input *in)
 				d = in->devs[i];
 		if (!d)
 			continue;
-		d->seq = w.seq;
+		if (w.seq)                    /* 0: it was never there, a new pad's order */
+			d->seq = w.seq;
 		while (at < w.place && at < INPUT_MAX_PORTS && ports[at] != -2)
 			at++;
 		if (at < INPUT_MAX_PORTS) {
@@ -920,17 +921,22 @@ static void assign_ports_mode(struct input *in, bool incremental)
 	struct input_port_dev ext[INPUT_MAX_DEVICES];
 	int old[INPUT_MAX_PORTS];
 	int n, forced = -3;
-	bool ext_first;
+	bool ext_first, fresh = false;
 
 	memcpy(old, in->port_dev, sizeof(old));
 	places_take_back(in);
 	n = ext_devices(in, ext);
+	for (int i = 0; i < n; i++)
+		fresh |= in->devs[ext[i].slot]->port < 0;
 	if (in->p1 == INPUT_P1_AUTO && in->p1_id[0])
 		forced = input_ports_resolve_id(in->p1_id, ext, n, in->builtin_present);
 	/* the game's player 1 is away: the menu or a TV does not reorder the
 	 * others meanwhile, their places count from it (seq 0: it was never
-	 * there, the policy decides) */
-	if (forced == -3 && in->p1_id[0] && in->n_away && in->away[0].place == 0 && in->away[0].seq)
+	 * there, the policy decides). But when only the built-in buttons are
+	 * left in its place, another pad turned on in the in-game menu may
+	 * become player 1: the first one may never come back (empty battery) */
+	if (forced == -3 && in->p1_id[0] && in->n_away && in->away[0].place == 0 && in->away[0].seq &&
+	    !(fresh && in->port_dev[0] == -1))
 		incremental = true;
 	ext_first = n > 0 && (in->p1 == INPUT_P1_EXTERNAL || (in->p1 == INPUT_P1_AUTO && in->docked));
 	input_ports_assign(in->port_dev, incremental, in->builtin_present, !in->builtin_used, ext, n, forced,
