@@ -379,6 +379,25 @@ static void test_saves_resume(char **argv, const char *const *args, struct host_
 	      "loaded when it appears (frame 5), the .srm never overwritten with fresh memory");
 	unsetenv("RSOS_TESTCORE_SRAM");
 
+	/* a save of another core or device, larger than this core's memory: only
+	 * its start is loaded, and the first write cut the file on the card */
+	printf("a save file larger than the core's memory\n");
+	{
+		char big[4096];
+
+		memset(big, 'G', sizeof(big));
+		hwrite_atomic(srm, big, sizeof(big), false);
+		remove(bak);
+		CHECK(host_launch(argv[2], rom, "test", o, &r) == 0 && r.status == HOST_EXIT_OK &&
+		      hfile_size(srm) == 1024 && file_is(bak, 'G', sizeof(big)),
+		      "the whole file is kept as .bak before the first write (srm %lld, bak %lld bytes)",
+		      hfile_size(srm), hfile_size(bak));
+		CHECK(host_launch(argv[2], rom, "test", o, &r) == 0 && r.status == HOST_EXIT_OK &&
+		      file_is(bak, 'G', sizeof(big)),
+		      "the next session leaves that .bak alone");
+		remove(bak);
+	}
+
 	printf("\"nostate\": a core without save states is reported\n");
 	g_status[0] = 0;
 	o->on_status = collect_status;

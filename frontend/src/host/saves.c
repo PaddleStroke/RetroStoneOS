@@ -353,6 +353,10 @@ static void region_load(struct region *r, bool late)
 	}
 	if ((long long)got != (long long)size || hfile_size(path) != (long long)size)
 		hlog(HLOG_WARN, "%s: file %lld bytes, core %zu bytes", path, hfile_size(path), size);
+	/* Larger than the core's memory (another core's or device's save): the
+	 * next write keeps only what was loaded, so the whole file stays as .bak. */
+	if (hfile_size(path) > (long long)size)
+		r->bak_next = true;
 	h = hhash64(mem, size);
 	pthread_mutex_lock(&S.mu);
 	r->written = r->seen = h;
@@ -396,7 +400,7 @@ static int flush_region(struct region *r, bool sync, bool force_now)
 	j.kind = JOB_SRAM;
 	j.mem = (int)r->id;
 	j.hash = h;
-	/* the first write after a state load keeps the file as .bak */
+	/* the first write after a state load, or over a larger file, keeps the file as .bak */
 	j.bak = r->bak_next;
 	if (j.bak)
 		hlog(HLOG_INFO, "%s.%s: first write since a state was loaded: the file is kept as .bak", S.game,
