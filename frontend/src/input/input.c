@@ -804,6 +804,8 @@ static int ext_devices(const struct input *in, struct input_port_dev *ext)
 	return n;
 }
 
+static void ff_stop(struct dev *d);
+
 static void assign_ports_mode(struct input *in, bool incremental)
 {
 	struct input_port_dev ext[INPUT_MAX_DEVICES];
@@ -822,6 +824,11 @@ static void assign_ports_mode(struct input *in, bool incremental)
 	for (int i = 0; i < INPUT_MAX_PORTS; i++)
 		if (in->port_dev[i] >= 0)
 			in->devs[in->port_dev[i]]->port = i;
+	/* a pad that changes port stops rumbling: the core ends the vibration
+	 * of the port it started, which is another pad's (or nobody's) now */
+	for (int i = 0; i < INPUT_MAX_PORTS; i++)
+		if (old[i] >= 0 && in->devs[old[i]] && old[i] != in->port_dev[i])
+			ff_stop(in->devs[old[i]]);
 	if (memcmp(old, in->port_dev, sizeof(old)))
 		push_hk(in, IN_HK_PORTS_CHANGED);
 }
@@ -912,7 +919,7 @@ int16_t input_port_analog(const struct input *in, int port, int stick, int axis)
 	if (!p || stick < 0 || stick > 1 || axis < 0 || axis > 1)
 		return 0;
 	if (stick == 0 && in->dpad_analog[port]) {
-		uint16_t b = pad_buttons(p);
+		uint16_t b = pad_buttons(p) & (uint16_t)~p->suppress;
 
 		if (axis == 0)
 			return (int16_t)((b & BTN_MASK(IN_LEFT)) ? -0x7fff :
@@ -930,9 +937,9 @@ int16_t input_port_analog_button(const struct input *in, int port, int btn)
 
 	if (!p)
 		return 0;
-	if (btn == IN_L2 && p->trig[0])
+	if (btn == IN_L2 && p->trig[0] && !(p->suppress & BTN_MASK(IN_L2)))
 		return p->trig[0];
-	if (btn == IN_R2 && p->trig[1])
+	if (btn == IN_R2 && p->trig[1] && !(p->suppress & BTN_MASK(IN_R2)))
 		return p->trig[1];
 	b = input_port_buttons(in, port);
 	return (int16_t)((b & BTN_MASK(btn)) ? 0x7fff : 0);
@@ -1056,19 +1063,22 @@ bool input_rumble(struct input *in, int port, int effect, uint16_t strength)
 	return ff_apply(d);
 }
 
+static void ff_stop(struct dev *d)
+{
+	if (!d->ff_rumble || !d->ff_playing)
+		return;
+	d->ff_strength[0] = d->ff_strength[1] = 0;
+	ff_apply(d);
+}
+
 void input_set_rumble(struct input *in, bool enabled)
 {
 	in->rumble_off = !enabled;
 	if (enabled)
 		return;
-	for (int i = 0; i < INPUT_MAX_DEVICES; i++) {
-		struct dev *d = in->devs[i];
-
-		if (d && d->ff_rumble && d->ff_playing) {
-			d->ff_strength[0] = d->ff_strength[1] = 0;
-			ff_apply(d);
-		}
-	}
+	for (int i = 0; i < INPUT_MAX_DEVICES; i++)
+		if (in->devs[i])
+			ff_stop(in->devs[i]);
 }
 
 /* ---------------------------------------------------------------- remap */
@@ -1098,8 +1108,6 @@ static bool load_remap_file(struct input *in, const char *path)
 	if (!s)
 		return false;
 	input_clear_remap(in);
-	for (int p = 0; p < INPUT_MAX_PORTS; p++)
-		in->dpad_analog[p] = false;
 	for (line = strtok_r(s, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
 		char *eq, *k, *v, *c = strchr(line, ';');
 

@@ -2439,6 +2439,8 @@ static int launch_game(const struct ui_launch *req, void *user)
 	host_game_name(core_path, req->rom_path, game, sizeof(game));
 	if (M.in) {
 		input_set_mode(M.in, INPUT_MODE_GAME);
+		for (int p = 0; p < INPUT_MAX_PORTS; p++)
+			input_set_dpad_to_analog(M.in, p, false);   /* the last game's */
 		input_load_remap(M.in, req->system, game);
 		input_set_docked(M.in, true);
 	}

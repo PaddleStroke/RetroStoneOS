@@ -794,14 +794,9 @@ static void menu_run(enum page start)
 			M.thumb_slot = -99;
 			dirty = true;
 		}
-		{
-			enum input_hotkey hk;
-
-			while (hin_next_hotkey(&hk))
-				if (hk == IN_HK_POWER_OFF && H.cfg.status_fd < 0) {
-					H.poweroff = true;
-					host_request_quit(HOST_EXIT_POWEROFF);
-				}
+		if (host_menu_hotkeys()) {
+			build();          /* the players on the Controls page */
+			dirty = true;
 		}
 		while (hin_next_nav(&ev)) {
 			if (ev.type == IN_NAV_RELEASE)

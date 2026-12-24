@@ -472,8 +472,17 @@ INPUT_TEST = $(BUILDDIR)/test_input
 $(INPUT_TEST): $(BUILDDIR)/tests/test_input.o $(filter-out $(UI_BUILD)/host/input/input.o,$(UI_OBJS))
 	$(CC) $(LDFLAGS) -o $@ $^ $(UI_LDLIBS)
 
-check-input: $(INPUT_TEST)
+# Pads plugged in or out while the in-game menu or the switcher is open: the
+# test includes host.c, on a fake display and a fake input layer.
+HOST_PADS_TEST = $(BUILDDIR)/test_host_pads
+$(BUILDDIR)/tests/test_host_pads.o: RSOS_CFLAGS += $(ALSA_CFLAGS)
+$(HOST_PADS_TEST): $(BUILDDIR)/tests/test_host_pads.o $(BUILDDIR)/splash.o $(BUILDDIR)/font8x8.o $(HOST_INPUT_EXTRA_OBJS) \
+		$(filter-out $(BUILDDIR)/host/host.o $(BUILDDIR)/host/host_input_rsos.o,$(HOST_OBJS))
+	$(CC) $(LDFLAGS) $(HOST_EXPORT_LDFLAGS) -o $@ $^ $(DRM_LIBS) $(HOST_LIBS)
+
+check-input: $(INPUT_TEST) $(HOST_PADS_TEST)
 	$(INPUT_TEST)
+	$(HOST_PADS_TEST)
 
 # Broken or odd files (a theme, a gamelist, a font from a USB stick) do not
 # freeze or crash the menu: SVG sizes, include loops, XML text and nesting,
@@ -977,4 +986,4 @@ include batch2.mk
 
 -include $(LIB_OBJS:.o=.d) $(KMSTEST_OBJS:.o=.d) $(SELFTEST_OBJS:.o=.d) $(KMS_TEST_OBJS:.o=.d) $(BUILDDIR)/main.d \
 	$(BUILDDIR)/tests/test_loader.d $(BUILDDIR)/tests/test_board.d $(BUILDDIR)/tests/test_i18n.d \
-	$(BUILDDIR)/tests/test_robust.d $(BUILDDIR)/tests/test_input.d
+	$(BUILDDIR)/tests/test_robust.d $(BUILDDIR)/tests/test_input.d $(BUILDDIR)/tests/test_host_pads.d

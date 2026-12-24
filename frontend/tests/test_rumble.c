@@ -112,6 +112,7 @@ static void wait_ms(int ms)
 
 /* A gamepad with FF_RUMBLE (the Linux gamepad spec codes: no mapping file
  * needed). Returns the evdev node ("eventN") or "" on failure. */
+static bool no_ff;
 static int make_pad(char *node, size_t n)
 {
 	struct uinput_setup us;
@@ -125,16 +126,18 @@ static int make_pad(char *node, size_t n)
 	if (D.ufd < 0)
 		return -errno;
 	ioctl(D.ufd, UI_SET_EVBIT, EV_KEY);
-	ioctl(D.ufd, UI_SET_EVBIT, EV_FF);
+	if (!no_ff)
+		ioctl(D.ufd, UI_SET_EVBIT, EV_FF);
 	for (size_t i = 0; i < sizeof(keys) / sizeof(keys[0]); i++)
 		ioctl(D.ufd, UI_SET_KEYBIT, keys[i]);
-	ioctl(D.ufd, UI_SET_FFBIT, FF_RUMBLE);
+	if (!no_ff)
+		ioctl(D.ufd, UI_SET_FFBIT, FF_RUMBLE);
 	memset(&us, 0, sizeof(us));
 	us.id.bustype = BUS_USB;
 	us.id.vendor = 0x1234;
 	us.id.product = 0x5678;
 	us.id.version = 1;
-	us.ff_effects_max = 4;
+	us.ff_effects_max = no_ff ? 0 : 4;
 	snprintf(us.name, sizeof(us.name), "RSOS rumble test pad");
 	if (ioctl(D.ufd, UI_DEV_SETUP, &us) < 0 || ioctl(D.ufd, UI_DEV_CREATE) < 0)
 		return -errno;
@@ -158,6 +161,62 @@ static int make_pad(char *node, size_t n)
 	}
 	node[0] = 0;
 	return -ENOENT;
+}
+
+/* A second pad, without a motor. Returns its uinput fd, "" in node on failure. */
+static int make_plain_pad(char *node, size_t n)
+{
+	int rumble_fd = D.ufd, fd;
+
+	no_ff = true;
+	if (make_pad(node, n) < 0)
+		node[0] = 0;
+	fd = D.ufd;
+	D.ufd = rumble_fd;
+	return fd;
+}
+
+/*
+ * Player 2's pad rumbles when player 1's is unplugged and it becomes player 1:
+ * the core ends the vibration of port 2, where there is no pad any more.
+ */
+static void port_change(struct input_config *cfg, const char *dir, const char *node)
+{
+	char first[32], l1[600], l2[600], target[64];
+	struct input *in;
+	int fd = make_plain_pad(first, sizeof(first)), stops;
+
+	printf("rumble: the pad changes port\n");
+	CHECK(first[0], "a second pad");
+	snprintf(l1, sizeof(l1), "%s/%s", dir, first);
+	snprintf(target, sizeof(target), "/dev/input/%s", first);
+	snprintf(l2, sizeof(l2), "%s/%s", dir, node);
+	unlink(l2);
+	CHECK(symlink(target, l1) == 0, "player 1: the pad without a motor");
+	in = input_open(cfg);
+	input_set_mode(in, INPUT_MODE_GAME);
+	snprintf(target, sizeof(target), "/dev/input/%s", node);
+	CHECK(symlink(target, l2) == 0, "player 2: the pad that rumbles, plugged in later");
+	input_poll(in);
+	CHECK(input_rumble(in, 1, 0, 0x8000), "it rumbles as player 2");
+	wait_ms(100);
+	pthread_mutex_lock(&D.mu);
+	stops = D.stops;
+	pthread_mutex_unlock(&D.mu);
+	ioctl(fd, UI_DEV_DESTROY);               /* player 1's pad is unplugged */
+	wait_ms(50);
+	input_poll(in);
+	CHECK(input_port_has_rumble(in, 0) && !input_port_has_rumble(in, 1), "it is player 1 now");
+	input_rumble(in, 1, 0, 0);               /* the core ends the vibration */
+	wait_ms(100);
+	pthread_mutex_lock(&D.mu);
+	CHECK(D.stops == stops + 1, "its motor stopped (%d stops)", D.stops - stops);
+	pthread_mutex_unlock(&D.mu);
+	CHECK(input_rumble(in, 0, 0, 0x8000), "and can rumble as player 1");
+	input_close(in);
+	wait_ms(100);
+	close(fd);
+	unlink(l1);
 }
 
 int main(int argc, char **argv)
@@ -252,6 +311,8 @@ int main(int argc, char **argv)
 	pthread_mutex_lock(&D.mu);
 	CHECK(D.stops >= 3, "closed while rumbling: stopped (%d stops, %d erases)", D.stops, D.erases);
 	pthread_mutex_unlock(&D.mu);
+
+	port_change(&cfg, dir, node);
 
 	D.stop = 1;
 	pthread_join(th, NULL);

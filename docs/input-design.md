@@ -124,7 +124,7 @@ Additional handling:
   read-write (read-only fallback: no rumble); `EV_FF` + `FF_RUMBLE` in its capabilities marks it. One effect per pad,
   uploaded with `EVIOCSFF` (strong = the libretro strong motor, weak = the weak one, replay 65 s) and updated in
   place when the core's strength changes; both at 0 stops it. Cores repeat the same state every frame: an
-  unchanged state writes nothing. Everything stops on menu/exit (`input_set_rumble(false)`, `input_close`).
+  unchanged state writes nothing. Everything stops on menu/exit (`input_set_rumble(false)`, `input_close`), and a pad that changes port stops.
   Setting: Settings > Controls > "Controller vibration" (key `rumble`, default on; the game reads it at launch).
   The built-in pad (gpio-keys) has no motor. Test: `make check-rumble` (`tests/test_rumble.c`: a uinput pad with
   FF_RUMBLE, its upload/play/stop requests checked; SKIP without /dev/uinput).
@@ -141,6 +141,8 @@ Additional handling:
   - The button GPIOs also get the SoC's internal pull-ups in the device trees (RetroStone1 and 2), as the
     production RetrOrangePi script did.
   - Test: `make check-input` (`tests/test_input.c`).
+- **The in-game menu and the switcher** note the pads plugged in or out meanwhile; the core gets the new port devices
+  (and an N64 port its stick or d-pad mode) when the game goes on. Test: `make check-input` (`tests/test_host_pads.c`).
 
 ## 3. Player assignment
 - **Default (`p1 = auto`): the controller that launched the game is player 1.** The UI remembers which device made the

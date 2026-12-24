@@ -756,6 +756,18 @@ static void update_ports(bool initial)
 	}
 }
 
+/* The remap last: "dpad_to_analog = 0" in a player's n64.ini wins over the
+ * mode update_ports() sets (N64 without a stick). */
+static void start_ports(void)
+{
+	const char *remap;
+
+	update_ports(true);
+	remap = hin_load_remap(H.system, H.game);
+	if (remap)
+		hlog(HLOG_INFO, "remap: %s", remap);
+}
+
 static void check_p1(void)
 {
 	struct input_port_info pi;
@@ -916,13 +928,16 @@ void host_setting_changed(const char *key, const char *value)
 	hlog(HLOG_INFO, "setting for this game: %s", line);
 }
 
-/* The in-game menu and the switcher stop the play-time clock. */
+/* The in-game menu and the switcher stop the play-time clock and the motors:
+ * the core does not run there, so it could not end its own vibration. Pauses
+ * nest (H.pt counts them). */
 void host_play_pause(bool pause)
 {
 	if (pause)
 		pt_pause(&H.pt, hnow_ms());
 	else
 		pt_resume(&H.pt, hnow_ms());
+	hin_set_rumble(H.rumble && !pause && !H.pt.paused);
 }
 
 static void playtime_report(void)
@@ -1112,12 +1127,47 @@ static void do_hotkey(enum input_hotkey hk)
 	}
 }
 
+/* A pad plugged in or out while the core does not run: the core is told once
+ * it runs again (handle_hotkeys()). */
+static bool note_pads(enum input_hotkey hk)
+{
+	if (hk != IN_HK_PAD_CONNECTED && hk != IN_HK_PAD_DISCONNECTED && hk != IN_HK_PORTS_CHANGED)
+		return false;
+	H.ports_changed = true;
+	return true;
+}
+
+/*
+ * The input layer's events while the in-game menu or the switcher is open:
+ * the power key, and the pads plugged in or out. True: the players changed.
+ */
+bool host_menu_hotkeys(void)
+{
+	enum input_hotkey hk;
+	bool changed = false;
+
+	while (hin_next_hotkey(&hk)) {
+		if (hk == IN_HK_POWER_OFF && H.cfg.status_fd < 0) {
+			H.poweroff = true;
+			host_request_quit(HOST_EXIT_POWEROFF);
+		} else if (note_pads(hk)) {
+			changed = true;
+		}
+	}
+	return changed;
+}
+
 static void handle_hotkeys(void)
 {
 	enum input_hotkey hk;
 
 	while (hin_next_hotkey(&hk))
 		do_hotkey(hk);
+	if (H.ports_changed && !H.quit && !H.bench_step) {
+		H.ports_changed = false;
+		update_ports(false);
+		check_p1();
+	}
 }
 
 /*
@@ -1271,14 +1321,15 @@ static void sleep_until_wake(void)
 	hlog(HLOG_INFO, "wake");
 	if (H.display_ok)
 		display_set_active(true);
-	/* The key that woke the unit must not reach the game. */
+	/* The key that woke the unit must not reach the game; a pad that went
+	 * away meanwhile (Bluetooth: switched itself off) must. */
 	hin_poll();
 	{
 		enum input_hotkey hk;
 		struct input_nav ev;
 
 		while (hin_next_hotkey(&hk))
-			;
+			note_pads(hk);
 		while (hin_next_nav(&ev))
 			;
 	}
@@ -2576,13 +2627,7 @@ int host_run(const struct host_config *cfg)
 	host_audio_setup();
 	host_reevaluate_pacing();
 	sram_load();
-	update_ports(true);
-	{
-		const char *remap = hin_load_remap(H.system, H.game);
-
-		if (remap)
-			hlog(HLOG_INFO, "remap: %s", remap);
-	}
+	start_ports();
 	if (H.bench_step) {
 		bench_step_load_state();
 	} else if (cfg->load_state_file && hfile_exists(cfg->load_state_file)) {

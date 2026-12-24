@@ -195,7 +195,8 @@ void input_set_dpad_to_analog(struct input *in, int port, bool on);
  * applied to every port. Loads, in order, the first that exists:
  *   <remap_user_dir>/<system>/<game>.ini, <remap_user_dir>/<system>.ini,
  *   <remap_sys_dir>/<system>.ini. NULL system = identity.
- * Returns the file used (static buffer) or NULL.
+ * Returns the file used (static buffer) or NULL. "dpad_to_analog" in the file
+ * sets the ports without a stick; a file without it leaves the mode as it is.
  */
 const char *input_load_remap(struct input *in, const char *system, const char *game);
 void input_clear_remap(struct input *in);
