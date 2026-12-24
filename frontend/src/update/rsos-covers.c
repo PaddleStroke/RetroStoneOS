@@ -454,7 +454,7 @@ int main(int argc, char **argv)
 {
 	const char *missing_path = NULL, *req = NULL;
 	int max = 400, ngames = 0, cap = 0, found = 0, missing = 0, failed = 0, done = 0, net_ok = 0;
-	struct game *games = NULL;
+	static struct game *games;            /* kept until the end (static: no leak report) */
 	FILE *f, *mf = NULL;
 	char line[4096];
 	enum rsu_err last = RSU_OK;
