@@ -308,7 +308,8 @@ small, an unmountable exFAT without a marker (checked, not formatted; then
 problem), another filesystem (NTFS, FAT16), a blank partition and a damaged
 FAT32 (never formatted, data-problem), a marker that cannot be cleared (the
 stamp keeps a save made since), `partx` and `mkfs.exfat` failures (read-only
-until the next boot finishes), a dirty volume, and a normal boot (about 30
+until the next boot finishes), a format that only fails once (tried again in
+the same boot), a dirty volume, and a normal boot (about 30
 ms); the trace (every step on the card at 3 MiB, the kernel log, the
 watchdog closed with `V`, rootfs A, U-Boot and its environment untouched,
 nothing on a normal boot), a stub splash that stops on SIGTERM (its log in the
