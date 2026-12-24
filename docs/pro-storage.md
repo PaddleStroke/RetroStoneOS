@@ -73,7 +73,7 @@ the A20 and added SPI flash to their boards. So:
   **Make this SD card a full system again** (`sd-full`) is power-cut safe: the old file systems of the card's
   slots lose their superblock before their MBR entries come back, the system is copied and verified without its
   first 4 KiB, and those are written last (then read back), before the boot state: until then the card stays a
-  starter card.
+  starter card, and `sd-full` can simply run again.
 * The eMMC still gets its own boot loader at every install, so a unit whose boot ROM does start its eMMC (another
   eMMC part, or a future workaround) boots it without a card, and nothing else changes.
 * **Possible hardware route** (not done): the board has test pads on **PC0/PC1/PC2/PC23**, the A20's SPI0. An
@@ -101,6 +101,24 @@ the A20 and added SPI flash to their boards. So:
   `RETROSTONE` sized to the eMMC with the settings, saves, BIOS files, themes (and the games, after a space check
   done before anything is written), then **last** the boot loader (checked with its sha256, read back). The
   microSD is never written by the install.
+* **Saves on both disks** (`sd-full`, `merge_saves`): the card may hold newer saves than the eMMC, so per save the
+  copy with the **newest date** ends up on the card. The other copy, when it differs, goes first to
+  **`old-saves/<n>/`** on the card, with the same folders inside (the menu and the emulators never look there; to
+  use one again, copy it back to `saves/` or `states/`); the last 5 numbers are kept. The date only chooses: it can
+  be wrong (no RTC backup cell, `docs/power.md`), so a losing copy is always kept. Up to 2 seconds apart counts as
+  the same date, and then the eMMC's copy (the system in use) wins. Identical copies are left alone, a save on one
+  side only stays or is copied, and the eMMC is never written.
+  * Files that belong together come from the same side: a game's files in `saves/<system>/` (`.srm`, `.rtc`,
+    `.bak`...), one state slot with its picture, `.bak` and `.sram`, a whole folder in `saves/<system>/` (Doom's).
+    In the arcade cores' folders (`mame2003-plus/`, `fbneo/`) it is each game's files, a memory card is one save.
+  * Each file is written under a temporary name, flushed and renamed, the kept copy before anything is replaced:
+    after a power cut a second run finishes. Without room for the kept copy nothing is overwritten: `sd-full` stops
+    ("The storage is full"), the card stays a starter card and the console goes on with the eMMC's saves.
+  * Settings, favorites and play times (`rsos/`), BIOS files, themes and screenshots are still the eMMC's: they
+    replace the card's files of the same name, whatever their dates.
+  * An install copies the saves to an empty partition, with their dates. "Keep its games and saves" copies none.
+  * Tests: `board/common/tests/storage-saves-test.sh` (the rules, plain folders),
+    `board/retrostone2/tests/sd-full-test.sh` (the whole command, loop devices).
 * **Game disks** are mounted on `/run/rsos/media/<emmc|sd|m2>`; `/run/rsos/libraries` lists those with `roms/`,
   and the loader (`loader_set_libraries`, `games_merge`) merges `<disk>/roms/<system>/` into each list, each disk
   with its own scan cache. **Nothing runs at boot on a unit with both off** (the default): `rsos-storage boot`

@@ -392,6 +392,153 @@ overlay() { # <emmc|sata> <on|off>
 	status > /dev/null
 }
 
+# ---------------------------------------------------------------- saves
+# sd-full brings the saves and states of the eMMC to a card that may hold
+# newer ones. One rule (docs/pro-storage.md, "Saves on both disks"): per save,
+# the side with the newest date wins, and the other side's files, when they
+# differ, are kept first on the card in old-saves/<n>/ (same folders inside).
+# The dates only choose: a console may have run with a wrong date.
+
+# A save: the files that must come from the same side. stdin: paths
+# ("saves/gb/Zelda.srm"), stdout: "<save><TAB><path>".
+#   states/   one slot: <game>.state1, its .png, .bak, .sram
+#   saves/    a game's files (<game>.srm, .rtc, their .bak), or a whole folder
+#             (Doom's); the arcade cores' folders hold every game's files
+#             (mame2003-plus/hi/<game>.hi, nvram/<game>.nv): by game there
+save_names() {
+	awk -F/ '{
+		name = $NF
+		key = substr($0, 1, length($0) - length(name))
+		if ($1 == "states" && match(name, /\.state(\.auto|[0-9]*)/))
+			key = key substr(name, 1, RSTART + RLENGTH - 1)
+		else if ($1 == "saves" && NF > 3 && $3 != "mame2003-plus" && $3 != "fbneo")
+			key = $1 "/" $2 "/" $3 "/"
+		else {
+			if ($1 == "saves" && NF > 3)
+				key = $1 "/" $2 "/" $3 "/"
+			sub(/(\.(bak[0-9]*|tmp|old))+$/, "", name)
+			if (match(name, /.\.[^.]*$/))
+				name = substr(name, 1, RSTART)
+			key = key name
+		}
+		print key "\t" $0
+	}'
+}
+
+put_file() { # <src> <dst>: with its date; a power cut leaves the old or the new file
+	mkdir -p "${2%/*}" && cp -p "$1" "$2.copying" && fsync "$2.copying" &&
+		mv -f "$2.copying" "$2" && fsync "${2%/*}" && return 0
+	rm -f "$2.copying"
+	return 1
+}
+
+save_date() { # <root>: the newest date of the save's files in $RUN/save-files, 0 without one
+	_max=0
+	while IFS= read -r _f; do
+		# copies the emulators or a transfer made of it say nothing
+		case "$_f" in *.bak|*.bak[0-9]*|*.tmp) continue ;; esac
+		_t=$(date -r "$1/$_f" +%s 2> /dev/null) && [ "$_t" -gt "$_max" ] && _max=$_t
+	done < "$RUN/save-files"
+	echo "$_max"
+}
+
+save_in() { # <root> <other> <winner>: every file of <root>'s save is in one of the two
+	while IFS= read -r _f; do
+		[ ! -f "$1/$_f" ] || cmp -s "$1/$_f" "$2/$_f" || cmp -s "$1/$_f" "$3/$_f" || return 1
+	done < "$RUN/save-files"
+}
+
+keep_old() { # <root> <winner> <card>: <root>'s save to <card>/old-saves/<n>/, once
+	save_in "$1" "$2" "$2" && return 0
+	_last=0
+	for _o in "$3"/old-saves/[0-9]*; do
+		[ -d "$_o" ] || continue
+		save_in "$1" "$_o" "$2" && return 0
+		[ "${_o##*/}" -gt $_last ] 2> /dev/null && _last=${_o##*/}
+	done
+	[ -n "$OLD" ] || OLD=$3/old-saves/$((_last + 1))
+	while IFS= read -r _f; do
+		[ -f "$1/$_f" ] || continue
+		put_file "$1/$_f" "$OLD/$_f" && continue
+		# no room: nothing half kept
+		while IFS= read -r _f; do rm -f "$OLD/$_f"; done < "$RUN/save-files"
+		return 1
+	done < "$RUN/save-files"
+	msg "$_save: two different copies, the one of $1 is older: kept in ${OLD#"$3"/} on the microSD"
+}
+
+merge_save() { # <from> <card>: one save, its files in $RUN/save-files
+	_from=
+	_card=
+	_same=
+	_differ=
+	while IFS= read -r _f; do
+		if [ ! -f "$2/$_f" ]; then
+			_from=1
+		elif [ ! -f "$1/$_f" ]; then
+			_card=1
+		elif cmp -s "$1/$_f" "$2/$_f"; then
+			_same=1
+		else
+			_differ=1
+		fi
+	done < "$RUN/save-files"
+	# two copies: a file differs, or they have none in common
+	if [ -n "$_differ" ] || { [ -z "$_same" ] && [ -n "$_from" ] && [ -n "$_card" ]; }; then
+		# 2 s: the coarsest date of a FAT or exFAT file. The same date: the
+		# copy of the system in use
+		if [ "$(save_date "$2")" -gt $(($(save_date "$1") + 2)) ]; then
+			keep_old "$1" "$2" "$2" || msg "$_save: older on $1, no room to keep it on the microSD"
+			return 0
+		fi
+		keep_old "$2" "$1" "$2" || return 1
+		# first what only the older copy has (a .rtc must not stay next to
+		# another .srm): after a power cut the rest still differs
+		while IFS= read -r _f; do
+			[ -f "$1/$_f" ] || rm -f "$2/$_f"
+		done < "$RUN/save-files"
+	fi
+	while IFS= read -r _f; do
+		[ ! -f "$1/$_f" ] || cmp -s "$1/$_f" "$2/$_f" || put_file "$1/$_f" "$2/$_f" || return 1
+	done < "$RUN/save-files"
+}
+
+merge_saves() { # <from> <card>: SAVES_ERR=nospace or copy when a save could not be copied (the card's stays)
+	OLD=
+	SAVES_ERR=
+	mkdir -p "$2/saves" "$2/states"
+	# left by a power cut
+	find "$2/saves" "$2/states" -type f -name '*.copying' -exec rm -f {} \;
+	for _r in "$1" "$2"; do
+		(cd "$_r" && find saves states -type f ! -name '*.copying' 2> /dev/null)
+	done | save_names | LC_ALL=C sort -u > "$RUN/save-list"
+	echo >> "$RUN/save-list"        # (an empty line ends the last save)
+	_save=
+	while IFS= read -r _line; do
+		_key=${_line%%	*}
+		if [ "$_key" != "$_save" ]; then
+			if [ -n "$_save" ] && ! merge_save "$1" "$2" 2> "$RUN/storage-cp.err"; then
+				[ "$SAVES_ERR" = nospace ] || SAVES_ERR=copy
+				grep -q "No space left" "$RUN/storage-cp.err" && SAVES_ERR=nospace
+				msg "$_save: not copied, the microSD keeps its own ($(tail -n 1 "$RUN/storage-cp.err"))"
+			fi
+			_save=$_key
+			: > "$RUN/save-files"
+		fi
+		echo "${_line#*	}" >> "$RUN/save-files"
+	done < "$RUN/save-list"
+	rm -f "$RUN/save-list" "$RUN/save-files"
+	if [ -n "$OLD" ] && [ -d "$OLD" ]; then
+		echo "Saves that were older than another copy of the same save. To use one again," \
+			"copy it back to the same place in saves or states." > "$2/old-saves/README.txt"
+		# the last 5 times are enough
+		for _o in "$2"/old-saves/[0-9]*; do
+			[ "${_o##*/}" -le $((${OLD##*/} - 5)) ] 2> /dev/null && rm -rf "$_o"
+		done
+	fi
+	[ -z "$SAVES_ERR" ]
+}
+
 # ------------------------------------------------------------- installer
 make_layout() { # <mount point>
 	_sys=$(cat "$SHARE/rom-folders" 2> /dev/null)
@@ -539,7 +686,8 @@ install() {
 		done
 		for _d in bios saves states screenshots themes; do
 			[ -d "$DATA/$_d" ] || continue
-			cp -R "$DATA/$_d/." "$_mnt/$_d/" 2>> "$RUN/storage-cp.err" || fail copy "cannot copy $DATA/$_d"
+			# -p: a save keeps its date (merge_saves compares them)
+			cp -Rp "$DATA/$_d/." "$_mnt/$_d/" 2>> "$RUN/storage-cp.err" || fail copy "cannot copy $DATA/$_d"
 		done
 		progress 70 data
 		if [ $_games = 1 ]; then
@@ -641,15 +789,22 @@ sd_starter() {
 
 # Back from a starter card: the running system (on the eMMC) is copied to the
 # card's slot A again, its two system entries go back into its MBR (sd-starter
-# only removed them), the settings, saves, BIOS files and themes are copied
-# back to the card's RETROSTONE partition, and the boot state is reset for
-# slot A: at the next start the card's U-Boot finds its boot.scr again and
-# the console runs from the card. The eMMC keeps RetroStoneOS (and becomes a
-# game disk again). The card's boot loader is the one already there.
+# only removed them), the settings, BIOS files and themes are copied back to
+# the card's RETROSTONE partition, the saves too unless the card's are newer
+# (merge_saves), and the boot state is reset for slot A: at the next start the
+# card's U-Boot finds its boot.scr again and the console runs from the card.
+# The eMMC keeps RetroStoneOS (and becomes a game disk again). The card's boot
+# loader is the one already there.
 sd_full() {
 	progress 0 prepare
 	[ "$BOOT_DISK" = "$EMMC" ] && [ "$ENV_DISK" = "$SD" ] || fail notstarter "not started by a starter card"
-	[ "$(disk_state "$SD")" = starter ] || fail notstarter "the microSD is not a starter card"
+	# (or one whose sd-full was interrupted: the two system entries are
+	# back, without a file system)
+	case "$(disk_state "$SD")" in
+	starter) ;;
+	rsos) [ -z "$(fstype "$(part "$SD" 2)")$(fstype "$(part "$SD" 3)")" ] ;;
+	*) false ;;
+	esac || fail notstarter "the microSD is not a starter card"
 	sfdisk --dump "$SD" 2> /dev/null | grep -q "^$(part "$SD" 1) : start= *$DATA_START," ||
 		fail layout "the microSD's RETROSTONE partition is not where the image puts it"
 	read -r _cl < "${RSOS_CMDLINE:-/proc/cmdline}"
@@ -713,7 +868,8 @@ sd_full() {
 	done
 	msg "system copied from $_root to $_dst and verified (but its superblock)"
 
-	# 3. Settings, saves, BIOS files, themes: the eMMC's (in use) to the card
+	# 3. Settings, BIOS files, themes: the eMMC's (in use) to the card; saves
+	# and states: the newest of the two
 	progress 82 data
 	_m=$MEDIA/sd
 	lib_mounted sd || lib_mount sd "$(part "$SD" 1)" || fail mount "cannot mount the microSD's RETROSTONE partition"
@@ -725,11 +881,13 @@ sd_full() {
 		esac
 		cp -R "$_e" "$_m/rsos/" 2>> "$RUN/storage-cp.err" || fail copy "cannot copy $_e"
 	done
-	for _d in bios saves states screenshots themes; do
+	for _d in bios screenshots themes; do
 		[ -d "$DATA/$_d" ] || continue
 		mkdir -p "$_m/$_d"
 		cp -R "$DATA/$_d/." "$_m/$_d/" 2>> "$RUN/storage-cp.err" || fail copy "cannot copy $DATA/$_d"
 	done
+	# (the card stays a starter card: the console goes on with the eMMC's)
+	merge_saves "$DATA" "$_m" || fail "$SAVES_ERR" "not every save could be copied to the microSD"
 	# the card's scan caches knew another system's lists
 	rm -rf "$_m/rsos/cache"
 	sync

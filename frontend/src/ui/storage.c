@@ -343,7 +343,7 @@ static const char *reason_text(const char *r)
 		/* TRANSLATORS: storage task failed */
 		return _("The internal storage was not found. Turn on Internal eMMC in Settings > Storage and "
 			 "restart the console, then try again.");
-	if (!strcmp(r, "nospace"))
+	if (!strcmp(r, "nospace") && (S.kind == TASK_INSTALL || S.kind == TASK_INSTALL_KEEP))
 		/* TRANSLATORS: storage task failed */
 		return _("There is not enough room on the internal storage. Try again without copying the games.");
 	if (!strcmp(r, "toosmall"))
