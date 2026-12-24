@@ -40,6 +40,15 @@ stub ksmbd.control "echo \"control \$*\" >> $LOG
 rm -f $W/mountd.pid"
 stub pidof "[ -e $W/mountd.pid ]"
 stub usleep "exit 0"
+# Some builds of BusyBox (Ubuntu's, Alpine's) run their own modprobe, pidof...
+# before they look in PATH: when `sh` is one of them, the real commands would
+# run on this computer instead of the stubs.
+for c in modprobe pidof usleep; do
+	[ "$(PATH="$W/bin:$PATH" sh -c "command -v $c")" = "$W/bin/$c" ] || {
+		echo "smb-test: this computer's sh runs its own $c instead of the test's: not run" >&2
+		exit 2
+	}
+done
 
 export RSOS_SMB_RUN=$W/run RSOS_SMB_SHARE=$W/data RSOS_SMB_SYSMOD=$W/sysmod
 export RSOS_SMB_PATH="$W/bin:/usr/bin:/bin"
