@@ -7,7 +7,7 @@ amplifier on the Pi's analog audio. RetroStoneOS runs on it with the normal Rasp
 
 **Status: first test on a PiGRRL 2 done** (issue #6, 0.1.4 on a Pi 3): the PiTFT picture and the sound work. Up/down,
 L/Select and R/Start were swapped; 0.1.5 fixes them (the table below), and shrinks the boot logo to fit the
-320x240 screen (0.1.4 showed only its middle). The four PiTFT side buttons are mapped after 0.1.5 (not tried on a
+320x240 screen (0.1.4 showed only its middle). The four PiTFT side buttons are mapped after 0.1.6 (not tried on a
 PiGRRL 2 yet). Reports are welcome.
 
 ## Setup
