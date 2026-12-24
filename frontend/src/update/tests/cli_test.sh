@@ -169,6 +169,22 @@ check "installed with --allow-dev (UART only)" "U --machine --allow-dev apply $W
 check "the updater's write cleared rsos_bad and rsos_rounds" \
 	"grep -q '^rsos_slot=b$' $R/env.txt && ! grep -q '^rsos_bad=' $R/env.txt && ! grep -q '^rsos_rounds=' $R/env.txt"
 
+echo "== our own download found again by the local search (an install stopped or cut after the download)"
+mk_system 0.1.0 release "$ENV_A"
+mkdir -p "$R/data/rsos/update"
+OWN=$R/data/rsos/update/retrostoneos-0.2.0-testboard.rsu
+cp "$W/tampered.rsu" "$OWN"
+check "the check offers it" "U --machine check --local-only | grep -q '^best${T}status=found${T}source=file${T}.*where=$OWN${T}'"
+check "damaged: refused and deleted, the next check downloads it again" \
+	"U --machine apply $OWN | grep -q '^error${T}code=payload' && [ ! -e $OWN ]"
+cp "$W/signed.rsu" "$OWN"
+check "good: installed" "U --machine apply $OWN | grep -q '^done${T}version=0.2.0'"
+check "the state file names it, for the clean-up once confirmed" "grep -q '^file=$OWN$' $R/data/rsos/update-state.ini"
+mk_system 0.1.0 release "$ENV_A"
+cp "$W/tampered.rsu" "$R/data/update/mine.rsu"
+check "a damaged package the user copied stays" \
+	"U --machine apply $R/data/update/mine.rsu | grep -q '^error${T}code=payload' && [ -e $R/data/update/mine.rsu ]"
+
 echo "== the log"
 check "every run logged" "grep -q 'installed 0.2.0 in slot b' $W/update.log"
 

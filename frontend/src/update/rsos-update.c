@@ -563,10 +563,10 @@ int main(int argc, char **argv)
 				return fail(RSU_E_NOTFOUND);
 			}
 			if (!strcmp(f.source, "file"))
-				return apply_path(f.where, false);
+				return apply_path(f.where, upd_is_download(&C, f.where));
 			return apply_url(f.where, f.name, f.size);
 		}
-		return apply_path(arg, false);
+		return apply_path(arg, upd_is_download(&C, arg));
 	}
 	usage();
 	return 2;
