@@ -919,7 +919,7 @@ int16_t input_port_analog(const struct input *in, int port, int stick, int axis)
 	if (!p || stick < 0 || stick > 1 || axis < 0 || axis > 1)
 		return 0;
 	if (stick == 0 && in->dpad_analog[port]) {
-		uint16_t b = pad_buttons(p);
+		uint16_t b = pad_buttons(p) & (uint16_t)~p->suppress;
 
 		if (axis == 0)
 			return (int16_t)((b & BTN_MASK(IN_LEFT)) ? -0x7fff :
@@ -937,9 +937,9 @@ int16_t input_port_analog_button(const struct input *in, int port, int btn)
 
 	if (!p)
 		return 0;
-	if (btn == IN_L2 && p->trig[0])
+	if (btn == IN_L2 && p->trig[0] && !(p->suppress & BTN_MASK(IN_L2)))
 		return p->trig[0];
-	if (btn == IN_R2 && p->trig[1])
+	if (btn == IN_R2 && p->trig[1] && !(p->suppress & BTN_MASK(IN_R2)))
 		return p->trig[1];
 	b = input_port_buttons(in, port);
 	return (int16_t)((b & BTN_MASK(btn)) ? 0x7fff : 0);
