@@ -200,7 +200,9 @@ boot, when entry 1 does not reach the end of the card yet:
 - **A used card copied byte for byte to a larger one**: its data partition is
   already exFAT, and only a FAT32 is ever converted. It is mounted as it is, at
   its old size, and nothing is written outside it. To use the whole new card,
-  flash the image on it and copy the files over on a PC.
+  flash the image on it and copy the files over on a PC. The same goes for a
+  freshly flashed card whose RETROSTONE drive was formatted as exFAT on a PC
+  before the first boot: it stays at 128 MiB, flash the card again.
 
 **Power cuts** (system review S1, S2). Every step can be interrupted:
 

@@ -39,8 +39,9 @@
 #     fails: keep the FAT32 seed and grow its entry (type 0x0c) so this is not
 #     retried on every boot.
 #   - only a FAT32 is converted: an exFAT that does not reach the end of the
-#     card is a used card copied to a larger one. It is mounted as it is, at
-#     its size, on every boot; nothing is written outside it.
+#     card is a used card copied to a larger one, or was formatted on a PC
+#     before the first boot. It is mounted as it is, at its size, on every
+#     boot; nothing is written outside it.
 #   - an entry of type 0x07 that still holds the FAT32 seed (a power cut
 #     between the MBR write and mkfs.exfat under images older than
 #     2026-09-27, which wrote no marker for an empty seed) is converted again.
@@ -963,7 +964,7 @@ if [ -z "$grow" ] && needs_growing; then
 	if [ "$FSTYPE" = vfat ]; then
 		grow=1
 	else
-		msg "the data partition is already in use and smaller than the card (a card copied to a larger one): it keeps its size and its files"
+		msg "the data partition is already exFAT and smaller than the card (a card copied to a larger one, or formatted on a PC): it keeps its size and its files"
 	fi
 fi
 if [ -n "$grow" ]; then
