@@ -6,6 +6,7 @@
 #endif
 #include "input.h"
 
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -66,6 +67,7 @@ struct dev {
 	char name[80];
 	struct input_id id;
 	char guid[33];
+	char address[18];             /* a pad's Bluetooth address, "" = none */
 	bool builtin, builtin_stick, keyboard, power_only;
 	bool configured;
 	enum input_mapping_source source;
@@ -99,6 +101,13 @@ struct dev {
 	bool ff_playing;
 };
 
+/* A pad that went away, recognised by its address when it comes back. */
+struct away {
+	char address[18];
+	int seq;                      /* its connection order */
+	int place;                    /* connected players before it */
+};
+
 #define NAV_QUEUE 64
 #define HK_QUEUE 32
 #define CAP_QUEUE 16
@@ -127,6 +136,8 @@ struct input {
 	bool cz;
 	/* ports: -2 = none, -1 = built-in pad, else device slot */
 	int port_dev[INPUT_MAX_PORTS];
+	struct away away[INPUT_MAX_DEVICES];   /* in player order */
+	int n_away;
 	bool dpad_analog[INPUT_MAX_PORTS];
 	uint8_t remap[IN_NUM_BUTTONS];
 	/* nav */
@@ -689,34 +700,46 @@ static struct pad *port_pad(const struct input *in, int port)
 	return NULL;
 }
 
+/* The address in a device id (below), NULL = none. */
+static const char *id_address(const char *id)
+{
+	const char *bar = strchr(id, '|');
+
+	bar = bar ? strchr(bar + 1, '|') : NULL;
+	return bar ? bar + 1 : NULL;
+}
+
 /*
  * Device id for input_last_source_id() / input_set_p1_device():
- * "builtin", or "<evdev path>|<SDL guid>". The path tells two identical
- * pads apart; the guid alone still matches after a re-plug renumbered the
- * node.
+ * "builtin", or "<evdev path>|<SDL guid>[|<Bluetooth address>]". With an
+ * address only that pad matches, on any node. Without one the path tells two
+ * identical pads apart; the guid alone still matches after a re-plug
+ * renumbered the node.
  */
 int input_ports_resolve_id(const char *id, const struct input_port_dev *devs, int n, bool builtin_present)
 {
-	const char *bar;
-	int by_guid = -3, seq = 0;
+	const char *bar, *address;
+	int found = -3, seq = 0;
 
 	if (!id || !*id)
 		return -3;
 	if (!strcmp(id, "builtin"))
 		return builtin_present ? -1 : -3;
 	bar = strchr(id, '|');
-	for (int i = 0; i < n; i++) {
+	address = id_address(id);
+	for (int i = 0; i < n && bar; i++) {
 		const struct input_port_dev *d = &devs[i];
 
-		if (bar && !strncmp(id, d->path, (size_t)(bar - id)) && d->path[bar - id] == 0 &&
-		    !strcmp(bar + 1, d->guid))
+		if (address ? !d->address || strcmp(address, d->address) : strcmp(bar + 1, d->guid) != 0)
+			continue;
+		if (!strncmp(id, d->path, (size_t)(bar - id)) && d->path[bar - id] == 0)
 			return d->slot;
-		if (bar && !strcmp(bar + 1, d->guid) && (by_guid == -3 || d->seq < seq)) {
-			by_guid = d->slot;
+		if (found == -3 || d->seq < seq) {
+			found = d->slot;
 			seq = d->seq;
 		}
 	}
-	return by_guid;
+	return found;
 }
 
 /*
@@ -812,6 +835,73 @@ void input_ports_assign(int *ports, bool incremental, bool builtin_present, bool
 	memcpy(ports, out, sizeof(out));
 }
 
+/*
+ * A pad with a Bluetooth address keeps its place among the players while it
+ * is away (docs/input-design.md §3). The place is the number of connected
+ * players before it: 0 for player 1. Those behind it move up, and back again
+ * when it returns, so several pads can go and come back in any order.
+ */
+static void place_keep(struct input *in, const struct dev *d)
+{
+	int at = 0;
+
+	if (d->port < 0)
+		return;
+	for (int i = 0; i < in->n_away; i++) {
+		if (in->away[i].place <= d->port)
+			at = i + 1;
+		else
+			in->away[i].place--;
+	}
+	if (!d->address[0] || in->n_away == INPUT_MAX_DEVICES)
+		return;
+	memmove(&in->away[at + 1], &in->away[at], (size_t)(in->n_away++ - at) * sizeof(in->away[0]));
+	in->away[at].seq = d->seq;
+	in->away[at].place = d->port;
+	strlcpy_(in->away[at].address, d->address, sizeof(in->away[at].address));
+}
+
+/* Pads that are back: into their old port, before the others are assigned. */
+static void places_take_back(struct input *in)
+{
+	int *ports = in->port_dev;
+
+	for (int k = 0; k < in->n_away; k++) {
+		struct away w = in->away[k];
+		struct dev *d = NULL;
+		int at = 0;
+
+		for (int i = 0; i < INPUT_MAX_DEVICES && !d; i++)
+			if (in->devs[i] && in->devs[i]->port < 0 && !strcmp(in->devs[i]->address, w.address))
+				d = in->devs[i];
+		if (!d)
+			continue;
+		d->seq = w.seq;
+		while (at < w.place && at < INPUT_MAX_PORTS && ports[at] != -2)
+			at++;
+		if (at < INPUT_MAX_PORTS) {
+			memmove(&ports[at + 1], &ports[at], (size_t)(INPUT_MAX_PORTS - 1 - at) * sizeof(ports[0]));
+			ports[at] = d->slot;
+			d->port = at;
+		}
+		in->n_away--;
+		memmove(&in->away[k], &in->away[k + 1], (size_t)(in->n_away - k) * sizeof(in->away[0]));
+		for (int i = k; i < in->n_away; i++)
+			in->away[i].place++;
+		/* built-in buttons nobody used are player 1 or behind the pads:
+		 * input_ports_assign() adds them again there */
+		for (int i = 1; i < INPUT_MAX_PORTS && !in->builtin_used; i++) {
+			if (ports[i] != -1)
+				continue;
+			memmove(&ports[i], &ports[i + 1], (size_t)(INPUT_MAX_PORTS - 1 - i) * sizeof(ports[0]));
+			ports[INPUT_MAX_PORTS - 1] = -2;
+			for (int j = 0; j < in->n_away; j++)
+				in->away[j].place -= in->away[j].place > i;
+		}
+		k--;
+	}
+}
+
 static int ext_devices(const struct input *in, struct input_port_dev *ext)
 {
 	int n = 0;
@@ -820,7 +910,7 @@ static int ext_devices(const struct input *in, struct input_port_dev *ext)
 		struct dev *d = in->devs[i];
 
 		if (d && !d->builtin && !d->keyboard && !d->power_only)
-			ext[n++] = (struct input_port_dev){ i, d->seq, d->path, d->guid };
+			ext[n++] = (struct input_port_dev){ i, d->seq, d->path, d->guid, d->address };
 	}
 	return n;
 }
@@ -829,12 +919,19 @@ static void assign_ports_mode(struct input *in, bool incremental)
 {
 	struct input_port_dev ext[INPUT_MAX_DEVICES];
 	int old[INPUT_MAX_PORTS];
-	int n = ext_devices(in, ext), forced = -3;
+	int n, forced = -3;
 	bool ext_first;
 
 	memcpy(old, in->port_dev, sizeof(old));
+	places_take_back(in);
+	n = ext_devices(in, ext);
 	if (in->p1 == INPUT_P1_AUTO && in->p1_id[0])
 		forced = input_ports_resolve_id(in->p1_id, ext, n, in->builtin_present);
+	/* the game's player 1 is away: the menu or a TV does not reorder the
+	 * others meanwhile, their places count from it (seq 0: it was never
+	 * there, the policy decides) */
+	if (forced == -3 && in->p1_id[0] && in->n_away && in->away[0].place == 0 && in->away[0].seq)
+		incremental = true;
 	ext_first = n > 0 && (in->p1 == INPUT_P1_EXTERNAL || (in->p1 == INPUT_P1_AUTO && in->docked));
 	input_ports_assign(in->port_dev, incremental, in->builtin_present, !in->builtin_used, ext, n, forced,
 			   ext_first);
@@ -862,7 +959,19 @@ static void assign_ports_hotplug(struct input *in)
 
 void input_set_p1_device(struct input *in, const char *id)
 {
+	struct input_port_dev ext[INPUT_MAX_DEVICES];
+	const char *address;
+
 	strlcpy_(in->p1_id, id ? id : "", sizeof(in->p1_id));
+	in->n_away = 0;
+	/* it went away between the menu and the game: its place is kept too */
+	address = id_address(in->p1_id);
+	if (in->p1 == INPUT_P1_AUTO && address &&
+	    input_ports_resolve_id(in->p1_id, ext, ext_devices(in, ext), false) == -3) {
+		in->away[0] = (struct away){ .seq = 0, .place = 0 };
+		strlcpy_(in->away[0].address, address, sizeof(in->away[0].address));
+		in->n_away = 1;
+	}
 	assign_ports(in);
 }
 
@@ -880,6 +989,7 @@ void input_set_docked(struct input *in, bool docked)
 void input_set_p1_policy(struct input *in, enum input_p1_policy p)
 {
 	in->p1 = p;
+	in->n_away = 0;               /* a new order */
 	assign_ports(in);
 }
 
@@ -1237,6 +1347,7 @@ static void dev_close(struct input *in, int slot, bool notify)
 		strlcpy_(in->last_pad, d->name, sizeof(in->last_pad));
 		push_hk(in, IN_HK_PAD_DISCONNECTED);
 	}
+	place_keep(in, d);
 	free(d);
 	in->devs[slot] = NULL;
 	if (in->cap_slot == slot)
@@ -1642,6 +1753,26 @@ static enum dev_kind classify_dev(const unsigned long *keybits, const unsigned l
 	return DK_OTHER;
 }
 
+/*
+ * The Bluetooth address of a pad, from the kernel's "uniq" string; the Sony
+ * and Nintendo drivers give it over USB too. Anything else there is a USB
+ * serial number, which cheap pads share between units: not used.
+ */
+static void read_address(struct dev *d)
+{
+	char u[64] = "";
+
+	if (ioctl(d->fd, EVIOCGUNIQ(sizeof(u) - 1), u) < 0 || strlen(u) != sizeof(d->address) - 1 ||
+	    !strcmp(u, "00:00:00:00:00:00"))
+		return;
+	for (int i = 0; u[i]; i++) {
+		if (i % 3 == 2 ? u[i] != ':' : !isxdigit((unsigned char)u[i]))
+			return;
+		u[i] = (char)tolower((unsigned char)u[i]);
+	}
+	strlcpy_(d->address, u, sizeof(d->address));
+}
+
 static int dev_open(struct input *in, const char *node)
 {
 	char path[64];
@@ -1700,7 +1831,7 @@ static int dev_open(struct input *in, const char *node)
 		enum dev_kind kind = classify_dev(keybits, absbits, nkeys);
 
 		if (kind == DK_PAD) {
-			/* external gamepad */
+			read_address(d);
 		} else if (kind == DK_KEYBOARD) {
 			d->keyboard = true;
 		} else if (TEST_BIT(KEY_POWER, keybits) && nkeys <= 4 && in->cfg.handle_power_key) {
@@ -2084,8 +2215,9 @@ int input_poll(struct input *in)
 			if (src == -1)
 				strlcpy_(in->last_src_id, "builtin", sizeof(in->last_src_id));
 			else
-				snprintf(in->last_src_id, sizeof(in->last_src_id), "%s|%s", in->devs[src]->path,
-					 in->devs[src]->guid);
+				snprintf(in->last_src_id, sizeof(in->last_src_id), "%s|%s%s%s", in->devs[src]->path,
+					 in->devs[src]->guid, in->devs[src]->address[0] ? "|" : "",
+					 in->devs[src]->address);
 		}
 	}
 	/* a suppressed button (a hotkey's, or one held when a menu gave the

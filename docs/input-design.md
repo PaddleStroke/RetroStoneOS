@@ -144,7 +144,8 @@ Additional handling:
 
 ## 3. Player assignment
 - **Default (`p1 = auto`): the controller that launched the game is player 1.** The UI remembers which device made the
-  last button press (`input_last_source_id()`: `"builtin"` for the merged built-in pad, or `"<evdev node>|<SDL GUID>"`)
+  last button press (`input_last_source_id()`: `"builtin"` for the merged built-in pad, or `"<evdev node>|<SDL GUID>"`, then `|<address>` for a
+  pad with a Bluetooth address)
   and passes it to the game process as `--p1-device <id>`; the game process calls `input_set_p1_device()` before the
   remap lookup. Then the rest in a stable order: the other pads in connection order, then the built-in pad (if it is
   not P1), so two plugged-in pads are players 1 and 2 (issue #17: the second one was player 3, behind the built-in
@@ -153,18 +154,27 @@ Additional handling:
 - If the id matches no device any more (the pad was unplugged between the menu and the game), or no id was given
   (stand-alone `rsos-run`), the previous rule applies: **handheld (LCD)** built-in pad P1, external pads P2..P4 in
   connection order; **docked (HDMI)** the first external pad P1 and the built-in pad last. The id is matched on node +
-  GUID first, then on the GUID alone (a re-plugged pad gets a new node).
+  GUID first, then on the GUID alone (a re-plugged pad gets a new node); an id with an address matches that pad only.
 - `p1 = builtin` / `p1 = external` (Settings > Player 1) force the old fixed orders and ignore the launching controller.
 - **Hot-plug during a game keeps the ports stable**: a newly connected pad takes the next free port and never takes P1;
   if the built-in pad is not P1 and has not been used since the game started, the new pad takes its port (P2) and the
   built-in pad moves behind the others; once used, the built-in pad keeps its port, also when a TV is plugged in;
   a pad that goes away frees its port and the ports above it move down, so P1 is never left empty while any pad is
   connected (unplugging the P1 pad hands P1 to the next player, e.g. the built-in pad, instead of pausing the game).
-  A pad plugged back later gets the next free port. In the menus (UI mode) the order is recomputed on every change.
+  A USB pad plugged back later gets the next free port. In the menus (UI mode) the order is recomputed on every change.
+- **A Bluetooth pad that comes back has its place again**: player 1 is player 1 again, with the hotkeys, and those who
+  had moved up move back; the same for players 2 to 4, in whatever order the pads return, in the game, the menus or
+  after sleep. A held button stays with its pad. A pad is known by its Bluetooth address (the kernel's `uniq` string,
+  `EVIOCGUNIQ`), so two pads of one model are never mixed up, and another pad that connects meanwhile is a new player.
+  Sony and Nintendo pads report their address over USB too; other USB pads have at most a serial number, often the same
+  on every unit, so they are not recognised. A place is kept until the game ends (in the main menu: until the Player 1
+  setting changes or the console restarts). While player 1 is away, opening the in-game menu or plugging a TV in does
+  not reorder the others. `place_keep()` and `places_take_back()` in `src/input/input.c`.
 - Up to 4 ports: SNES multitap, N64 and arcade are 4-player; the core's port count is respected.
 - Port reassignment happens live, with a toast ("Player 1: 8BitDo SN30").
 - Tests: `src/host/tests/test_host.c` (`test_input_ports`): the launching pad becomes port 0, a missing id falls back
-  to the policy (LCD and docked), hot-plug and unplug during a game.
+  to the policy (LCD and docked), hot-plug and unplug during a game; `make check-input` (`pad_comes_back`): pads that
+  go away and come back.
 
 ## 4. Hotkeys (identical to RetroPie)
 Hotkey button = **Select**. Hold Select, then press:

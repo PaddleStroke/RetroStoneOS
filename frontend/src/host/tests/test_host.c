@@ -1101,8 +1101,8 @@ static void test_perf(void)
 static void test_input_ports(void)
 {
 	struct input_port_dev ext[3] = {
-		{ 3, 5, "/dev/input/event5", "030000005e0400008e02000014010000" },
-		{ 4, 6, "/dev/input/event6", "03000000c82d00000031000011010000" },
+		{ 3, 5, "/dev/input/event5", "030000005e0400008e02000014010000", "" },
+		{ 4, 6, "/dev/input/event6", "03000000c82d00000031000011010000", "" },
 	};
 	int ports[INPUT_MAX_PORTS] = { -2, -2, -2, -2 };
 
@@ -1115,6 +1115,16 @@ static void test_input_ports(void)
 	      input_ports_resolve_id("builtin", ext, 2, false) == -3, "built-in pad");
 	CHECK(input_ports_resolve_id("/dev/input/event7|ffff", ext, 2, true) == -3 &&
 	      input_ports_resolve_id("", ext, 2, true) == -3, "unknown or no id: none");
+	{
+		/* two Bluetooth pads of one model that swapped their nodes */
+		struct input_port_dev two[2] = { { 3, 1, "/dev/input/event5", "05", "e4:17:d8:00:00:02" },
+						 { 4, 2, "/dev/input/event6", "05", "e4:17:d8:00:00:01" } };
+
+		CHECK(input_ports_resolve_id("/dev/input/event5|05|e4:17:d8:00:00:01", two, 2, true) == 4,
+		      "a Bluetooth pad: by its address, not its node");
+		CHECK(input_ports_resolve_id("/dev/input/event5|05|e4:17:d8:00:00:01", two, 1, true) == -3,
+		      "and no other pad of that model in its place");
+	}
 	input_ports_assign(ports, false, true, false, ext, 2, 4, false);
 	CHECK(ports[0] == 4 && ports[1] == 3 && ports[2] == -1 && ports[3] == -2,
 	      "launched by the second pad: P1 that pad, P2 the first pad, P3 built-in (%d %d %d %d)", ports[0], ports[1],
@@ -1146,7 +1156,7 @@ static void test_input_ports(void)
 	      "... also when the TV is plugged in (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
 	{
 		struct input_port_dev four[4] = {
-			{ 3, 1, "a", "a" }, { 4, 2, "b", "b" }, { 5, 3, "c", "c" }, { 6, 4, "d", "d" } };
+			{ 3, 1, "a", "a", "" }, { 4, 2, "b", "b", "" }, { 5, 3, "c", "c", "" }, { 6, 4, "d", "d", "" } };
 		int q[INPUT_MAX_PORTS] = { -2, -2, -2, -2 };
 
 		input_ports_assign(q, false, true, true, four, 3, 3, false);
@@ -1160,7 +1170,7 @@ static void test_input_ports(void)
 		input_ports_assign(q, false, true, false, four, 1, 3, true);
 		CHECK(q[0] == 3 && q[1] == -1 && q[2] == -2, "one pad and the built-in one: once each");
 	}
-	ext[2] = (struct input_port_dev){ 5, 7, "/dev/input/event7", "0300000054060000" };
+	ext[2] = (struct input_port_dev){ 5, 7, "/dev/input/event7", "0300000054060000", "" };
 	input_ports_assign(ports, true, true, false, ext, 3, -3, true);
 	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3 && ports[3] == 5,
 	      "a new pad takes the next free port, P1 kept (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
@@ -1168,9 +1178,9 @@ static void test_input_ports(void)
 	input_ports_assign(ports, true, true, false, ext, 2, -3, true);
 	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 5 && ports[3] == -2,
 	      "P1 unplugged: the others move up, P1 never empty (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
-	ext[2] = (struct input_port_dev){ 4, 8, "/dev/input/event6", "03000000c82d00000031000011010000" };
+	ext[2] = (struct input_port_dev){ 4, 8, "/dev/input/event6", "03000000c82d00000031000011010000", "" };
 	input_ports_assign(ports, true, true, false, ext, 3, -3, true);
-	CHECK(ports[0] == -1 && ports[3] == 4, "plugged back: next free port, does not steal P1");
+	CHECK(ports[0] == -1 && ports[3] == 4, "plugged back without an address: next free port, does not steal P1");
 }
 #endif
 

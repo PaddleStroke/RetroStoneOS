@@ -154,15 +154,17 @@ void input_set_p1_policy(struct input *in, enum input_p1_policy p);
 /*
  * Player 1 = the controller that launched the game (docs/input-design.md
  * §3). input_last_source_id(): the device of the last new button press,
- * "builtin" (the merged built-in pad) or "<evdev path>|<SDL guid>", "" if
- * none yet; the UI passes it to the game process (--p1-device).
+ * "builtin" (the merged built-in pad) or "<evdev path>|<SDL guid>", with
+ * "|<address>" after it for a pad that has one, "" if none yet; the UI
+ * passes it to the game process (--p1-device).
  * input_set_p1_device(): with the auto policy, that device gets port 1,
  * then the other pads in connection order, then the built-in pad (if it is
  * not P1); an id that matches no device (unplugged meanwhile)
  * falls back to the policy (docked: external first). "" clears it.
  * During a game, hot-plugged pads take the next free port and never take
  * P1 from a pad that is still connected; a built-in pad that has not been
- * used in the game gives its port to them.
+ * used in the game gives its port to them. A Bluetooth pad that comes back
+ * (same address) takes its old place again, player 1's too.
  */
 const char *input_last_source_id(const struct input *in);
 void input_set_p1_device(struct input *in, const char *id);
@@ -173,6 +175,7 @@ struct input_port_dev {
 	int seq;                     /* connection order */
 	const char *path;
 	const char *guid;
+	const char *address;         /* Bluetooth address, "" or NULL = none */
 };
 /* The slot `id` designates: slot, -1 built-in, -3 none. */
 int input_ports_resolve_id(const char *id, const struct input_port_dev *devs, int n, bool builtin_present);
