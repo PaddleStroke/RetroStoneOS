@@ -121,10 +121,13 @@ bo "rsos.slot=a rsos.boot=pending" &
 WP=$!
 sleep 3
 check "still waiting for net-applied" "kill -0 $WP 2> /dev/null && [ \"\$(get rsos_fails)\" = 1 ]"
-bo "rsos.slot=a rsos.boot=pending"; rc=$?
-check "a second waiter exits at once" "[ $rc -eq 0 ] && kill -0 $WP 2> /dev/null"
+bo "rsos.slot=a rsos.boot=pending" &
+WP2=$!
+sleep 1
 : > "$W/run/net-applied"
 wait $WP
+wait $WP2; rc=$?
+check "a second waiter ends once the first confirmed" "[ $rc -eq 0 ]"
 check "confirmed after net-applied + delay" "[ \"\$(get rsos_fails)\" = 0 ] && [ \"\$(cat $W/run/boot-state)\" = confirmed ]"
 
 echo "== wait mode: the frontend restarted meanwhile"
@@ -137,6 +140,21 @@ sleep 1; kill $FE; wait $FE 2> /dev/null
 sleep 1000 & FE=$!; echo $FE > "$W/fe.pid"
 wait $WP; rc=$?
 check "not confirmed" "[ $rc -ne 0 ] && [ \"\$(get rsos_fails)\" = 1 ] && grep -q 'frontend restarted' $W/err.txt"
+
+echo "== wait mode: the restarted frontend runs its own rsos-boot-ok while the first one still waits"
+env_init rsos_slot=b rsos_ok=0 rsos_tries=2
+echo pending > "$W/run/boot-state"
+: > "$W/run/net-applied"
+DELAY=3 bo "rsos.slot=b rsos.boot=pending" &
+WP=$!
+sleep 1; kill $FE; wait $FE 2> /dev/null
+sleep 1000 & FE=$!; echo $FE > "$W/fe.pid"
+bo "rsos.slot=b rsos.boot=pending" &
+WP2=$!
+wait $WP; rc=$?
+wait $WP2; rc2=$?
+check "the first gives up, the second confirms the new menu" \
+	"[ $rc -ne 0 ] && [ $rc2 -eq 0 ] && [ \"\$(get rsos_ok)\" = 1 ] && [ \"\$(cat $W/run/boot-state)\" = confirmed ]"
 
 echo "== wait mode in charge mode: waits beyond 120 s for the user to leave it"
 env_init rsos_slot=a rsos_ok=1 rsos_tries=0 rsos_fails=1

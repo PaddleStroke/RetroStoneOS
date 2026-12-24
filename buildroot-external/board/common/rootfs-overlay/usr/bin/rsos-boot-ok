@@ -31,8 +31,8 @@
 # end of "rsos-net apply", which does not run in charge mode), then 30 s
 # without a panic, a hang (hardware watchdog) or a frontend restart. In
 # charge mode it keeps waiting: "rsos-net apply" runs when the user leaves
-# charge mode. Only one waiter runs at a time (a respawned frontend starts a
-# new one when the first gives up).
+# charge mode. Only one waiter runs at a time: the one a respawned frontend
+# starts waits until the first gives up (or has confirmed), then starts over.
 # RSOS_BOOT_OK_DELAY (30), RSOS_RUN (/run/rsos), RSOS_CMDLINE
 # (/proc/cmdline), RSOS_FW_CONFIG and RSOS_TEST_PATH (a PATH prefix) are for
 # tests (board/common/tests/boot-ok-test.sh).
@@ -192,7 +192,7 @@ esac
 
 # --- Wait for a stable boot (one waiter at a time).
 exec 8> "$RUN/boot-ok.wait"
-flock -n 8 || exit 0
+flock 8
 case "$(state)" in
 confirmed | refunded) exit 0 ;;
 esac
