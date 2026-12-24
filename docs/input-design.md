@@ -87,6 +87,7 @@ Each input device is resolved in this order:
    hid-playstation, hid-nintendo, and hid-generic for many pads), use the codes directly, since they are already positional.
 5. **Unknown device**: the UI shows a "New controller detected: hold any button to configure" prompt, which opens a guided
    mapping screen (the EmulationStation "configure input" flow) and saves to (2).
+   Test: `make check-wizard` (uinput pads; SKIP without them).
 
 Additional handling:
 - **Hats** (ABS_HAT0X/Y) become the D-pad.
