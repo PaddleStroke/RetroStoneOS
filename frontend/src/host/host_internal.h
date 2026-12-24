@@ -143,7 +143,7 @@ struct host {
 	int exit_code;
 	bool poweroff;
 	bool paused_disconnect;
-	bool ports_changed;        /* pads plugged in or out in the in-game menu */
+	bool ports_changed;        /* pads plugged in or out in the in-game menu or asleep */
 	int slot;
 	uint64_t frame;
 	/* Read by the watchdog thread: only through host_heartbeat() and

@@ -1108,8 +1108,6 @@ static bool load_remap_file(struct input *in, const char *path)
 	if (!s)
 		return false;
 	input_clear_remap(in);
-	for (int p = 0; p < INPUT_MAX_PORTS; p++)
-		in->dpad_analog[p] = false;
 	for (line = strtok_r(s, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
 		char *eq, *k, *v, *c = strchr(line, ';');
 

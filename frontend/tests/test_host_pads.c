@@ -1,7 +1,7 @@
 /*
  * test_host_pads.c - the game process and its controllers while the in-game
- * menu or the game switcher is open: what is plugged in or out there reaches
- * the core once the game goes on, and the motors stop. The real host.c,
+ * menu or the game switcher is open, or the unit sleeps: what is plugged in or
+ * out there reaches the core once the game goes on, and the motors stop. The real host.c,
  * menu.c and switcher.c on a fake display, a fake input layer (host_input.h)
  * and a fake core. No hardware needed.
  */
@@ -102,13 +102,16 @@ int16_t hin_analog_button(int p, int b) { (void)p; (void)b; return 0; }
 bool hin_has_analog(int p) { return I.port[p].has_analog; }
 void hin_port_info(int p, struct input_port_info *out) { *out = I.port[p]; }
 void hin_set_dpad_to_analog(int p, bool on) { I.dpad_analog[p] = on; }
+static bool ini_dpad_off;
 const char *hin_load_remap(const char *s, const char *g)
 {
 	(void)g;
 	if (strcmp(s, "n64"))
 		return NULL;
-	/* a player's own n64.ini: the input layer resets the d-pad mode */
-	memset(I.dpad_analog, 0, sizeof(I.dpad_analog));
+	/* a player's own n64.ini with dpad_to_analog = 0 (test_input.c: what
+	 * the real one does with and without that line) */
+	if (ini_dpad_off)
+		memset(I.dpad_analog, 0, sizeof(I.dpad_analog));
 	return "n64.ini";
 }
 bool hin_rumble(int p, int e, uint16_t s) { (void)p; (void)e; (void)s; return I.rumble; }
@@ -218,6 +221,10 @@ int main(void)
 	puts("n64 with the player's own remap file, no stick");
 	start("n64");
 	CHECK(I.dpad_analog[0], "the d-pad drives the stick from the start");
+	ini_dpad_off = true;
+	start("n64");
+	CHECK(!I.dpad_analog[0], "unless that file says dpad_to_analog = 0");
+	ini_dpad_off = false;
 
 	puts("the only pad unplugged in the in-game menu");
 	start("psx");
@@ -231,6 +238,19 @@ int main(void)
 	push_hk(IN_HK_PAD_CONNECTED);
 	handle_hotkeys();
 	CHECK(!H.paused_disconnect && I.rumble, "plugged back: the game goes on");
+
+	puts("the only pad switched itself off while the unit slept");
+	start("psx");
+	I.at_poll = unplug_p1;
+	I.polls = 1;             /* gone at the first poll after the wake */
+	H.sleep_sig = 2;
+	sleep_until_wake();
+	I.at_poll = NULL;
+	handle_hotkeys();
+	CHECK(H.paused_disconnect, "the game waits for it");
+	pad_on(0, false);
+	push_hk(IN_HK_PAD_CONNECTED);
+	handle_hotkeys();
 
 	puts("vibration switched off in Settings");
 	start("psx");

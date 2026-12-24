@@ -332,6 +332,31 @@ static void consumed_analog(void)
 	rig_close(&r);
 }
 
+/* N64 without a stick: the host turns the d-pad mode on, then the player's own
+ * n64.ini is read. */
+static void remap_dpad_mode(void)
+{
+	char dir[] = "/tmp/rsos-input-XXXXXX", file[64];
+	struct rig r;
+
+	puts("input: a remap file and the d-pad as the left stick");
+	if (!mkdtemp(dir))
+		exit(2);
+	snprintf(file, sizeof(file), "%s/n64.ini", dir);
+	rig_open(&r);
+	r.in.cfg.remap_user_dir = dir;
+	input_set_dpad_to_analog(&r.in, 0, true);
+	file_write_atomic(file, "[remap]\na = b\n", 14);
+	CHECK(input_load_remap(&r.in, "n64", "game") && r.in.remap[IN_A] == IN_B, "n64.ini is read");
+	CHECK(r.in.dpad_analog[0], "without dpad_to_analog in it, the mode stays on");
+	file_write_atomic(file, "[options]\ndpad_to_analog = 0\n", 29);
+	input_load_remap(&r.in, "n64", "game");
+	CHECK(!r.in.dpad_analog[0], "dpad_to_analog = 0: off");
+	unlink(file);
+	rmdir(dir);
+	rig_close(&r);
+}
+
 /* ------------------------------ Bluetooth/USB keyboards and mice (classify) */
 static void set_keys(unsigned long *bits, const int *codes, int n)
 {
@@ -383,6 +408,7 @@ int main(void)
 	stick_detect();
 	keyboard_in_game();
 	consumed_analog();
+	remap_dpad_mode();
 	classify();
 	return failures ? 1 : 0;
 }

@@ -756,15 +756,16 @@ static void update_ports(bool initial)
 	}
 }
 
-/* The remap first: a remap file resets the d-pad mode of every port, which
- * update_ports() then sets (N64 without a stick). */
+/* The remap last: "dpad_to_analog = 0" in a player's n64.ini wins over the
+ * mode update_ports() sets (N64 without a stick). */
 static void start_ports(void)
 {
-	const char *remap = hin_load_remap(H.system, H.game);
+	const char *remap;
 
+	update_ports(true);
+	remap = hin_load_remap(H.system, H.game);
 	if (remap)
 		hlog(HLOG_INFO, "remap: %s", remap);
-	update_ports(true);
 }
 
 static void check_p1(void)
@@ -1126,10 +1127,19 @@ static void do_hotkey(enum input_hotkey hk)
 	}
 }
 
+/* A pad plugged in or out while the core does not run: the core is told once
+ * it runs again (handle_hotkeys()). */
+static bool note_pads(enum input_hotkey hk)
+{
+	if (hk != IN_HK_PAD_CONNECTED && hk != IN_HK_PAD_DISCONNECTED && hk != IN_HK_PORTS_CHANGED)
+		return false;
+	H.ports_changed = true;
+	return true;
+}
+
 /*
  * The input layer's events while the in-game menu or the switcher is open:
- * the power key, and the pads plugged in or out. True: the players changed;
- * the core is told once it runs again (handle_hotkeys()).
+ * the power key, and the pads plugged in or out. True: the players changed.
  */
 bool host_menu_hotkeys(void)
 {
@@ -1140,8 +1150,8 @@ bool host_menu_hotkeys(void)
 		if (hk == IN_HK_POWER_OFF && H.cfg.status_fd < 0) {
 			H.poweroff = true;
 			host_request_quit(HOST_EXIT_POWEROFF);
-		} else if (hk == IN_HK_PAD_CONNECTED || hk == IN_HK_PAD_DISCONNECTED || hk == IN_HK_PORTS_CHANGED) {
-			H.ports_changed = changed = true;
+		} else if (note_pads(hk)) {
+			changed = true;
 		}
 	}
 	return changed;
@@ -1153,7 +1163,7 @@ static void handle_hotkeys(void)
 
 	while (hin_next_hotkey(&hk))
 		do_hotkey(hk);
-	if (H.ports_changed && !H.quit) {
+	if (H.ports_changed && !H.quit && !H.bench_step) {
 		H.ports_changed = false;
 		update_ports(false);
 		check_p1();
@@ -1311,14 +1321,15 @@ static void sleep_until_wake(void)
 	hlog(HLOG_INFO, "wake");
 	if (H.display_ok)
 		display_set_active(true);
-	/* The key that woke the unit must not reach the game. */
+	/* The key that woke the unit must not reach the game; a pad that went
+	 * away meanwhile (Bluetooth: switched itself off) must. */
 	hin_poll();
 	{
 		enum input_hotkey hk;
 		struct input_nav ev;
 
 		while (hin_next_hotkey(&hk))
-			;
+			note_pads(hk);
 		while (hin_next_nav(&ev))
 			;
 	}
