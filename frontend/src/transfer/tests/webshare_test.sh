@@ -124,6 +124,10 @@ case "$R:$L" in
 201:*.gg | [45]??:) ok "304-byte name not cut ($R)" ;;
 *) ko "304-byte name: $R, stored as $(printf %s "$L" | wc -c) bytes" ;;
 esac
+# 543 bytes in three parts, over 1024 once percent-encoded
+KANA=$(printf '%%E3%%82%%B2%.0s' $(seq 60))
+expect "long Japanese folder and file names" 201 \
+	"$(upload "target=roms&sys=wonderswan&path=$KANA/$KANA/$KANA.ws" "$T/pl.gb")"
 : > "$T/empty.nes"
 expect "empty file" 201 "$(upload 'target=roms&sys=nes&path=empty.nes' "$T/empty.nes")"
 [ -f "$ROOT/roms/nes/empty.nes" ] && [ ! -s "$ROOT/roms/nes/empty.nes" ] && ok "empty file created" || ko "empty file"

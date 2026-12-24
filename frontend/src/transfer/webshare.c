@@ -386,13 +386,17 @@ static int get_param(const char *query, const char *key, char *out, size_t n)
 		size_t l = amp ? (size_t)(amp - p) : strlen(p);
 
 		if (l > kl && !strncmp(p, key, kl) && p[kl] == '=') {
+			/* percent-encoded, a name can be three times as long */
+			char enc[TRANSFER_PATH_MAX * 3];
 			size_t vl = l - kl - 1;
 
-			if (vl >= n)
+			if (vl >= sizeof(enc))
 				return -ENAMETOOLONG;
-			memcpy(out, p + kl + 1, vl);
-			out[vl] = 0;
-			return tr_url_decode(out);
+			memcpy(enc, p + kl + 1, vl);
+			enc[vl] = 0;
+			if (tr_url_decode(enc) < 0)
+				return -EINVAL;
+			return tr_strlcpy(out, enc, n) >= n ? -ENAMETOOLONG : 0;
 		}
 		p += l;
 		if (*p == '&')
