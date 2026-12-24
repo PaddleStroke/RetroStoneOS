@@ -243,13 +243,17 @@ int input_brightness_set(struct input *in, int value);
  * Raw capture for the "Configure controller" screen: while active, the
  * events of `slot` are not mapped; each new button press, hat direction or
  * axis push past half range is reported by input_capture_next() as an SDL
- * mapping element ("b3", "h0.1", "+a2", "-a1").
+ * mapping element ("b3", "h0.1", "+a2", "-a1"). What moves while the last
+ * reported control is held (a trigger's axis after its button) is left out.
  */
 void input_capture_begin(struct input *in, int slot);
 bool input_capture_next(struct input *in, char *elem, int n);
 void input_capture_end(struct input *in);
+/* False once the pad is unplugged (or there was none in the slot). */
+bool input_capture_active(const struct input *in);
 /* Saves "<guid>,<name>,a:b0,..." (SDL format, targets in SDL names) to
- * <user_map_dir>/<guid>.cfg and re-resolves the device. */
+ * <user_map_dir>/<guid>.cfg and re-resolves the device, and the other pads
+ * of the same model (same GUID). */
 int input_save_user_mapping(struct input *in, int slot, const char *mapping);
 
 const char *input_btn_name(enum input_btn b);   /* "A", "B", "L1", ... */

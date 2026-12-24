@@ -102,6 +102,7 @@ struct dev {
 #define NAV_QUEUE 64
 #define HK_QUEUE 32
 #define CAP_QUEUE 16
+#define CAP_HOLD_MS 2000   /* a control that stays "held" longer (a bad axis) blocks nothing */
 
 /* While a key is down, its device's kernel key state is re-read this often;
  * a hold this long is logged once (issue #10: buttons reported as held) */
@@ -144,6 +145,8 @@ struct input {
 	int cap_slot;
 	char capq[CAP_QUEUE][16];
 	int cap_head, cap_tail;
+	int cap_ctl;                  /* the control captured last, while held; -1 = none */
+	int64_t cap_ctl_at;
 	/* pending device nodes (inotify create before the node is usable) */
 	char pending[8][32];
 	int64_t pending_at[8];
@@ -1381,22 +1384,44 @@ static void capture_push(struct input *in, const char *elem)
 	in->cap_head = next;
 }
 
+/*
+ * One control at a time: many pads report a trigger as a button and as an
+ * axis, and a thumb rolls over two d-pad directions. What moves while the
+ * control captured last is still held belongs to the same push.
+ */
+static void capture_ctl(struct input *in, const struct input_event *ev, bool held, const char *elem)
+{
+	int ctl = ev->type << 16 | ev->code;
+	int64_t now = ui_now_ms();
+
+	if (!held) {
+		if (in->cap_ctl == ctl)
+			in->cap_ctl = -1;
+		return;
+	}
+	if (in->cap_ctl >= 0 && in->cap_ctl != ctl && now - in->cap_ctl_at < CAP_HOLD_MS)
+		return;
+	in->cap_ctl = ctl;
+	in->cap_ctl_at = now;
+	capture_push(in, elem);
+}
+
 static void capture_event(struct input *in, struct dev *d, const struct input_event *ev)
 {
-	char e[16];
+	char e[16] = "";
 
-	if (ev->type == EV_KEY && ev->value == 1 && ev->code < KEY_CNT &&
+	if (ev->type == EV_KEY && ev->value != 2 && ev->code < KEY_CNT &&
 	    d->btn_index[ev->code] >= 0) {
 		snprintf(e, sizeof(e), "b%d", d->btn_index[ev->code]);
-		capture_push(in, e);
+		capture_ctl(in, ev, ev->value, e);
 	} else if (ev->type == EV_ABS && ev->code >= ABS_HAT0X && ev->code <= ABS_HAT3Y) {
 		int h = (ev->code - ABS_HAT0X) / 2;
 		bool y = (ev->code - ABS_HAT0X) & 1;
 		int mask = ev->value == 0 ? 0 : y ? (ev->value < 0 ? 1 : 4) : (ev->value < 0 ? 8 : 2);
 
-		if (mask && d->hat_index[h] >= 0) {
+		if (d->hat_index[h] >= 0) {
 			snprintf(e, sizeof(e), "h%d.%d", d->hat_index[h], mask);
-			capture_push(in, e);
+			capture_ctl(in, ev, mask, e);
 		}
 	} else if (ev->type == EV_ABS && ev->code < ABS_CNT && d->axis_index[ev->code] >= 0) {
 		const struct input_absinfo *ai = &d->absinfo[ev->code];
@@ -1407,16 +1432,17 @@ static void capture_event(struct input *in, struct dev *d, const struct input_ev
 
 		if (range <= 0)
 			return;
-		if (abs(delta) > range / 2 || (abs(delta) > range / 3 &&
-		    (rest == ai->minimum || rest == ai->maximum)))
+		/* half of what the axis can travel: from the centre that is a
+		 * quarter of the range (a stick at 128 of 0..255 moves 127) */
+		if (abs(delta) > (rest == ai->minimum || rest == ai->maximum ? range / 3 : range / 4))
 			st = delta < 0 ? 1 : 2;
 		else if (abs(delta) < range / 6)
 			st = 0;
 		else
 			return;
-		if (st && st != d->axis_btn_state[ev->code]) {
+		if (st != d->axis_btn_state[ev->code]) {
 			snprintf(e, sizeof(e), "%ca%d", st == 1 ? '-' : '+', d->axis_index[ev->code]);
-			capture_push(in, e);
+			capture_ctl(in, ev, st, e);
 		}
 		d->axis_btn_state[ev->code] = st;
 	}
@@ -2164,8 +2190,9 @@ void input_device_info(const struct input *in, int slot, struct input_device_inf
 /* --------------------------------------------------------------- capture */
 void input_capture_begin(struct input *in, int slot)
 {
-	in->cap_slot = slot;
+	in->cap_slot = -1;
 	in->cap_head = in->cap_tail = 0;
+	in->cap_ctl = -1;
 	if (slot >= 0 && slot < INPUT_MAX_DEVICES && in->devs[slot]) {
 		struct dev *d = in->devs[slot];
 
@@ -2179,7 +2206,13 @@ void input_capture_begin(struct input *in, int slot)
 			}
 		pad_release_all(&d->own);
 		memset(d->down, 0, sizeof(d->down));
+		in->cap_slot = slot;
 	}
+}
+
+bool input_capture_active(const struct input *in)
+{
+	return in->cap_slot >= 0;
 }
 
 bool input_capture_next(struct input *in, char *elem, int n)
@@ -2200,8 +2233,8 @@ int input_save_user_mapping(struct input *in, int slot, const char *mapping)
 {
 	struct dev *d;
 	char p[512], buf[4096];
-	unsigned long keybits[NBITS(KEY_CNT)] = { 0 };
-	unsigned long absbits[NBITS(ABS_CNT)] = { 0 };
+	unsigned long keybits[NBITS(KEY_CNT)];
+	unsigned long absbits[NBITS(ABS_CNT)];
 	int r;
 
 	if (slot < 0 || slot >= INPUT_MAX_DEVICES || !(d = in->devs[slot]))
@@ -2212,11 +2245,20 @@ int input_save_user_mapping(struct input *in, int slot, const char *mapping)
 	r = file_write_atomic(p, buf, strlen(buf));
 	if (r < 0)
 		return r;
-	ioctl(d->fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits);
-	ioctl(d->fd, EVIOCGBIT(EV_ABS, sizeof(absbits)), absbits);
-	resolve_mapping(in, d, keybits, absbits);
-	pad_release_all(&d->own);
-	memset(d->down, 0, sizeof(d->down));   /* the key map changed */
 	LOGI("input: saved mapping for %s to %s", d->name, p);
+	/* this pad, and every other one of the same model that is plugged in */
+	for (int i = 0; i < INPUT_MAX_DEVICES; i++) {
+		struct dev *o = in->devs[i];
+
+		if (!o || o->builtin || o->keyboard || strcmp(o->guid, d->guid))
+			continue;
+		memset(keybits, 0, sizeof(keybits));
+		memset(absbits, 0, sizeof(absbits));
+		ioctl(o->fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits);
+		ioctl(o->fd, EVIOCGBIT(EV_ABS, sizeof(absbits)), absbits);
+		resolve_mapping(in, o, keybits, absbits);
+		pad_release_all(&o->own);
+		memset(o->down, 0, sizeof(o->down));   /* the key map changed */
+	}
 	return 0;
 }
