@@ -102,7 +102,7 @@ EOF
 chmod +x "$W/fake-smb.sh"
 pv "start down down expect:menu:Settings|Network a wait:300 expect:menu:Network|WiFi down down down down down down down \
 	down down expect:|Windows_file_share a wait:300 up up up up expect:|Transfer_over_network a wait:1500 \
-	shot:$W/web.png b wait:300 b wait:300 b b wait:800" --fake-transfer --smb-helper "$W/fake-smb.sh"
+	shot:$W/web.png b wait:300 b wait:300 b b wait:800 jobs" --fake-transfer --smb-helper "$W/fake-smb.sh"
 t "the toggle saved, the share started with a password XXXX-XXXX (not the PIN) and the console name" \
 	sh -c "[ $? = 0 ] && grep -q '^smb *= *1\$' '$SET' && \
 	grep -Eq '^start [A-HJKMNP-Z2-9]{4}-[A-HJKMNP-Z2-9]{4} retrostone\$' '$W/smb.log'"
@@ -145,9 +145,8 @@ for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
 	shots="$shots wait:100 shot:$W/later.png"
 done
 pv "start down down a wait:300 expect:menu:Network|WiFi down down down down down expect:|Transfer_over_network \
-	a wait:200 a wait:100 shot:$W/go.png $shots wait:500" --fake-transfer --smb-helper "$W/slow-smb.sh"
+	a wait:200 a wait:100 shot:$W/go.png $shots wait:500 jobs" --fake-transfer --smb-helper "$W/slow-smb.sh"
 r=$?
-sleep 0.5
 t "STOP while the share starts: the stop runs after the start, not during it" \
 	sh -c "[ $r = 0 ] && [ \"\$(tr '\n' , < '$W/smb.log')\" = 'start begin,start end,stop begin,stop end,' ]"
 unset RSOS_SMB_RUN RSOS_SMB_SYSMOD
