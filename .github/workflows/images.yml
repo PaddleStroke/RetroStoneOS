@@ -186,10 +186,19 @@ jobs:
           path: ~/.rsos-cache/dl
           key: ${{ steps.dl-cache.outputs.cache-primary-key }}
 
+      # `timeout` stops the whole build at 300 min. When the step's own limit
+      # did it, the compilers ran on while the ccache was being saved, and
+      # tar gave up ("file changed as we read it"): nothing was saved.
       - name: Build
         id: build
-        timeout-minutes: 300
-        run: sh scripts/ci/build-board.sh "$BOARD" build
+        timeout-minutes: 305
+        run: |
+          rc=0
+          timeout --kill-after=60 300m sh scripts/ci/build-board.sh "$BOARD" build || rc=$?
+          if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+            echo "::error::$BOARD: the build was stopped after 300 minutes; a re-run starts from the ccache saved below"
+          fi
+          exit "$rc"
 
       - name: Verify built-in RetroStone games
         run: python3 scripts/ci/check-vc-games.py "$RSOS_CI_WORK/output-$BOARD/target" "$RSOS_CI_WORK/output-$BOARD/.config" "$RETROSTONE_VC_REF"
