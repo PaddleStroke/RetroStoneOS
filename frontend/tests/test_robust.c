@@ -125,6 +125,31 @@ static void test_svg(void)
 	img_thread_exit();
 }
 
+/* ---------------------------------------------- image sizes remembered */
+/* The sizes of a screen's images, once read, are not read again: that would
+ * be on the UI thread, at every visit. */
+static void test_image_sizes(void)
+{
+	struct ui_cost_sample c;
+	char rel[32], path[600];
+	int w, h, bad = 0;
+
+	section("image sizes: each file is opened once");
+	for (int round = 0; round < 2; round++) {
+		ui_cost_take(&c);
+		for (int i = 0; i < 100; i++) {
+			snprintf(rel, sizeof(rel), "size%d.svg", i);
+			if (!round)
+				puts_(rel, "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"30\" height=\"20\"/>");
+			snprintf(path, sizeof(path), "%s/%s", W, rel);
+			bad += !img_info(path, &w, &h) || w != 30 || h != 20;
+		}
+		ui_cost_take(&c);
+	}
+	CHECK(!bad && !c.n[UI_COST_CACHE] && !c.n[UI_COST_DECODE],
+	      "100 images, the second time from memory (%d wrong, %d opened again)", bad, c.n[UI_COST_CACHE]);
+}
+
 /* ------------------------------------------------------------- 2. theme */
 static void test_theme(void)
 {
@@ -335,6 +360,7 @@ int main(int argc, char **argv)
 	ui_log_set(NULL, NULL, UI_LOG_WARN);
 
 	test_svg();
+	test_image_sizes();
 	test_theme();
 	test_xml();
 	test_fonts();
