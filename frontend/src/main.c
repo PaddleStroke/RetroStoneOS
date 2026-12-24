@@ -66,6 +66,7 @@
 #include "i18n/i18n.h"
 #include "splash.h"
 #include "ui/settings.h"
+#include "ui/systems.h"
 #include "ui/ui.h"
 #include "ui/util.h"
 #include "board_apply.h"   /* after ui/ui.h: board_apply_ui() */
@@ -2252,13 +2253,50 @@ static bool save_name_used_in(const char *dir, int depth, const char *self, cons
 	return found;
 }
 
+/* The same in every folder the lists read for a system: its folder and its
+ * other names (genesis/ for megadrive) on the system disk and in the game
+ * libraries of the other disks (/run/rsos/libraries): their games all save
+ * to the system disk, under these names. */
+static bool save_name_used(const char *system, const char *self, const char *core_path, const char *game, char *other,
+			   size_t on)
+{
+	const struct sysdef *sd = systems_find(system);
+	int64_t zip_until = now_ms() + SAVE_NAME_ZIP_BUDGET_MS;
+	char roots[4][512], line[512];
+	int n = 0;
+	FILE *f = fopen(P("/run/rsos/libraries"), "r");
+
+	snprintf(roots[n++], sizeof(roots[0]), "%s", P("/data"));
+	while (f && n < 4 && fgets(line, sizeof(line), f)) {
+		char *mp = strchr(line, ' ');
+
+		line[strcspn(line, "\r\n")] = 0;
+		if (mp && mp[1] == '/')
+			snprintf(roots[n++], sizeof(roots[0]), "%s", mp + 1);
+	}
+	if (f)
+		fclose(f);
+	for (int i = 0; i < n; i++)
+		for (int k = -1; k < 4; k++) {
+			const char *name = k < 0 ? system : sd ? sd->folders[k] : NULL;
+			char dir[PATH_MAX];
+
+			if (!name || (k >= 0 && !strcmp(name, system)))
+				continue;
+			snprintf(dir, sizeof(dir), "%s/roms/%s", roots[i], name);
+			if (save_name_used_in(dir, 4, self, core_path, game, zip_until, other, on))
+				return true;
+		}
+	return false;
+}
+
 /* ui cb.game_saves (Delete this game): the .srm/.rtc and .state* files of
  * the game, by the name the game process gives them (host_game_name: a
  * zip's inner file). remove = true deletes them. -EEXIST: another ROM uses
  * the same save name (its saves are these files): nothing is deleted. */
 static int game_saves(const struct ui_launch *req, bool remove, void *user)
 {
-	char core[PATH_MAX], game[256], romdir[PATH_MAX + 64], other[PATH_MAX] = "";
+	char core[PATH_MAX], game[256], other[PATH_MAX] = "";
 	const char *core_path = req->core_path;
 	static const char *const roots[2] = { "/data/saves", "/data/states" };
 	int n = 0;
@@ -2270,9 +2308,7 @@ static int game_saves(const struct ui_launch *req, bool remove, void *user)
 		core_path = core;
 	}
 	host_game_name(core_path, req->rom_path, game, sizeof(game));
-	snprintf(romdir, sizeof(romdir), "%s/%s", P("/data/roms"), req->system);
-	if (game[0] && save_name_used_in(romdir, 4, req->rom_path, core_path, game,
-					 now_ms() + SAVE_NAME_ZIP_BUDGET_MS, other, sizeof(other))) {
+	if (game[0] && save_name_used(req->system, req->rom_path, core_path, game, other, sizeof(other))) {
 		mlog("saves of %s: \"%s\" is also the save name of %s: kept", req->rom_path, game, other);
 		return -EEXIST;
 	}
