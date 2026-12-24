@@ -12,6 +12,8 @@
  *   combo:<b1>+<b2>:<ms>   hold two buttons together (button test exit)
  *   wait:<ms>              let virtual time pass
  *   sleep:<ms>             real time passes (a helper process runs), then settle
+ *   jobs                   wait (real time) until the helpers the menu started have
+ *                          finished and it has their results; time stands still
  *   type:<text>            the on-screen keyboard's text (_ = space)
  *   shot:<file.png>        screenshot now
  *   size:<W>x<H>           switch the logical size (LCD <-> HDMI relayout)
@@ -38,6 +40,8 @@
  *                          backdrop=pending logos=ready lists=snes worker=idle")
  * Time is virtual: animations run to completion between tokens; the asset
  * worker runs in real time and settling waits for what is on screen.
+ * Before it exits, the tool waits for the helpers the menu started (also those
+ * of the screens it closes at the end), so a test can use or remove their files.
  */
 #include <errno.h>
 #include <stdio.h>
@@ -48,6 +52,7 @@
 
 #include "../gfx/gfx.h"
 #include "../gfx/image.h"
+#include "../ui/hw.h"
 #include "../ui/ui.h"
 #include "../ui/util.h"
 
@@ -189,6 +194,31 @@ static void settle(struct preview *p, int max_ms)
 	}
 }
 
+/* Waits (real time) until no helper job runs; the menu gets their results, and
+ * what it starts then is waited for too. After ui_destroy() (p->ui NULL) they
+ * are only waited for: closing the Bluetooth screen starts "scan off". On the
+ * device that one finishes on its own after the menu, and init reaps it; a
+ * test must not go on while it writes. */
+static int wait_jobs(struct preview *p)
+{
+	int64_t end = ui_now_us() + 20 * 1000000LL;
+	struct hw_job_result r;
+
+	for (;;) {
+		if (p->ui)
+			settle(p, 0);
+		else
+			hw_job_poll(&r);
+		if (!hw_jobs_running())
+			return 0;
+		if (ui_now_us() >= end) {
+			fprintf(stderr, "uipreview: %d helper(s) still running after 20 s\n", hw_jobs_running());
+			return -1;
+		}
+		usleep(5000);
+	}
+}
+
 static int shot(struct preview *p, const char *file)
 {
 	unsigned char *rgb = xmalloc((size_t)p->w * p->h * 3);
@@ -294,6 +324,8 @@ static int run_script(struct preview *p, const char *script)
 			usleep((useconds_t)atoi(tok + 6) * 1000);
 			p->now += atoi(tok + 6);
 			settle(p, 16);
+		} else if (!strcmp(tok, "jobs")) {
+			r |= wait_jobs(p);
 		} else if (!strncmp(tok, "size:", 5)) {
 			int w, h;
 
@@ -1193,6 +1225,8 @@ int main(int argc, char **argv)
 		       p.frames ? (double)p.render_us / p.frames / 1000.0 : 0.0,
 		       (double)p.render_max_us / 1000.0);
 	ui_destroy(p.ui);
+	p.ui = NULL;
+	rc |= wait_jobs(&p);
 	free(p.fb);
 	return rc ? 1 : 0;
 }

@@ -344,11 +344,11 @@ check-ui: $(UIPREVIEW)
 	printf 'bt=1\n' > $(UI_CHECK_DIR)/data/rsos/settings.ini
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet --bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
 		--keys "start down down a down down down down down expect:menu:Network|Bluetooth_devices \
-			a sleep:500 wait:1600 sleep:300 expect:menu:Bluetooth_devices|8BitDo_SN30_Pro \
-			down expect:|Stadia5RHM-1a2b a sleep:1500 expect:toast=Stadia5RHM-1a2b_connected \
-			a wait:300 expect:dialog:Stadia5RHM-1a2b|DISCONNECT a sleep:500 \
-			up a wait:300 expect:dialog:8BitDo_SN30_Pro|CONNECT right down expect:dialog:8BitDo_SN30_Pro|FORGET a sleep:500 \
-			expect:toast=8BitDo_SN30_Pro_forgotten b sleep:500 expect:menu:Network"
+			a jobs wait:1600 jobs expect:menu:Bluetooth_devices|8BitDo_SN30_Pro \
+			down expect:|Stadia5RHM-1a2b a jobs expect:toast=Stadia5RHM-1a2b_connected \
+			a wait:300 expect:dialog:Stadia5RHM-1a2b|DISCONNECT a jobs \
+			up a wait:300 expect:dialog:8BitDo_SN30_Pro|CONNECT right down expect:dialog:8BitDo_SN30_Pro|FORGET a jobs \
+			expect:toast=8BitDo_SN30_Pro_forgotten b jobs expect:menu:Network"
 	grep -qx 'pair F0:13:C3:00:00:02' $(UI_CHECK_DIR)/bt/calls.log
 	grep -qx 'disconnect F0:13:C3:00:00:02' $(UI_CHECK_DIR)/bt/calls.log
 	grep -qx 'forget E4:17:D8:00:00:01' $(UI_CHECK_DIR)/bt/calls.log
@@ -356,39 +356,41 @@ check-ui: $(UIPREVIEW)
 	@echo "          ... also when the screen closes before \"scan on\" is done: off once more after it"
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt-late FAKE_BT_SCAN_S=1 $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
-		--keys "start down down a down down down down down a wait:300 b sleep:1500 sleep:300 expect:menu:Network"
+		--keys "start down down a down down down down down a wait:300 b jobs expect:menu:Network"
 	test "$$(grep '^scan' $(UI_CHECK_DIR)/bt-late/calls.log | tail -n 3 | sort | tr '\n' ' ')" = "scan off scan off scan on "
 	test "$$(tail -n 1 $(UI_CHECK_DIR)/bt-late/calls.log)" = "scan off"
 	rm -rf $(UI_CHECK_DIR)/bt
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt FAKE_BT_FAIL=pair $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
-		--keys "start down down a down down down down down a sleep:500 wait:1600 sleep:300 down down \
-			expect:|Wireless_Controller a sleep:1500 expect:dialog:Could_not_pair a wait:300 \
-			expect:menu:Bluetooth_devices|Wireless_Controller b sleep:500"
+		--keys "start down down a down down down down down a jobs wait:1600 jobs down down \
+			expect:|Wireless_Controller a jobs expect:dialog:Could_not_pair a wait:300 \
+			expect:menu:Bluetooth_devices|Wireless_Controller b jobs"
 	rm -rf $(UI_CHECK_DIR)/bt
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt FAKE_BT_FAIL=pin $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
-		--keys "start down down a down down down down down a sleep:500 wait:1600 sleep:300 down down \
-			expect:|Wireless_Controller a sleep:1500 expect:dialog:This_controller_could_not_pair_without_a_PIN"
+		--keys "start down down a down down down down down a jobs wait:1600 jobs down down \
+			expect:|Wireless_Controller a jobs expect:dialog:This_controller_could_not_pair_without_a_PIN"
 	@echo "          headphones (fourth field audio): a failed pairing says headphones, a good one connects"
 	rm -rf $(UI_CHECK_DIR)/bt
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt FAKE_BT_FAIL=pair $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
-		--keys "start down down a down down down down down a sleep:500 wait:1600 sleep:300 down down down \
-			expect:|WH-1000XM3 a sleep:1500 expect:dialog:Could_not_pair_the_headphones a wait:300 \
-			expect:menu:Bluetooth_devices|WH-1000XM3 b sleep:500"
-	@echo "          ... also when pairing took them off the list (not the PIN message of controllers)"
+		--keys "start down down a down down down down down a jobs wait:1600 jobs down down down \
+			expect:|WH-1000XM3 a jobs expect:dialog:Could_not_pair_the_headphones a wait:300 \
+			expect:menu:Bluetooth_devices|WH-1000XM3 b jobs"
+	@echo "          ... also when pairing took them off the list (not the PIN message of controllers); it ends"
+	@echo "          with the screen open: the preview tool waits for the (slow) \"scan off\" of its closing"
 	rm -rf $(UI_CHECK_DIR)/bt
-	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt FAKE_BT_FAIL=gone $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
+	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt FAKE_BT_FAIL=gone FAKE_BT_OFF_S=1 $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
-		--keys "start down down a down down down down down a sleep:500 wait:1600 sleep:300 down down down \
-			expect:|WH-1000XM3 a sleep:1300 wait:1600 sleep:300 wait:100 sleep:1000 \
+		--keys "start down down a down down down down down a jobs wait:1600 jobs down down down \
+			expect:|WH-1000XM3 a sleep:1300 wait:1600 sleep:300 wait:100 jobs \
 			expect:dialog:Could_not_pair_the_headphones"
+	test "$$(tail -n 1 $(UI_CHECK_DIR)/bt/calls.log)" = "scan off"
 	rm -rf $(UI_CHECK_DIR)/bt
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
-		--keys "start down down a down down down down down a sleep:500 wait:1600 sleep:300 down down down \
-			expect:|WH-1000XM3 a sleep:1500 expect:toast=WH-1000XM3_connected b sleep:500"
+		--keys "start down down a down down down down down a jobs wait:1600 jobs down down down \
+			expect:|WH-1000XM3 a jobs expect:toast=WH-1000XM3_connected b jobs"
 	grep -qx 'pair 00:1B:66:00:00:07' $(UI_CHECK_DIR)/bt/calls.log
 	rm -rf $(UI_CHECK_DIR)/bt $(UI_CHECK_DIR)/data/rsos/settings.ini
 	@echo "check-ui: game options act on their game after Favorite re-sorts the list (review F-H4)"
