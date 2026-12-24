@@ -121,7 +121,10 @@ metadata at the start of the volume (`mkfs.c`: it zeroes up to the root
 directory cluster; no `--full-format`, no BLKDISCARD), and the Linux exFAT
 allocator fills clusters from the start, so a backup at the far end of the
 card survives the mkfs and the restore as long as the volume is large enough:
-require `restore_size + backup_size + margin < new_volume_size` (below). If it
+require `restore_size + backup_size + margin < new_volume_size` (below), and a
+backup that starts past the end of the seed (else it overwrites the files it
+copies). Only a FAT32 is converted, never a used exFAT (a card copied to a
+larger one). If it
 does not fit (a 1 GB card with a full seed) the FAT32 seed is kept as it is and
 the UI offers "Storage > Expand data partition" later (move files first).
 
