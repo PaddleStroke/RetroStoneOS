@@ -494,6 +494,29 @@ run_dp RSOS_TEST_FAIL=backup; rc=$?
 check "second boot: no new backup attempt" "[ $rc -eq 0 ] && ! said 'backing up' && seed_ok"
 cleanup
 
+# A damaged seed: the last file of the archive (the last entry of the root
+# folder) loses the second half of its cluster chain, reading it ends in EIO.
+echo "== I2: the last file cannot be read to its end: backup failed, keep FAT32, nothing formatted =="
+make_card $BIG
+seed_files
+mt mcopy "$W/new.bin" ::zlast.bin
+le() { od -An -tu"$2" -j"$1" -N"$2" "$OUT/images/data.vfat" | tr -d ' '; }   # a number of its boot sector
+cl=$(mt mshowfat ::zlast.bin | sed -n 's/.*<\([0-9]*\)-.*/\1/p')
+cl=$((cl + 5 * 1048576 / 2 / ($(le 11 2) * $(le 13 1))))
+for f in 0 1; do
+	printf '\377\377\377\017' | dd of="$W/card.img" bs=1 conv=notrunc status=none \
+		seek=$((SEEDOFF + ($(le 14 2) + f * $(le 36 4)) * $(le 11 2) + cl * 4))
+done
+partx -u "$LOOP"
+run_dp; rc=$?
+check "exit 0, FAT32 kept, type 0c, no marker" \
+	"[ $rc -eq 0 ] && said 'backup failed' && ! said 'exFAT created' && [ \"\$(fstype)\" = vfat ] && [ \"\$(ptype)\" = c ] && [ -z \"\$(marker)\" ]"
+check "the other files intact, what can be read of the last one too" \
+	"seed_ok && mkdir -p $W/mnt && mount -t vfat -o ro ${LOOP}p1 $W/mnt && cmp -s -n 2000000 $W/new.bin $W/mnt/zlast.bin; r=\$?; umount $W/mnt; [ \$r -eq 0 ]"
+run_dp; rc=$?
+check "second boot: no new backup attempt" "[ $rc -eq 0 ] && ! said 'backing up' && seed_ok"
+cleanup
+
 # --- The splash can never hold the boot (a stub stands in for
 # rsos-frontend --splash; RSOS_SPLASH_STOP_S=1 keeps the test short).
 cat > "$W/splash-ok" << 'EOF'

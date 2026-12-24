@@ -801,7 +801,13 @@ convert() { # <with backup: 0|1>
 			msg "backup failed (test)"
 			return 1
 		fi
-		tar -C "$MNT" -cf - . | dd of="$DISK" bs=1M seek="$bk_off" conv=fsync 2> /dev/null || return 1
+		# (pipefail: tar's failure counts too. A file that cannot be read to its
+		# end is in the archive all the same, the checks below would not see it)
+		# shellcheck disable=SC3040 # (BusyBox ash has it)
+		(
+			set -o pipefail
+			tar -C "$MNT" -cf - . | dd of="$DISK" bs=1M seek="$bk_off" conv=fsync 2> /dev/null
+		) || return 1
 		n=$(dd if="$DISK" bs=1M skip="$bk_off" count="$bk_mib" 2> /dev/null | tar -tf - | grep -vc '/$')
 		if [ "$n" -ne "$nfiles" ]; then
 			msg "backup check failed ($n of $nfiles files)"
