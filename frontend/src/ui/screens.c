@@ -3,6 +3,7 @@
  * theme, game lists, storage, system info, power), the per-game options,
  * the button test screen and the controller configuration wizard.
  */
+#include <ctype.h>
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
@@ -2330,15 +2331,35 @@ static struct del_ctx g_del;
  * "Super Mario Bros" and a dot, and is another game's. */
 enum { GF_SAVES = 0, GF_STATES, GF_COVERS };
 
-static bool game_file_of(const char *name, const char *stem, int kind)
+/* What follows the stem of a save: .srm and .rtc (the host's, with .bak...),
+ * or what the emulators write themselves: one extension (.eep, .flash, .nv,
+ * .sav...), DOSBox Pure's .pure.zip and .sav.zip, or one after the game's own
+ * extension <ext> (the Amstrad CPC's Game.dsk.sav); each may be a .bak. */
+static bool save_ext(const char *x, const char *ext)
+{
+	char b[256], *bak;
+	size_t l = ext ? strlen(ext) : 0;
+
+	if ((!strncmp(x, ".srm", 4) || !strncmp(x, ".rtc", 4)) && (!x[4] || x[4] == '.'))
+		return true;
+	strlcpy_(b, x, sizeof(b));
+	if ((bak = strstr(b, ".bak")) && bak != b && (!bak[4] || (isdigit((unsigned char)bak[4]) && !bak[5])))
+		*bak = 0;
+	if (!strcmp(b, ".pure.zip") || !strcmp(b, ".sav.zip"))
+		return true;
+	x = l && !strncmp(b, ext, l) && b[l] == '.' ? b + l : b;
+	return isalpha((unsigned char)x[1]) && !strchr(x + 1, '.');
+}
+
+static bool game_file_of(const char *name, const char *stem, const char *ext, int kind)
 {
 	size_t l = strlen(stem);
 	const char *x = name + l;
 
 	if (strncmp(name, stem, l) || *x != '.')
 		return false;
-	if (kind == GF_SAVES)       /* .srm, .rtc, their .bak copies */
-		return (!strncmp(x, ".srm", 4) || !strncmp(x, ".rtc", 4)) && (!x[4] || x[4] == '.');
+	if (kind == GF_SAVES)
+		return save_ext(x, ext);
 	if (kind == GF_STATES)      /* .state, .state1-9, .state.auto, their .png and .bak */
 		return !strncmp(x, ".state", 6);
 	return !strchr(x + 1, '.'); /* one extension: .jpg, .png */
@@ -2350,7 +2371,7 @@ static bool game_file_of(const char *name, const char *stem, int kind)
 static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 {
 	struct ui_launch req;
-	char stem[256], root[1024], dir[1100], *dot;
+	char stem[256], ext[32] = "", root[1024], dir[1100], *dot;
 	static const char *const kinds[2] = { "saves", "states" };
 	int n = 0;
 
@@ -2362,8 +2383,10 @@ static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 	if (ui->cfg.cb.game_saves)
 		return ui->cfg.cb.game_saves(&req, remove, ui->cfg.cb.user);
 	strlcpy_(stem, path_basename(d->path), sizeof(stem));
-	if ((dot = strrchr(stem, '.')) && dot != stem)
+	if ((dot = strrchr(stem, '.')) && dot != stem) {
+		strlcpy_(ext, dot, sizeof(ext));
 		*dot = 0;
+	}
 	path_dirname(ui->cfg.data_dir, root, sizeof(root));
 	for (int k = 0; k < 2; k++) {
 		DIR *dh;
@@ -2374,7 +2397,7 @@ static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 		while (dh && (de = readdir(dh))) {
 			char p[1400];
 
-			if (!game_file_of(de->d_name, stem, k == 0 ? GF_SAVES : GF_STATES))
+			if (!game_file_of(de->d_name, stem, ext, k == 0 ? GF_SAVES : GF_STATES))
 				continue;
 			n++;
 			snprintf(p, sizeof(p), "%s/%s", dir, de->d_name);
@@ -2531,7 +2554,7 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 	int n = 0, nn = 0;
 
 	while (dh && (de = readdir(dh))) {
-		if (!game_file_of(de->d_name, old_stem, kind))
+		if (!game_file_of(de->d_name, old_stem, g_ren.ext, kind))
 			continue;
 		names = xrealloc(names, sizeof(*names) * (size_t)(nn + 1));
 		names[nn++] = xstrdup(de->d_name);

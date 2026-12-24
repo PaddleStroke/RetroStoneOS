@@ -184,7 +184,8 @@ mkdir -p $N
 rm -f "$W/data/roms/nes/"*.nes "$W/data/rsos/gamedb.tsv"*
 for g in "Super Mario Bros" "Super Mario Bros. 3"; do
 	printf 'NES' > "$W/data/roms/nes/$g.nes"
-	for f in "saves/nes/$g.srm" "saves/nes/$g.srm.bak" "states/nes/$g.state1" "states/nes/$g.state1.png" \
+	for f in "saves/nes/$g.srm" "saves/nes/$g.srm.bak" "saves/nes/$g.eep" "saves/nes/$g.eep.bak2" \
+		"saves/nes/$g.pure.zip" "saves/nes/$g.nes.sav" "states/nes/$g.state1" "states/nes/$g.state1.png" \
 		"states/nes/$g.state.auto" "roms/nes/media/covers/$g.jpg"; do
 		printf '%s' "$g" > "$W/data/$f"
 	done
@@ -194,11 +195,14 @@ pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up expect:|Ren
 	type:Mario_1 start wait:500"
 t "renamed" [ -f "$W/data/roms/nes/Mario 1.nes" ]
 t "its save, backup, states and cover followed" sh -c "cd '$W/data' && for f in 'saves/nes/Mario 1.srm' \
-	'saves/nes/Mario 1.srm.bak' 'states/nes/Mario 1.state1' 'states/nes/Mario 1.state1.png' \
+	'saves/nes/Mario 1.srm.bak' 'saves/nes/Mario 1.eep' 'saves/nes/Mario 1.eep.bak2' \
+	'saves/nes/Mario 1.pure.zip' 'saves/nes/Mario 1.nes.sav' 'states/nes/Mario 1.state1' 'states/nes/Mario 1.state1.png' \
 	'states/nes/Mario 1.state.auto' 'roms/nes/media/covers/Mario 1.jpg'; do \
 	[ \"\$(cat \"\$f\")\" = 'Super Mario Bros' ] || exit 1; done"
 t "Super Mario Bros. 3 keeps its own" sh -c "cd '$W/data' && for f in 'saves/nes/Super Mario Bros. 3.srm' \
-	'saves/nes/Super Mario Bros. 3.srm.bak' 'states/nes/Super Mario Bros. 3.state1' \
+	'saves/nes/Super Mario Bros. 3.srm.bak' 'saves/nes/Super Mario Bros. 3.eep' \
+	'saves/nes/Super Mario Bros. 3.eep.bak2' 'saves/nes/Super Mario Bros. 3.pure.zip' \
+	'saves/nes/Super Mario Bros. 3.nes.sav' 'states/nes/Super Mario Bros. 3.state1' \
 	'states/nes/Super Mario Bros. 3.state1.png' 'states/nes/Super Mario Bros. 3.state.auto' \
 	'roms/nes/media/covers/Super Mario Bros. 3.jpg'; do [ -f \"\$f\" ] || exit 1; done"
 
