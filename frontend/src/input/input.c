@@ -804,6 +804,8 @@ static int ext_devices(const struct input *in, struct input_port_dev *ext)
 	return n;
 }
 
+static void ff_stop(struct dev *d);
+
 static void assign_ports_mode(struct input *in, bool incremental)
 {
 	struct input_port_dev ext[INPUT_MAX_DEVICES];
@@ -822,6 +824,11 @@ static void assign_ports_mode(struct input *in, bool incremental)
 	for (int i = 0; i < INPUT_MAX_PORTS; i++)
 		if (in->port_dev[i] >= 0)
 			in->devs[in->port_dev[i]]->port = i;
+	/* a pad that changes port stops rumbling: the core ends the vibration
+	 * of the port it started, which is another pad's (or nobody's) now */
+	for (int i = 0; i < INPUT_MAX_PORTS; i++)
+		if (old[i] >= 0 && in->devs[old[i]] && old[i] != in->port_dev[i])
+			ff_stop(in->devs[old[i]]);
 	if (memcmp(old, in->port_dev, sizeof(old)))
 		push_hk(in, IN_HK_PORTS_CHANGED);
 }
@@ -1056,19 +1063,22 @@ bool input_rumble(struct input *in, int port, int effect, uint16_t strength)
 	return ff_apply(d);
 }
 
+static void ff_stop(struct dev *d)
+{
+	if (!d->ff_rumble || !d->ff_playing)
+		return;
+	d->ff_strength[0] = d->ff_strength[1] = 0;
+	ff_apply(d);
+}
+
 void input_set_rumble(struct input *in, bool enabled)
 {
 	in->rumble_off = !enabled;
 	if (enabled)
 		return;
-	for (int i = 0; i < INPUT_MAX_DEVICES; i++) {
-		struct dev *d = in->devs[i];
-
-		if (d && d->ff_rumble && d->ff_playing) {
-			d->ff_strength[0] = d->ff_strength[1] = 0;
-			ff_apply(d);
-		}
-	}
+	for (int i = 0; i < INPUT_MAX_DEVICES; i++)
+		if (in->devs[i])
+			ff_stop(in->devs[i]);
 }
 
 /* ---------------------------------------------------------------- remap */
