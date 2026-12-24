@@ -135,6 +135,7 @@ struct scan {
 	char **dirs;
 	int64_t *dir_mtime;
 	int ndirs, capdirs;
+	bool full;                  /* MAX_DIRS reached (logged once) */
 	/* files referenced by .cue/.m3u, hidden from the list */
 	char **hide;
 	int nhide, caphide;
@@ -259,7 +260,10 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 	if (depth > 4 || stat(dir, &st) < 0)
 		return;
 	if (sc->ndirs >= MAX_DIRS) {
-		LOGW("games: %s: more than %d folders, %s is not read", sc->system, MAX_DIRS, dir);
+		if (!sc->full)
+			LOGW("games: %s: more than %d folders, %s and the next ones are not read", sc->system,
+			     MAX_DIRS, dir);
+		sc->full = true;
 		return;
 	}
 	dir_add(sc, dir, &st);
@@ -620,6 +624,31 @@ static bool cache_save(const char *cache_dir, const struct scan *sc, const char 
 	return ok;
 }
 
+/* Warms the folders of a list before they are checked. By their parents: one
+ * path per folder reads the whole parent again for each (seconds of processor
+ * with thousands of game folders). The parents past the limit are left to the
+ * kernel, one read per folder. */
+#define MAX_WARM_PARENTS 64
+static void warm_dirs(const char *const *dirs, int n, struct arena *a)
+{
+	const char *parents[MAX_WARM_PARENTS];
+	int np = 0;
+
+	for (int i = 0; i < n && np < MAX_WARM_PARENTS; i++) {
+		const char *slash = strrchr(dirs[i], '/');
+		size_t l = slash ? (size_t)(slash - dirs[i]) : 0;
+		int k = np;
+
+		if (!l)
+			continue;
+		while (k > 0 && (strncmp(parents[k - 1], dirs[i], l) || parents[k - 1][l]))
+			k--;
+		if (!k)
+			parents[np++] = arena_printf(a, "%.*s", (int)l, dirs[i]);
+	}
+	fswarm(parents, np, FSW_CHILDREN, NULL);
+}
+
 static struct gamelist *cache_load(const char *cache_dir, const char *system,
 				   const char *rom_dir, struct games_load_stats *st)
 {
@@ -668,7 +697,7 @@ static struct gamelist *cache_load(const char *cache_dir, const char *system,
 	 * costs ~110 ms. */
 	t = ui_now_us();
 	if (ndirs > 1)
-		fswarm(dirs + 1, (int)ndirs - 1, 0, NULL);
+		warm_dirs(dirs + 1, (int)ndirs - 1, &tmp);
 	for (uint32_t i = 0; i < ndirs; i++) {
 		struct stat s;
 
@@ -1062,6 +1091,7 @@ struct gamelist *games_load(const char *system, const char *rom_dir,
 	sc.root = gl->rom_dir;
 	sc.a = &gl->arena;
 	t = ui_now_us();
+	fswarm(&rom_dir, 1, FSW_CHILDREN, NULL);   /* one folder per game: all in a few reads */
 	scan_dir(&sc, rom_dir, 0);
 	drop_playlist_files(&sc);
 	st->scan_us = ui_now_us() - t;
