@@ -146,7 +146,7 @@ struct input {
 	int cap_head, cap_tail;
 	/* pending device nodes (inotify create before the node is usable) */
 	char pending[8][32];
-	int64_t pending_at[8];
+	int64_t pending_at[8], pending_until[8];
 	/* backlight */
 	char bl_path[600];
 	int bl_max;
@@ -1870,6 +1870,9 @@ static void handle_inotify(struct input *in)
 					for (int i = 0; i < INPUT_MAX_DEVICES; i++)
 						if (in->devs[i] && !strcmp(in->devs[i]->path, path))
 							dev_close(in, i, true);
+					for (int k = 0; k < 8; k++)
+						if (!strcmp(in->pending[k], ev->name))
+							in->pending[k][0] = 0;
 				} else {
 					int r = dev_open(in, ev->name);
 
@@ -1879,6 +1882,7 @@ static void handle_inotify(struct input *in)
 							if (!in->pending[k][0]) {
 								strlcpy_(in->pending[k], ev->name, sizeof(in->pending[k]));
 								in->pending_at[k] = ui_now_ms() + 100;
+								in->pending_until[k] = in->pending_at[k] + 2000;
 								break;
 							}
 						}
@@ -2027,7 +2031,7 @@ int input_poll(struct input *in)
 		if (in->pending[k][0] && now >= in->pending_at[k]) {
 			int r = dev_open(in, in->pending[k]);
 
-			if (r >= 0 || now > in->pending_at[k] + 2000 || r == -ENODEV)
+			if (r >= 0 || now >= in->pending_until[k] || r == -ENODEV)
 				in->pending[k][0] = 0;
 			else
 				in->pending_at[k] = now + 100;

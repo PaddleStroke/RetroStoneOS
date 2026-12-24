@@ -345,8 +345,44 @@ static void classify(void)
 	}
 }
 
+/* A device node that is gone before it is opened (a pad plugged in and out
+ * while a game loads), and one that never opens. */
+static void lost_node(void)
+{
+	char dir[] = "/tmp/rsos-input-XXXXXX", node[64];
+	struct input_config cfg;
+	struct input *in;
+	int fd;
+
+	puts("input: a device node that cannot be opened is given up");
+	if (!mkdtemp(dir))
+		exit(2);
+	snprintf(node, sizeof(node), "%s/event7", dir);
+	input_config_defaults(&cfg);
+	cfg.dev_dir = cfg.user_map_dir = cfg.backlight_dir = dir;
+	in = input_open(&cfg);
+	fd = open(node, O_CREAT | O_WRONLY, 0600);
+	close(fd);
+	unlink(node);
+	input_poll(in);
+	CHECK(input_timeout_ms(in) < 0, "gone already: the menu does not wake up for it");
+	if (symlink("/nonexistent", node) < 0)
+		exit(2);
+	input_poll(in);
+	CHECK(input_timeout_ms(in) >= 0, "there but not ready: tried again soon");
+	for (int i = 0; i < 25; i++) {
+		usleep(100000);
+		input_poll(in);
+	}
+	CHECK(input_timeout_ms(in) < 0, "given up after 2 s");
+	unlink(node);
+	input_close(in);
+	rmdir(dir);
+}
+
 int main(void)
 {
+	lost_node();
 	puts("input: overflow recovery with stale events in the read buffer");
 	overflow(false);
 	overflow(true);
