@@ -34,8 +34,14 @@
 # conversion could not finish: partx or mkfs.exfat failed), /data is mounted
 # read-only: what the menu would write there would be lost when the next
 # boot finishes the conversion from the backup.
-#   - card too small for the backup, or the backup step fails: keep the FAT32
-#     seed and grow its entry (type 0x0c) so this is not retried on every boot.
+#   - card too small for the backup (it must also lie wholly past the end of
+#     the FAT32, or it would overwrite the files it copies), or the backup step
+#     fails: keep the FAT32 seed and grow its entry (type 0x0c) so this is not
+#     retried on every boot.
+#   - only a FAT32 is converted: an exFAT that does not reach the end of the
+#     card is a used card copied to a larger one, or was formatted on a PC
+#     before the first boot. It is mounted as it is, at its size, on every
+#     boot; nothing is written outside it.
 #   - an entry of type 0x07 that still holds the FAT32 seed (a power cut
 #     between the MBR write and mkfs.exfat under images older than
 #     2026-09-27, which wrote no marker for an empty seed) is converted again.
@@ -607,6 +613,17 @@ user_files() {
 		! -iname 'WPSettings.dat' ! -ipath "$MNT/README.txt" -print 2> /dev/null
 }
 
+# The end of the FAT32 on $PART, in MiB from the start of the card, rounded up
+# (its boot sector: bytes per sector at offset 11, sectors at 32). Not the end
+# of the entry: that one may be larger than the filesystem in it.
+fat32_end_mib() {
+	_fe_start=$(sectors "${DISK_NAME}${PSEP}${PART_NR}" start) || return 1
+	_fe_bps=$(dd if="$PART" bs=512 count=1 2> /dev/null | od -An -tu2 -j11 -N2 | tr -d ' \n')
+	_fe_n=$(dd if="$PART" bs=512 count=1 2> /dev/null | od -An -tu4 -j32 -N4 | tr -d ' \n')
+	[ "${_fe_bps:-0}" -ge 512 ] && [ "${_fe_n:-0}" -gt 0 ] || return 1
+	echo $(((_fe_start + _fe_n * (_fe_bps / 512) + 2047) / 2048))
+}
+
 is_empty() {
 	[ -z "$(user_files | head -n 1)" ]
 }
@@ -772,11 +789,12 @@ convert() { # <with backup: 0|1>
 		bk_mib=$((used_mib + nfiles / 1024 + 8))     # tar: 512 B header + padding per file
 		new_mib=$(((total - start) / 2048))
 		restore_mib=$((used_mib + nfiles / 8 + 64))  # <= 128 KiB exFAT cluster slack per file
-		if [ $((restore_mib + bk_mib + 2)) -ge "$new_mib" ]; then
+		bk_off=$((hdr_mib - bk_mib))
+		if [ $((restore_mib + bk_mib + 2)) -ge "$new_mib" ] ||
+			! fat_end=$(fat32_end_mib) || [ "$bk_off" -lt "$fat_end" ]; then
 			msg "card too small to convert safely, keeping the FAT32 data partition"
 			return 2
 		fi
-		bk_off=$((hdr_mib - bk_mib))
 		splash_start
 		msg "backing up $nfiles files ($used_mib MiB) before formatting, please wait"
 		if [ "$RSOS_TEST_FAIL" = backup ]; then
@@ -941,7 +959,15 @@ if [ "$FSTYPE" = vfat ] && ! needs_growing; then
 		unfinished=1
 	fi
 fi
-if [ -n "$unfinished" ] || needs_growing; then
+grow=$unfinished
+if [ -z "$grow" ] && needs_growing; then
+	if [ "$FSTYPE" = vfat ]; then
+		grow=1
+	else
+		msg "the data partition is already exFAT and smaller than the card (a card copied to a larger one, or formatted on a PC): it keeps its size and its files"
+	fi
+fi
+if [ -n "$grow" ]; then
 	longpath "first boot ($FSTYPE seed on $PART)"
 	msg "the data partition: $(sectors "${DISK_NAME}${PSEP}${PART_NR}" size) sectors from sector $(sectors "${DISK_NAME}${PSEP}${PART_NR}" start); the card: $(total_sectors) sectors"
 	if is_empty; then
