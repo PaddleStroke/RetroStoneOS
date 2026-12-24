@@ -29,6 +29,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
@@ -1188,6 +1189,78 @@ static void die_halfway(struct upd_ctx *c, const char *phase, uint64_t done, uin
 		_exit(42);
 }
 
+/* a server that hangs up at once: a connection lost during the TLS handshake */
+static void *hangup_server(void *arg)
+{
+	int s = *(int *)arg, fd;
+
+	while ((fd = accept(s, NULL, NULL)) >= 0) {
+		shutdown(fd, SHUT_RDWR);
+		close(fd);
+	}
+	return NULL;
+}
+
+static void test_download_errors(void)
+{
+	char root[400], url[256], path[1024];
+	struct upd_ctx c;
+	struct pkg p;
+	enum rsu_err e;
+	pid_t pid;
+	int status = 0;
+
+	printf("== downloads: what the error says\n");
+	wpath(root, sizeof(root), "dlerr");
+	make_system(root, "0.1.0", "release", "root=/dev/mmcblk0p2 rsos.slot=a", "rsos_slot=a\nrsos_ok=1\n", true);
+	make_pkg(&p, "retrostone2", "0.2.0", 1790000000, 3u << 20, &g_sk, 3, 1, 1);
+	add_route("/dl/pkg.rsu", p.data, p.len);
+	snprintf(url, sizeof(url), "http://127.0.0.1:%d/dl/pkg.rsu", g_port);
+	init_ctx(&c, root);
+	c.allow_http = true;
+	upd_load_system(&c);
+
+	/* the card refuses a write (a file size limit stands in for it): not
+	 * "the server gave an unexpected answer" */
+	pid = fork();
+	if (pid == 0) {
+		struct rlimit rl = { 65536, 65536 };
+
+		signal(SIGXFSZ, SIG_IGN);
+		setrlimit(RLIMIT_FSIZE, &rl);
+		_exit(upd_download(&c, url, "retrostoneos-0.2.0-retrostone2.rsu", p.len, path, sizeof(path)));
+	}
+	waitpid(pid, &status, 0);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == RSU_E_IO, "write error: %s",
+	      rsu_err_code((enum rsu_err)WEXITSTATUS(status)));
+
+	/* a connection lost during the TLS handshake is a network error (the
+	 * download tries again), not "the secure connection failed" */
+	if (http_have_tls() && access(c.ca_file, R_OK) == 0) {
+		struct sockaddr_in a = { 0 };
+		socklen_t al = sizeof(a);
+		struct http_opts o = { .ca_file = c.ca_file, .timeout_ms = 5000 };
+		struct http_resp resp;
+		char err[512] = "";
+		static int s;
+		pthread_t t;
+
+		s = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		if (bind(s, (struct sockaddr *)&a, sizeof(a)) < 0 || listen(s, 8) < 0)
+			exit(2);
+		getsockname(s, (struct sockaddr *)&a, &al);
+		pthread_create(&t, NULL, hangup_server, &s);
+		pthread_detach(t);
+		snprintf(url, sizeof(url), "https://127.0.0.1:%d/dl/pkg.rsu", ntohs(a.sin_port));
+		e = http_get(&o, url, 0, -1, NULL, NULL, NULL, &resp, err, sizeof(err));
+		CHECK(e == RSU_E_NETWORK, "handshake cut: %s (%s)", rsu_err_code(e), err);
+	}
+	free_pkg(&p);
+	g_nroutes = 0;
+}
+
 static void test_download(void)
 {
 	char root[400], url[256], path[1024], part[1040];
@@ -1524,6 +1597,7 @@ int main(int argc, char **argv)
 	test_install();
 	test_boot();
 	test_download();
+	test_download_errors();
 	test_check_net();
 	printf("test_update: %d passed, %d failed\n", g_pass, g_fail);
 	return g_fail ? 1 : 0;

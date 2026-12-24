@@ -970,6 +970,7 @@ struct dl {
 	int fd;
 	uint64_t off, from, size;
 	bool bad;
+	enum rsu_err code;            /* what bad means */
 	char why[256];
 };
 
@@ -985,6 +986,7 @@ static int dl_head(const struct http_resp *r, void *user)
 		d->off = 0;
 		if (ftruncate(d->fd, 0) < 0) {
 			snprintf(d->why, sizeof(d->why), "truncate: %s", strerror(errno));
+			d->code = RSU_E_IO;
 			d->bad = true;
 			return -1;
 		}
@@ -1020,6 +1022,7 @@ static int dl_data(const void *data, size_t n, void *user)
 		if (w < 0 && errno == EINTR)
 			continue;
 		if (w <= 0) {
+			d->code = w < 0 && errno == ENOSPC ? RSU_E_SPACE : RSU_E_IO;
 			snprintf(d->why, sizeof(d->why), "write: %s", w < 0 ? strerror(errno) : "short write");
 			d->bad = true;
 			return -1;
@@ -1112,10 +1115,11 @@ static enum rsu_err download(struct upd_ctx *c, const char *url, const char *nam
 			 tries ? " (retry)" : "");
 		d.off = d.from;
 		d.bad = false;
+		d.code = RSU_E_HTTP;
 		e = http_get(&o, url, (int64_t)d.from, -1, dl_head, dl_data, &d, &r, err, sizeof(err));
 		if (d.bad) {
 			seterr(c, "download: %s", d.why);
-			e = RSU_E_HTTP;
+			e = d.code;
 			break;
 		}
 		d.from = d.off;
