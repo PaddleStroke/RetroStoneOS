@@ -353,6 +353,12 @@ check-ui: $(UIPREVIEW)
 	grep -qx 'disconnect F0:13:C3:00:00:02' $(UI_CHECK_DIR)/bt/calls.log
 	grep -qx 'forget E4:17:D8:00:00:01' $(UI_CHECK_DIR)/bt/calls.log
 	test "$$(tail -n 1 $(UI_CHECK_DIR)/bt/calls.log)" = "scan off"
+	@echo "          ... also when the screen closes before \"scan on\" is done: off once more after it"
+	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt-late FAKE_BT_SCAN_S=1 $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
+		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
+		--keys "start down down a down down down down down a wait:300 b sleep:1500 sleep:300 expect:menu:Network"
+	test "$$(grep '^scan' $(UI_CHECK_DIR)/bt-late/calls.log | tail -n 3 | sort | tr '\n' ' ')" = "scan off scan off scan on "
+	test "$$(tail -n 1 $(UI_CHECK_DIR)/bt-late/calls.log)" = "scan off"
 	rm -rf $(UI_CHECK_DIR)/bt
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt FAKE_BT_FAIL=pair $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
@@ -371,6 +377,13 @@ check-ui: $(UIPREVIEW)
 		--keys "start down down a down down down down down a sleep:500 wait:1600 sleep:300 down down down \
 			expect:|WH-1000XM3 a sleep:1500 expect:dialog:Could_not_pair_the_headphones a wait:300 \
 			expect:menu:Bluetooth_devices|WH-1000XM3 b sleep:500"
+	@echo "          ... also when pairing took them off the list (not the PIN message of controllers)"
+	rm -rf $(UI_CHECK_DIR)/bt
+	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt FAKE_BT_FAIL=gone $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
+		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \
+		--keys "start down down a down down down down down a sleep:500 wait:1600 sleep:300 down down down \
+			expect:|WH-1000XM3 a sleep:1300 wait:1600 sleep:300 wait:100 sleep:1000 \
+			expect:dialog:Could_not_pair_the_headphones"
 	rm -rf $(UI_CHECK_DIR)/bt
 	FAKE_BT_DIR=$(UI_CHECK_DIR)/bt $(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
 		--bt-helper $(CURDIR)/tests/fake-rsos-bt.sh \

@@ -143,6 +143,7 @@ without it on a fake sysfs tree. It also parses every other `board/*/rootfs-over
 | `wifi_sdio_host`, `wifi_sdio_driver` | rsos-net | SDIO host device (and its platform driver) that is unbound to power the WiFi chip down | none (only the module is loaded/unloaded) | `1c12000.mmc`, `sunxi-mmc` | none |
 | `eth_modules` | rsos-net | Ethernet modules to load | none (built-in driver) | `dwmac-sunxi sun4i-emac` | none (GENET built in) |
 | `bt_module` | rsos-net | Bluetooth UART driver module | `hci_uart` | `hci_uart` | `hci_uart` |
+| `bt_mac` | rsos-net | `sid`: the same for a Bluetooth controller that has only its chip's placeholder address (Linux does not use it otherwise): the WiFi MAC + 1 | none (the controller's own) | `sid` | none |
 | `wifi_mac` | rsos-net | `sid`: set a stable, locally administered WiFi MAC derived from the SoC ID (`/sys/bus/nvmem/devices/*sid*/nvmem`) before the interface goes up, for a chip whose nvram has no real MAC | none (the driver's MAC) | `sid` | none (the Pi firmware provides the MAC) |
 
 `board-sh-test.sh` in `board/common/tests/` checks how `board.sh` finds the system disk (`mmcblk0p2`, `sda2`,
@@ -255,7 +256,7 @@ What to expect, and what nobody has checked on a Pi yet:
 
 | Part | Where | For another board |
 |---|---|---|
-| Kernel patches 0001-0006: sun4i HDMI hotplug polling, sun4i HDMI audio, the sun4i backend 2x/4x integer scaler, the exFAT read-ahead plug, the A20 CCU initcall, the frontend output port (HDMI on TCON1 while the panel keeps TCON0) | `board/retrostone2/patches/linux/` (docs/kernel-patches.md) | Not needed: the frontend probes what the display accepts and falls back to its CPU scaler. The exFAT patch is generic but optional. |
+| Kernel patches 0001-0007: sun4i HDMI hotplug polling, sun4i HDMI audio, the sun4i backend 2x/4x integer scaler, the exFAT read-ahead plug, the A20 CCU initcall, the frontend output port (HDMI on TCON1 while the panel keeps TCON0), the 32 kHz clock from the crystal (sun4i/sun7i RTC only) | `board/retrostone2/patches/linux/` (docs/kernel-patches.md) | Not needed: the frontend probes what the display accepts and falls back to its CPU scaler. The exFAT patch is generic but optional. |
 | LCD retiming to 60 Hz (the 78.571 Hz panel), the A20 TCON0 clock model in the logs | frontend display layer, `internal_refresh_options`, `display_quirks` | Only if the board's panel has a similar choice. |
 | Panel safety: the panel keeps scanning (black frame, backlight off) whenever it is not the picture | frontend display layer, `display_quirks` (keep-scanning by default; `panel-power-switched` opts out) | The default: opt out only for a board whose built-in panel is powered off with it (display-design.md §8.5). |
 | AXP209: charge-mode boot reason, power key timings, V_OFF, shutdown time stamps (`axpstamp`) | `rsos-bootreason` (`boot_reason = axp209`), `power_key_device`/`pek_startup_ms`, `battery_voff_mv`, `board/retrostone2/tools/` | Leave the keys out. |
