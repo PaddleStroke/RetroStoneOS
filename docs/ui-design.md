@@ -524,7 +524,7 @@ to the default, then to the first theme found. The default stays `rsos-dark` (pr
   `supergrafx`, `spectrum`/`zx`, `cpc`/`amstrad`, `prboom`, `nxengine`; `host/coreinfo.c` and `transfer/sysmap.c`
   know the same names); the transfer module's table also has `pico`. Preview `b2-fr-carousel-new-systems.png`.
   0.1.4 added the Atari 5200 after the 2600 and the Atari 800 first of the computers (one core, docs/cores.md
-  "Atari 800 and 5200"). 0.1.6 added the Amiga after the C64.
+  "Atari 800 and 5200"). 0.1.7 added the Amiga after the C64.
 - **Scan**: extensions from every core of the system, plus `.zip/.7z` for cores that do not use archives
   themselves (the host extracts); `.cue` tracks and `.m3u` discs are hidden behind their playlist; hidden files,
   macOS `._*`/`.DS_Store`/`.Trashes`/`.fseventsd`/`.Spotlight-V100` and Windows `System Volume Information`,
