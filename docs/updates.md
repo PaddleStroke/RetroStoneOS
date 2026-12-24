@@ -263,7 +263,7 @@ U-Boot boots the new slot on trial (3 tries, docs/build.md "A/B slots"). `rsos-b
 been stable for 30 s after the network settings were applied. The menu, once its game lists are loaded, runs
 `rsos-update boot` (only when `update-state.ini` exists; again every 30 s until the confirmation, at most 10 minutes):
 `updated` the first time ("Updated to RetroStoneOS x.y"), `confirmed` once `rsos-boot-ok` confirmed the slot (the
-downloaded package and the state file are deleted), `failed` when U-Boot fell back (the existing boot note says so;
+downloaded package and the state file are deleted), `failed` when U-Boot fell back (the menu says so;
 the download is deleted: it would fail again; U-Boot has marked the slot `rsos_bad`, so it is never booted again
 until a new update is written there), `unknown` when the boot environment cannot be read (`fw_printenv` failed:
 nothing is decided nor deleted, the menu asks again later).
