@@ -235,7 +235,7 @@ $("filter").oninput = renderList;
 function autoTarget(name, kind) {
   var base = name.split("/").pop();
   if (kind !== "roms") return null;
-  for (var i = 0; i < BIOS.length; i++) if (BIOS[i].test(base)) return {target: "bios"};
+  for (var i = 0; i < BIOS.length; i++) if (BIOS[i].test(base)) return {target: "bios", path: base};
   var ext = (base.match(/\.([^.]+)$/) || [])[1];
   var sys = ext && EXT[ext.toLowerCase()];
   if (SAVE.test(base) && sys) return {target: "saves", sys: sys};
@@ -360,8 +360,10 @@ function upload(it, overwrite) {
       }
       if (yes) { upload(it, true); return; }
       it.state = "skip";
-    } else if (x.status === 401) { busy = false; showLogin("Session expired, enter the PIN again."); return; }
-    else if (x.status === 507) { it.state = "err"; it.err = "SD card full"; cancelAll = true; }
+    } else if (x.status === 401) {
+      /* sent again after the login (start) */
+      it.state = "wait"; it.done = 0; drawItem(it); busy = false; showLogin("Session expired, enter the PIN again."); return;
+    } else if (x.status === 507) { it.state = "err"; it.err = "SD card full"; cancelAll = true; }
     else if (x.status === 409 && j.error === "busy") { it.state = "err"; it.err = "Already being uploaded (another tab?)"; }
     else if (x.status === 413) { it.state = "err"; it.err = "Too big for FAT32"; }
     else if (x.status === 400) { it.state = "err"; it.err = "Invalid name"; }
@@ -397,7 +399,7 @@ function start() {
   refreshInfo(function () {
     $("login").classList.add("hidden");
     $("app").classList.remove("hidden");
-    refreshList();
+    if (next()) run(); else refreshList();
   });
 }
 (function () {
