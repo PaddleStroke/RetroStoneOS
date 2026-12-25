@@ -157,7 +157,7 @@ Additional handling:
 - `p1 = builtin` / `p1 = external` (Settings > Player 1) force the old fixed orders and ignore the launching controller.
 - **Hot-plug during a game keeps the ports stable**: a newly connected pad takes the next free port and never takes P1;
   if the built-in pad is not P1 and has not been used since the game started, the new pad takes its port (P2) and the
-  built-in pad moves behind the others; once used, the built-in pad keeps its port, also when a TV is plugged in;
+  built-in pad moves behind the others (a hotkey, or closing the in-game menu, is no use); once used, it keeps its port, also when a TV is plugged in;
   a pad that goes away frees its port and the ports above it move down, so P1 is never left empty while any pad is
   connected (unplugging the P1 pad hands P1 to the next player, e.g. the built-in pad, instead of pausing the game).
   A pad plugged back later gets the next free port. In the menus (UI mode) the order is recomputed on every change.

@@ -2063,8 +2063,10 @@ int input_poll(struct input *in)
 			in->cfg.on_power_off(in->cfg.user);
 		push_hk(in, IN_HK_POWER_OFF);
 	}
-	/* (not the button that closed the in-game menu, while it is still held) */
-	if (in->mode == INPUT_MODE_GAME && in->builtin_present && (nav_bits(&in->builtin) & ~in->builtin.suppress))
+	/* (not a hotkey, Select and a button, nor the button that closed the
+	 * in-game menu, while it is still held) */
+	if (in->mode == INPUT_MODE_GAME && in->builtin_present && !(pad_buttons(&in->builtin) & BTN_MASK(IN_SELECT)) &&
+	    (nav_bits(&in->builtin) & ~in->builtin.suppress))
 		in->builtin_used = true;
 	/* the device of the last new button press (the UI passes it to the
 	 * game it launches: that controller becomes player 1) */
