@@ -1846,6 +1846,21 @@ static bool has_resume(const struct ui_launch *req, void *user)
 	return host_auto_state_path(P("/data/states"), core_path, req->rom_path, req->system, st, sizeof(st));
 }
 
+/* ui cb.backup_name (Back up saves, "Last played") */
+static void backup_name(const struct ui_launch *req, char *name, size_t n, void *user)
+{
+	char core[PATH_MAX] = "";
+	const char *core_path = req->core_path;
+
+	(void)user;
+	if (!core_path || !*core_path) {
+		if (host_pick_core(req->system, req->rom_path, core, sizeof(core)) < 0)
+			core[0] = 0;
+		core_path = core;
+	}
+	host_game_name(core_path, req->rom_path, name, n);
+}
+
 /* ------------------------------------------------------------ resume at boot */
 /*
  * A power-off (power key, critical battery, thermal) while a game runs: the
@@ -3262,6 +3277,7 @@ int main(int argc, char **argv)
 	if (M.root && *M.root)
 		M.ta.data_root = P("/data");
 	uc.transfer = &M.ta;
+	uc.cb.backup_name = backup_name;
 	uc.cb.launch = launch_game;
 	uc.cb.has_resume = has_resume;
 	uc.cb.game_saves = game_saves;

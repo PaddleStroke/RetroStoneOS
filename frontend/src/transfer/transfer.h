@@ -473,10 +473,14 @@ struct transfer_backup_opts {
 	bool settings;              /* saves: core options and remaps too (default off) */
 	/* saves: only this game's files ("Last played game"); "" = every game.
 	 * The ROM path (absolute) and its ROM folder name: its files are
-	 * saves/<system>/<stem>.*, states/<system>/<stem>.*, and with settings
-	 * rsos/coreopts/<core>/<stem>.ini and rsos/remaps/<system>[-cz]/<stem>.ini. */
+	 * saves/<system>/<name>.* (and the Amiga's save disks, Doom's folder),
+	 * states/<system>/<name>.*, and with settings
+	 * rsos/coreopts/<core>/<name>.ini and rsos/remaps/<system>[-cz]/<name>.ini.
+	 * <name> is the ROM's stem or save_name, the host's name for the game
+	 * (host_game_name(): that of the file in a zip); "" = only the stem. */
 	char game_rom[TRANSFER_PATH_MAX];
 	char game_system[TRANSFER_SYSID_MAX];
+	char save_name[256];
 };
 void transfer_backup_defaults(struct transfer_backup_opts *o, enum transfer_backup_mode mode);
 
@@ -498,7 +502,8 @@ struct transfer_backup_info {
 };
 
 struct transfer_backup_totals {
-	int files;                       /* files to copy (missing or different) */
+	int files;                       /* files to copy (missing or different), and folders of
+					    the console that cannot be read: these will fail */
 	uint64_t bytes;
 	int replace;                     /* of which already there but different */
 	int unchanged;                   /* already on the stick, identical */

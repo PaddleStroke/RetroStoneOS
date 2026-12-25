@@ -857,7 +857,7 @@ struct backup_ctx {
 	struct transfer_backup_opts o;
 	struct transfer_backup_totals t;
 	/* back up saves: the last played game */
-	char last_rom[1024], last_sys[32], last_name[96];
+	char last_rom[1024], last_sys[32], last_name[96], last_save[256];
 	int game_choice;             /* 0 all games, 1 the last played one */
 };
 
@@ -876,10 +876,11 @@ static void backup_destroy(struct ui *ui, struct menu *m)
 
 static void backup_apply_opts(struct backup_ctx *c)
 {
-	c->o.game_rom[0] = c->o.game_system[0] = 0;
+	c->o.game_rom[0] = c->o.game_system[0] = c->o.save_name[0] = 0;
 	if (c->mode == TRANSFER_BACKUP_SAVES && c->game_choice == 1 && c->last_rom[0]) {
 		strlcpy_(c->o.game_rom, c->last_rom, sizeof(c->o.game_rom));
 		strlcpy_(c->o.game_system, c->last_sys, sizeof(c->o.game_system));
+		strlcpy_(c->o.save_name, c->last_save, sizeof(c->o.save_name));
 	}
 }
 
@@ -1081,6 +1082,33 @@ static void last_cb(const char *system, const char *rel, int64_t lastplayed, voi
 	}
 }
 
+/* The name the host gives the game's saves: with the core the game starts
+ * with, as the core decides whether a zip is unpacked. */
+static void last_save_name(struct ui *ui, struct backup_ctx *c, const char *rel)
+{
+	struct ui_launch req = { .rom_path = c->last_rom, .system = c->last_sys, .core_path = "" };
+
+	if (!ui->cfg.cb.backup_name)
+		return;
+	for (int i = 0; i < ui->nsys; i++) {
+		struct gamelist *gl = ui->sys[i].games;
+
+		if (ui->sys[i].is_collection || !gl || strcmp(gl->system, c->last_sys))
+			continue;
+		for (int k = 0; k < gl->n; k++) {
+			const struct core_info *ci;
+
+			if (strcmp(gl->games[k].rel, rel))
+				continue;
+			ci = systems_core(ui_game_core(ui, &gl->games[k], NULL));
+			req.rom_path = gl->games[k].path;
+			req.core_path = ci ? ci->library : "";
+			break;
+		}
+	}
+	ui->cfg.cb.backup_name(&req, c->last_save, sizeof(c->last_save), ui->cfg.cb.user);
+}
+
 static void backup_open(struct ui *ui, enum transfer_backup_mode mode, const char *mp, const char *label)
 {
 	struct transfer_usb_drive d;
@@ -1111,6 +1139,7 @@ static void backup_open(struct ui *ui, enum transfer_backup_mode mode, const cha
 			snprintf(c->last_rom, sizeof(c->last_rom), "%s/%s/%s", ui->cfg.roms_dir, lp.sys, lp.rel);
 			strlcpy_(c->last_sys, lp.sys, sizeof(c->last_sys));
 			games_clean_name(path_basename(lp.rel), c->last_name, sizeof(c->last_name));
+			last_save_name(ui, c, lp.rel);
 		}
 	}
 	r = TR(ui)->backup_scan_start(data_root(ui), mp, d.fstype, mode);

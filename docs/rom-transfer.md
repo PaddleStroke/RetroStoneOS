@@ -491,11 +491,11 @@ time), in the layout the import reads, so any RetroStone2 can import it back
   the previous stick version as `<name>.bak` (one; the next replacement
   rotates it).
 - **Last played game**: the most recent entry of gamedb; its files are
-  `saves/<system>/<stem>.*`, `states/<system>/<stem>.*` and, with settings,
-  `rsos/coreopts/<core>/<stem>.ini` and `rsos/remaps/<system>[-cz]/<stem>.ini`
-  (`<stem>` = the ROM file name without its extension, the host's naming;
-  TODO: a zip whose inner file has another name uses that name). The summary
-  lists what was copied.
+  `saves/<system>/<name>.*`, `states/<system>/<name>.*` and, with settings,
+  `rsos/coreopts/<core>/<name>.ini` and `rsos/remaps/<system>[-cz]/<name>.ini`
+  (`<name>` = the ROM file name without its extension, or the host's name for
+  the game, `host_game_name()`: that of the file in a zip). The summary lists
+  what was copied.
 - **FAT32**: files over 4 GiB - 1 cannot be written; the export screen says
   "N files over 4 GB: FAT32 can't hold them" with their names, skips them,
   and `RetroStone2-backup.txt` lists them. exFAT and NTFS sticks have no limit.
@@ -507,7 +507,12 @@ time), in the layout the import reads, so any RetroStone2 can import it back
 - **Safety**: remount read-write only around the copy (`transfer_usb_remount`),
   read-only again right after (a `sync()` first), then EJECT / OK. Temp name +
   `fsync` + rename + `fsync(dir)` per file (the sink), `syncfs` at the end: a
-  cancel, a full or a pulled stick leaves only complete files.
+  cancel, a full or a pulled stick leaves only complete files. A failure of
+  the last flushes or of the markers ends as "Stopped: Write error", never as
+  done.
+- **A folder of the console that cannot be read** counts as a file to copy
+  that fails ("1 failed."), so the menu does not say "up to date"; the markers
+  say `INCOMPLETE (1 failed)`.
 - **Markers** (rewritten at the end of every copy): `.rsos-backup`
   (`format=1`, `console=rs2-xxxxxxxx` from `/data/rsos/console-id`, made
   once, `created=`, `updated=`, `games_updated=`, `saves_updated=`, `last=`,

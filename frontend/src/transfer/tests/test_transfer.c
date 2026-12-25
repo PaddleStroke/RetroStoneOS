@@ -6,6 +6,8 @@
  * encoder.
  */
 #include <arpa/inet.h>
+#include <dirent.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdarg.h>
@@ -14,6 +16,7 @@
 #include <string.h>
 #include <sys/mount.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -36,6 +39,36 @@ static int g_fail, g_pass;
 	} while (0)
 
 static char g_tmp[256];
+
+/* A card that fails late: with g_fail_dir set, fsync() of that folder is an
+ * I/O error; with g_fail_syncfs, syncfs() is (these replace libc's). */
+static char g_fail_dir[600];
+static int g_fail_syncfs;
+
+int fsync(int fd)
+{
+	char l[64], p[600];
+	ssize_t n;
+
+	snprintf(l, sizeof(l), "/proc/self/fd/%d", fd);
+	if (g_fail_dir[0] && (n = readlink(l, p, sizeof(p) - 1)) > 0) {
+		p[n] = 0;
+		if (!strcmp(p, g_fail_dir)) {
+			errno = EIO;
+			return -1;
+		}
+	}
+	return (int)syscall(SYS_fsync, fd);
+}
+
+int syncfs(int fd)
+{
+	if (g_fail_syncfs) {
+		errno = EIO;
+		return -1;
+	}
+	return (int)syscall(SYS_syncfs, fd);
+}
 
 /* ------------------------------------------------------------ fs helpers */
 
@@ -1258,6 +1291,41 @@ static void test_duplicates(void)
 }
 
 /* ------------------------------------------------------------ backup */
+
+/* A console folder that cannot be read: opendir() of g_bad_open and readdir()
+ * in g_bad_read are I/O errors (these replace libc's). */
+static char g_bad_open[600], g_bad_read[600];
+
+DIR *opendir(const char *path)
+{
+	int fd;
+
+	if (g_bad_open[0] && !strcmp(path, g_bad_open)) {
+		errno = EIO;
+		return NULL;
+	}
+	fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	return fd < 0 ? NULL : fdopendir(fd);
+}
+
+struct dirent *readdir(DIR *d)
+{
+	static struct dirent *(*real)(DIR *);
+	char l[64], p[600];
+	ssize_t n;
+
+	if (!real)
+		*(void **)&real = dlsym(RTLD_NEXT, "readdir64");      /* 64-bit file offsets */
+	snprintf(l, sizeof(l), "/proc/self/fd/%d", dirfd(d));
+	if (g_bad_read[0] && (n = readlink(l, p, sizeof(p) - 1)) > 0) {
+		p[n] = 0;
+		if (!strcmp(p, g_bad_read)) {
+			errno = EIO;
+			return NULL;
+		}
+	}
+	return real(d);
+}
 
 static bool trees_equal(const char *a, const char *b, const char *sub)
 {
@@ -2482,6 +2550,142 @@ static void test_copy_engine(void)
 	tr_copier_free(&c);
 }
 
+/* A backup is never called done, complete or up to date when it is not. */
+static void test_backup_truth(void)
+{
+	char data[512], stick[512], bk_dir[600];
+	struct transfer_backup_opts o;
+	struct transfer_backup_totals t;
+	struct transfer_progress res;
+	int r;
+
+	pathf(data, sizeof(data), "%s/bt-data", g_tmp);
+	pathf(stick, sizeof(stick), "%s/bt-stick", g_tmp);
+	pathf(bk_dir, sizeof(bk_dir), "%s/" TRANSFER_BACKUP_DIR, stick);
+	mkdirs(stick);
+	put_file(data, "roms/nes/Cool Game.zip", 500, 1, 1600000000);
+	put_file(data, "saves/nes/Cool Game (inner).srm", 800, 2, 1600000000);
+	put_file(data, "states/nes/Cool Game (inner).state.auto", 800, 3, 1600000000);
+	put_file(data, "saves/nes/Other.srm", 800, 4, 1600000000);
+	put_file(data, "saves/snes/B.srm", 800, 5, 1600000000);
+	put_file(data, "rsos/remaps/nes/Cool Game (inner).ini", 40, 6, 1600000000);
+	put_file(data, "rsos/coreopts/fceumm/Cool Game (inner).ini", 40, 7, 1600000000);
+	put_file(data, "rsos/coreopts/fceumm/Other.ini", 40, 8, 1600000000);
+	transfer_backup_defaults(&o, TRANSFER_BACKUP_SAVES);
+
+	/* 1. the stick is pulled at the last flushes: of the last folder, of the
+	 * whole drive, of the markers' folder, of the stick's top folder */
+	for (int i = 0; i < 4; i++) {
+		char rel[64];
+
+		snprintf(rel, sizeof(rel), "states/nes/New%d.state", i);
+		put_file(data, rel, 800, 10 + i, 1600000000);
+		if (i == 1)
+			g_fail_syncfs = 1;
+		else
+			pathf(g_fail_dir, sizeof(g_fail_dir), "%s%s", i == 3 ? stick : bk_dir,
+			      i == 0 ? "/states/nes" : "");
+		r = bk(data, stick, "vfat", &o, NULL, NULL, &res, NULL);
+		g_fail_dir[0] = 0;
+		g_fail_syncfs = 0;
+		CHECK(r == -EIO && res.state == TRANSFER_FAILED && res.err == -EIO && res.copied >= 1 &&
+		      !strcmp(res.errmsg, "Write error: was the USB drive removed?"));
+		CHECK(file_has(bk_dir, TRANSFER_BACKUP_MARKER, "^status=INCOMPLETE (stopped)") &&
+		      file_has(bk_dir, "RetroStone2-backup.txt", "status: INCOMPLETE (stopped)"));
+	}
+	r = bk(data, stick, "vfat", &o, NULL, NULL, &res, NULL);
+	CHECK(r == 0 && res.state == TRANSFER_DONE && file_has(bk_dir, TRANSFER_BACKUP_MARKER, "^status=complete"));
+	/* a marker that cannot be written */
+	{
+		char m[700], cmd[1500];
+
+		pathf(m, sizeof(m), "%s/RetroStone2-backup.txt", bk_dir);
+		unlink(m);
+		pathf(cmd, sizeof(cmd), "%s/x", m);
+		mkdirs(cmd);                         /* a folder of that name */
+		r = bk(data, stick, "vfat", &o, NULL, NULL, &res, NULL);
+		CHECK(r < 0 && res.state == TRANSFER_FAILED &&
+		      file_has(bk_dir, TRANSFER_BACKUP_MARKER, "^status=INCOMPLETE (stopped)"));
+		pathf(cmd, sizeof(cmd), "rm -rf '%s'", stick);
+		CHECK(system(cmd) == 0);
+		mkdirs(stick);
+	}
+
+	/* 2. the last played game, its saves named after the file in the zip */
+	pathf(o.game_rom, sizeof(o.game_rom), "%s/roms/nes/Cool Game.zip", data);
+	snprintf(o.game_system, sizeof(o.game_system), "nes");
+	r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+	CHECK(r == 0 && t.files == 0);                       /* the name is not known: as before */
+	snprintf(o.save_name, sizeof(o.save_name), "Cool Game (inner)");
+	o.settings = true;
+	put_file(data, "saves/nes/Cool Game.srm", 800, 9, 1600000000);         /* the ROM's own name too */
+	r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+	CHECK(r == 0 && t.files == 5 && res.copied == 5 && res.state == TRANSFER_DONE);
+	CHECK(same_rel(data, bk_dir, "saves/nes/Cool Game (inner).srm") &&
+	      same_rel(data, bk_dir, "states/nes/Cool Game (inner).state.auto") &&
+	      same_rel(data, bk_dir, "rsos/remaps/nes/Cool Game (inner).ini") &&
+	      same_rel(data, bk_dir, "rsos/coreopts/fceumm/Cool Game (inner).ini"));
+	CHECK(!exists(bk_dir, "saves/nes/Other.srm") && !exists(bk_dir, "rsos/coreopts/fceumm/Other.ini"));
+
+	/* the Amiga's save disks and Doom's folder have other names */
+	o.save_name[0] = 0;
+	pathf(o.game_rom, sizeof(o.game_rom), "%s/roms/nes/Turrican.zip", data);
+	put_file(data, "saves/nes/Turrican_save.adf", 800, 20, 1600000000);
+	put_file(data, "saves/nes/Turrican - Disk2_save.adf", 800, 21, 1600000000);
+	put_file(data, "saves/nes/Turrican/doomsav0.dsg", 800, 22, 1600000000);
+	put_file(data, "saves/nes/Turrican II_save.adf", 800, 23, 1600000000);
+	r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+	CHECK(r == 0 && t.files == 3 && res.copied == 3 && !exists(bk_dir, "saves/nes/Turrican II_save.adf"));
+	snprintf(o.save_name, sizeof(o.save_name), "Cool Game (inner)");
+	pathf(o.game_rom, sizeof(o.game_rom), "%s/roms/nes/Cool Game.zip", data);
+
+	/* 3. a folder that cannot be read, at once (0) or halfway (1) */
+	for (int i = 0; i < 2; i++) {
+		char *bad = i ? g_bad_read : g_bad_open;
+
+		/* another system's: not a matter of this game */
+		pathf(bad, sizeof(g_bad_open), "%s/saves/snes", data);
+		r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+		CHECK(r == 0 && t.files == 0 && res.failed == 0 &&
+		      file_has(bk_dir, TRANSFER_BACKUP_MARKER, "^status=complete"));
+		/* its own */
+		pathf(bad, sizeof(g_bad_open), "%s/saves/nes", data);
+		r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+		CHECK(r == 0 && t.files == 1 && res.failed == 1);
+		/* every game; the rest is copied */
+		o.game_rom[0] = 0;
+		r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+		CHECK(r == 0 && t.files >= 1 && res.failed == 1 && same_rel(data, bk_dir, "saves/snes/B.srm"));
+		CHECK(file_has(bk_dir, TRANSFER_BACKUP_MARKER, "^status=INCOMPLETE (1 failed)"));
+		pathf(o.game_rom, sizeof(o.game_rom), "%s/roms/nes/Cool Game.zip", data);
+		/* the settings: only when they are asked for */
+		pathf(bad, sizeof(g_bad_open), "%s/rsos/coreopts", data);
+		r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+		CHECK(r == 0 && res.failed == 1);
+		o.settings = false;
+		r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+		CHECK(r == 0 && t.files == 0 && res.failed == 0);
+		o.settings = true;
+		/* the games export */
+		{
+			struct transfer_backup_opts eo;
+
+			transfer_backup_defaults(&eo, TRANSFER_EXPORT_GAMES);
+			pathf(bad, sizeof(g_bad_open), "%s/roms/nes", data);
+			r = bk(data, stick, "exfat", &eo, NULL, NULL, &res, &t);
+			CHECK(r == 0 && t.files == 1 && res.copied == 0 && res.failed == 1);
+			CHECK(file_has(bk_dir, TRANSFER_BACKUP_MARKER, "^status=INCOMPLETE (1 failed)"));
+		}
+		bad[0] = 0;
+	}
+	{
+		char cmd[1200];
+
+		pathf(cmd, sizeof(cmd), "rm -rf '%s' '%s'", data, stick);
+		CHECK(system(cmd) == 0);
+	}
+}
+
 int main(void)
 {
 	snprintf(g_tmp, sizeof(g_tmp), "/tmp/rsos-transfer-test-%d", (int)getpid());
@@ -2498,6 +2702,7 @@ int main(void)
 	test_trees();
 	test_duplicates();
 	test_backup();
+	test_backup_truth();
 	test_usb();
 	test_netnames();
 	test_qr();
