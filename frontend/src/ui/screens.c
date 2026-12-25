@@ -2559,6 +2559,7 @@ static void game_delete_ask(struct ui *ui, struct game *g)
  */
 struct ren_ctx {
 	char system[32], path[1024], rel[1024], root[1024], stem[256], ext[32], core_path[512];
+	char now[256];       /* its new name, once it has it */
 };
 
 static struct ren_ctx g_ren;
@@ -2670,6 +2671,9 @@ static bool rom_called(struct ui *ui, const char *name, size_t l)
 	bool found = false;
 	DIR *dh;
 
+	/* the game itself (another one with its new name: refused before) */
+	if (l == strlen(g_ren.now) && !strncasecmp(name, g_ren.now, l))
+		return false;
 	path_dirname(g_ren.path, dir, sizeof(dir));
 	dh = opendir(dir);
 	while (dh && !found && (de = readdir(dh)))
@@ -2835,6 +2839,7 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 		rename_failed(ui, errno);
 		return;
 	}
+	strlcpy_(g_ren.now, name, sizeof(g_ren.now));
 	taken = save_name_of(ui, newpath, name, to, sizeof(to));
 	if (strcasecmp(from, to) && (taken || (rename_saves(ui, from, NULL, NULL) && rename_saves(ui, to, NULL, NULL))))
 		nsaves = -EEXIST;    /* it would play on, and over, the saves of another game */

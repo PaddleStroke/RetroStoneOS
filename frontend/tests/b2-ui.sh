@@ -239,6 +239,10 @@ t "the save disk of another game, Turrican - Final.adf, stays" sh -c "cd '$S' &&
 	[ -e 'Turrican - Final - Disk1_save.adf' ] && [ -e 'One - Turrican_save.adf' ] && [ -e 'One - Disk2_save.adf' ]"
 ren TURRICAN
 t "the disk's name in capitals is not the disk's name" [ -e "$S/TURRICAN - Turrican_save.adf" ]
+rm -f "$S/TURRICAN - Turrican_save.adf"
+ren TURRICAN_-_Disk2
+t "the new name is that of its only save disk: not renamed without it" [ -e "$W/data/roms/nes/TURRICAN.zip" -a \
+	-e "$S/TURRICAN - Disk2_save.adf" ]
 
 echo "b2-ui: Rename this game: a longer name's folder, saves under the new name, a save that cannot follow"
 only() { # only NAME: this game alone, with a save and a state
