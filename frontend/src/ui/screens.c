@@ -2354,14 +2354,20 @@ static bool save_ext(const char *x, const char *ext)
 
 /* The Amiga core's save disks: <game>_save.adf, and <game> - <disk>_save.adf
  * for a playlist or an archive */
+#define SAVE_DISK "_save.adf"
+
+static bool many_disks(const char *ext)
+{
+	return !strcasecmp(ext, ".m3u") || !strcasecmp(ext, ".zip") || !strcasecmp(ext, ".7z");
+}
+
 static bool amiga_save(const char *x, const char *ext)
 {
-	size_t l = strlen(x);
+	size_t l = strlen(x), s = strlen(SAVE_DISK);
 
-	if (l < 9 || strcasecmp(x + l - 9, "_save.adf"))
+	if (l < s || strcasecmp(x + l - s, SAVE_DISK))
 		return false;
-	return l == 9 || (!strncmp(x, " - ", 3) &&
-			  (!strcasecmp(ext, ".m3u") || !strcasecmp(ext, ".zip") || !strcasecmp(ext, ".7z")));
+	return l == s || (!strncmp(x, " - ", 3) && many_disks(ext));
 }
 
 static bool game_file_of(const char *name, const char *stem, const char *ext, int kind)
@@ -2577,6 +2583,22 @@ static int copy_save(const char *from, const char *to)
 	return e;
 }
 
+/* The name of a game's file <old><x> once the game is called <new>: <new><x>;
+ * but the disks in an archive keep their names, so do their save disks (the
+ * one of a disk called like the game has no " - <disk>") */
+static void renamed_file(char *out, size_t n, const char *old_stem, const char *new_stem, const char *x)
+{
+	char own[300];
+
+	snprintf(own, sizeof(own), " - %s" SAVE_DISK, new_stem);
+	if (many_disks(g_ren.ext) && !strcasecmp(x, SAVE_DISK))
+		snprintf(out, n, "%s - %s" SAVE_DISK, new_stem, old_stem);
+	else if (many_disks(g_ren.ext) && !strcasecmp(x, own))
+		snprintf(out, n, "%s" SAVE_DISK, new_stem);
+	else
+		snprintf(out, n, "%s%s", new_stem, x);
+}
+
 /* The files made by a copy, to take them back when one fails */
 struct made {
 	char **v;
@@ -2606,11 +2628,12 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 	if (dh)
 		closedir(dh);
 	for (int i = 0; i < nn; i++) {
-		char a[1400], b[1400];
+		char a[1400], b[1900], to[800];
 		struct stat st;
 
 		snprintf(a, sizeof(a), "%s/%s", dir, names[i]);
-		snprintf(b, sizeof(b), "%s/%s%s", dir, new_stem, names[i] + l);
+		renamed_file(to, sizeof(to), old_stem, new_stem, names[i] + l);
+		snprintf(b, sizeof(b), "%s/%s", dir, to);
 		if (e < 0) {
 			/* a copy failed */
 		} else if (access(b, F_OK) == 0 || (made && stat(a, &st) == 0 && !S_ISREG(st.st_mode))) {

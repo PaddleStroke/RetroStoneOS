@@ -210,6 +210,28 @@ t "Super Mario Bros. 3 keeps its own" sh -c "cd '$W/data' && for f in 'saves/nes
 	'states/nes/Super Mario Bros. 3.state1.png' 'states/nes/Super Mario Bros. 3.state.auto' \
 	'roms/nes/media/covers/Super Mario Bros. 3.jpg'; do [ -f \"\$f\" ] || exit 1; done"
 
+echo "b2-ui: Rename this game: the Amiga's save disks follow (Game_save.adf, Game - Disk1_save.adf)"
+rm -f "$W/data/roms/nes/"* "$W/data/saves/nes/"* 2> /dev/null
+S=$W/data/saves/nes
+ren() { # ren NAME: the only game of the list gets this name
+	pv "a wait:500 select wait:300 up up up expect:|Rename_this_game a wait:300 type:$1 start wait:500"
+}
+printf 'NES' > "$W/data/roms/nes/Turrican.nes"
+for f in Turrican_save.adf "Turrican - Disk2_save.adf" "Turrican II_save.adf"; do printf '%s' "$f" > "$S/$f"; done
+ren One
+t "a disk: its save disk, not that of another game" sh -c "cd '$S' && [ \"\$(cat One_save.adf)\" = Turrican_save.adf ] && \
+	[ ! -e Turrican_save.adf ] && [ -e 'Turrican - Disk2_save.adf' ] && [ -e 'Turrican II_save.adf' ]"
+rm -f "$W/data/roms/nes/"*.nes "$S/"*
+printf 'PK' > "$W/data/roms/nes/Turrican.zip"
+for f in Turrican_save.adf "Turrican - Disk2_save.adf"; do printf '%s' "$f" > "$S/$f"; done
+ren One
+t "several disks in one file: the disks keep their names" sh -c "cd '$S' && \
+	[ \"\$(cat 'One - Turrican_save.adf')\" = Turrican_save.adf ] && \
+	[ \"\$(cat 'One - Disk2_save.adf')\" = 'Turrican - Disk2_save.adf' ] && [ \$(ls | wc -l) = 2 ]"
+ren Turrican
+t "and back" sh -c "cd '$S' && [ \"\$(cat Turrican_save.adf)\" = Turrican_save.adf ] && \
+	[ -e 'Turrican - Disk2_save.adf' ] && [ \$(ls | wc -l) = 2 ]"
+
 if [ $fails = 0 ]; then
 	echo "b2-ui: ALL OK"
 else
