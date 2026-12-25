@@ -82,7 +82,7 @@
 # RSOS_TEST_FAIL=backup|partx|mkfs|clear_marker a failing backup, partx
 # after the MBR write, mkfs.exfat, or a marker that is never cleared, and
 # RSOS_TEST_HANG=<step>:<seconds>
-# (before_sfdisk, after_format) a step that stops for that long. RSOS_SPLASH,
+# (before_sfdisk, after_format, before_stamp) a step that stops for that long. RSOS_SPLASH,
 # RSOS_SPLASH_STOP_S, RSOS_TRACE_KIB, RSOS_KMSG, RSOS_WATCHDOG,
 # RSOS_WD_STALL_S, RSOS_WD_PERIOD_S and RSOS_WD_STAT (the disk's stat file):
 # see below. RSOS_DATA_TMPFS: the size of the stand-in tmpfs (32m).
@@ -742,7 +742,10 @@ finish_conversion() { # <backup offset MiB> <backup size MiB> <crc> <marker id>
 		[ -n "$_done" ] && msg "files restored"
 	fi
 	make_layout
-	# (the stamp: from here on the volume is the finished result)
+	# The files first, then the stamp: from here on the volume is the finished
+	# result, and a power cut must not find the stamp without the files.
+	sync
+	test_hang before_stamp
 	[ -n "$_done" ] && mkdir -p "$MNT/rsos" && echo "$4" > "$MNT/$STAMP"
 	sync
 	msg "folder layout written and synced"
