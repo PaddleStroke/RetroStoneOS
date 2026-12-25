@@ -136,6 +136,7 @@ struct scan {
 	int64_t *dir_mtime;
 	int ndirs, capdirs;
 	bool full;                  /* MAX_DIRS reached (logged once) */
+	bool incomplete;            /* something could not be read (a drive that went away) */
 	/* files referenced by .cue/.m3u, hidden from the list */
 	char **hide;
 	int nhide, caphide;
@@ -196,8 +197,12 @@ static void parse_playlist(struct scan *sc, const char *dir, const char *path, b
 	char *buf, *save = NULL, *line;
 	struct stat st;
 
-	if (stat(path, &st) < 0 || st.st_size > MAX_PLAYLIST_BYTES || !(buf = file_read(path, NULL)))
+	if (stat(path, &st) == 0 && st.st_size > MAX_PLAYLIST_BYTES)
 		return;
+	if (!(buf = file_read(path, NULL))) {
+		sc->incomplete = true;
+		return;
+	}
 	for (line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
 		line = str_trim(line);
 		if (cue) {
@@ -258,8 +263,12 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 	struct stat st;
 
 	ui_alive();
-	if (depth > 4 || stat(dir, &st) < 0)
+	if (depth > 4)
 		return;
+	if (stat(dir, &st) < 0) {
+		sc->incomplete = true;
+		return;
+	}
 	if (sc->ndirs >= MAX_DIRS) {
 		if (!sc->full)
 			LOGW("games: %s: more than %d folders, %s and the next ones are not read", sc->system,
@@ -269,9 +278,11 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 	}
 	dir_add(sc, dir, &st);
 	d = opendir(dir);
-	if (!d)
+	if (!d) {
+		sc->incomplete = true;
 		return;
-	while ((de = readdir(d))) {
+	}
+	while ((errno = 0, de = readdir(d))) {
 		char p[1024], name[256];
 		const char *ext;
 		struct game *g;
@@ -312,6 +323,7 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 		g->name = arena_strdup(sc->a, name);
 		g->rating = -1;
 	}
+	sc->incomplete |= errno != 0;
 	closedir(d);
 }
 
@@ -1019,13 +1031,19 @@ static void apply_covers(struct scan *sc, const char *rom_dir)
 	DIR *d;
 
 	snprintf(dir, sizeof(dir), "%s/media/covers", rom_dir);
-	if (stat(dir, &st) < 0 || !S_ISDIR(st.st_mode))
+	if (stat(dir, &st) < 0) {
+		sc->incomplete |= errno != ENOENT && errno != ENOTDIR;
+		return;
+	}
+	if (!S_ISDIR(st.st_mode))
 		return;
 	dir_add(sc, dir, &st);
 	d = opendir(dir);
-	if (!d)
+	if (!d) {
+		sc->incomplete = true;
 		return;
-	while ((de = readdir(d))) {
+	}
+	while ((errno = 0, de = readdir(d))) {
 		if (de->d_name[0] == '.')
 			continue;
 		if (n == cap) {
@@ -1034,6 +1052,7 @@ static void apply_covers(struct scan *sc, const char *rom_dir)
 		}
 		names[n++] = xstrdup(de->d_name);
 	}
+	sc->incomplete |= errno != 0;
 	closedir(d);
 	qsort(names, (size_t)n, sizeof(char *), cmp_strp);
 	for (int i = 0; n && i < sc->n; i++) {
@@ -1126,8 +1145,13 @@ struct gamelist *games_load(const char *system, const char *rom_dir,
 			gl->has_media = true;
 	/* A bare empty folder is remembered by the carousel snapshot's mtime.
 	 * Do not overwrite a populated alias's per-system cache with it when
-	 * the loader checks an image-created primary folder before the alias. */
-	if (cache_dir && (gl->n || sc.ndirs > 1 || have_gl)) {
+	 * the loader checks an image-created primary folder before the alias.
+	 * Nor a list that lacks games: with the drive back, its folders look
+	 * unchanged and the games would stay away until a refresh. */
+	gl->incomplete = sc.incomplete;
+	if (sc.incomplete)
+		LOGW("games: %s: %s could not be read completely, read again at the next start", system, rom_dir);
+	else if (cache_dir && (gl->n || sc.ndirs > 1 || have_gl)) {
 		t = ui_now_us();
 		gl->cache_written = cache_save(cache_dir, &sc, have_gl ? glpath : NULL, gl);
 		st->save_us = ui_now_us() - t;

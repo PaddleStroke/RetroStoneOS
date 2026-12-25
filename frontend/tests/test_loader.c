@@ -24,7 +24,9 @@
  * 12-14. hundreds of folders, playlists beside their discs' folder, a game
  *    renamed to a deleted one's name
  * 15. waiting for a slow list keeps the watchdog alive
+ * 16. a drive that goes away during a scan
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -257,6 +259,22 @@ static const char *field(const char *st, const char *key, char *out, size_t n)
 	memcpy(out, p, l);
 	out[l] = 0;
 	return out;
+}
+
+/* The menu's opendir(): from the g_gone-th ROM folder on, a drive that went
+ * away (0: it stays). */
+static int g_gone, g_opened;
+
+DIR *opendir(const char *path)
+{
+	int fd;
+
+	if (g_gone && strstr(path, "/roms/") && ++g_opened >= g_gone) {
+		errno = EIO;
+		return NULL;
+	}
+	fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	return fd < 0 ? NULL : fdopendir(fd);
 }
 
 /* What the frontend's watchdog keepalive is called: how often, longest gap. */
@@ -810,6 +828,73 @@ int main(int argc, char **argv)
 		CHECK(g_alive > 2 && g_alive_gap < 2000000, "the watchdog is kept alive meanwhile (longest gap %lld ms)",
 		      (long long)g_alive_gap / 1000);
 		ui_destroy(ui);
+	}
+
+	/* The list so far was kept in the scan cache (or the system as an empty
+	 * folder in the snapshot): with the drive back the folders look unchanged,
+	 * and the missing games stayed away until a refresh. */
+	printf("16. a drive that goes away during a scan, then is back\n");
+	{
+		char romdir[700], cache[700], p[700];
+		struct boot e, ref;
+		int wrong = 0, n;
+
+		snprintf(p, sizeof(p), "%s/usr/share/rsos/cores", W);
+		systems_free();
+		systems_load_cores(p);
+		dir("gone");
+		dir("gone/roms");
+		dir("gone/roms/psx");
+		for (int i = 0; i < 6; i++) {
+			snprintf(p, sizeof(p), "gone/roms/psx/Game %d", i);
+			dir(p);
+			snprintf(p, sizeof(p), "gone/roms/psx/Game %d/Game %d.pbp", i, i);
+			put(p, "x");
+		}
+		dir("gone/roms/psx/media");
+		dir("gone/roms/psx/media/covers");
+		put("gone/roms/psx/media/covers/Game 0.jpg", "x");
+		snprintf(romdir, sizeof(romdir), "%s/gone/roms/psx", W);
+		snprintf(cache, sizeof(cache), "%s/gone/cache", W);
+		for (n = 1; n < 100; n++) {
+			struct gamelist *gl;
+			bool away;
+
+			games_invalidate(cache, "psx");
+			g_opened = 0;
+			g_gone = n;
+			games_free(games_load("psx", romdir, cache, NULL, NULL));
+			away = g_opened >= n;
+			g_gone = 0;
+			gl = games_load("psx", romdir, cache, NULL, NULL);
+			wrong += !gl || gl->n != 6 || !gl->has_media;
+			games_free(gl);
+			if (!away)
+				break;              /* it went away after the scan */
+		}
+		CHECK(n > 14 && n < 100 && !wrong, "at any of %d moments: all games and covers at the next start "
+		      "(%d times not)", n - 1, wrong);
+
+		/* the whole menu: no system taken for an empty folder */
+		wrong = 0;
+		unlink(snap);
+		boot(&ref, NULL, NULL);
+		for (n = 1; n < 200; n++) {
+			unlink(snap);
+			snprintf(p, sizeof(p), "rm -rf '%s/data/rsos/cache/scan'", W);
+			if (system(p))
+				break;
+			g_opened = 0;
+			g_gone = n;
+			boot(&e, NULL, NULL);
+			g_gone = 0;
+			if (g_opened < n)
+				break;
+			boot(&e, NULL, NULL);
+			wrong += !same_field(e.final, ref.final, "digest");
+		}
+		CHECK(n > 20 && n < 200 && !wrong, "the menu's lists, at any of %d moments: complete at the next start "
+		      "(%d times not)", n - 1, wrong);
 	}
 
 	printf(g_fail ? "test_loader: %d FAILED\n" : "test_loader: all passed\n", g_fail);

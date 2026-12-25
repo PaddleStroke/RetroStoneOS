@@ -1012,7 +1012,7 @@ static bool apply(struct ui *ui)
 		 * system's own name: remembered with its mtime in the snapshot */
 		snprintf(primary, sizeof(primary), "%s/%s", L->roms_dir, systems_get(r->sidx)->name);
 		L->found_mt[r->sidx] = 0;
-		if (r->gl && !r->gl->n && r->gl->ndirs == 1 && !r->gl->glpath[0] &&
+		if (r->gl && !r->gl->n && r->gl->ndirs == 1 && !r->gl->glpath[0] && !r->gl->incomplete &&
 		    !strcmp(r->gl->rom_dir, primary)) {
 			L->found_mt[r->sidx] = r->gl->dir_mtime[0];
 			strlcpy_(L->found_dir[r->sidx], primary, sizeof(L->found_dir[0]));
