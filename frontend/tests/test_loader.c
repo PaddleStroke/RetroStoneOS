@@ -707,9 +707,10 @@ int main(int argc, char **argv)
 		gl = games_load("psx", romdir, cache, NULL, &gs);
 		CHECK(gl && gl->n == 300 && gs.from_cache, "and from the scan cache (%d, cache %d)", gl ? gl->n : -1,
 		      gs.from_cache);
-		copied_from_pc("many/psx/Game 299", "Added.chd");
 		ui_alive_set(alive);
 		g_alive = 0;
+		CHECK(gl && !games_changed(gl), "nothing changed: every folder is looked at");
+		copied_from_pc("many/psx/Game 299", "Added.chd");
 		CHECK(gl && games_changed(gl), "a game added to the last folder is noticed");
 		CHECK(g_alive >= 300, "the watchdog is kept alive from folder to folder (%d times)", g_alive);
 		ui_alive_set(NULL);
