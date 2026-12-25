@@ -2237,13 +2237,14 @@ static bool save_name_used_in(const char *dir, int depth, const char *self, cons
 		snprintf(stem, sizeof(stem), "%s", de->d_name);
 		if ((dot = strrchr(stem, '.')) && dot != stem)
 			*dot = 0;
-		if (!strcmp(stem, game)) {
+		/* (exFAT: Zelda.srm and zelda.srm are the same file) */
+		if (!strcasecmp(stem, game)) {
 			found = true;
-		} else if (dot && !strcasecmp(dot + 1, "zip") && now_ms() < zip_until) {
+		} else if (dot && (strcasecmp(dot + 1, "zip") || now_ms() < zip_until)) {
 			char inner[256];
 
 			host_game_name(core_path, p, inner, sizeof(inner));
-			found = !strcmp(inner, game);
+			found = !strcasecmp(inner, game);
 		}
 		if (found)
 			snprintf(other, on, "%s", p);

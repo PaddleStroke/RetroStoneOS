@@ -229,6 +229,17 @@ run "wait:300 a wait:500 down expect:game=Echo select wait:300 down down down do
 t "the run" [ $? = 0 ]
 t "Echo.nes deleted from the card, Echo.srm kept for the copy on the M.2 drive" sh -c "[ ! -e '$W/data/roms/nes/Echo.nes' ] && \
 	[ -s '$W/data/saves/nes/Echo.srm' ] && grep -q 'is also the save name of .*/m2/roms/nes/Echo.nes: kept' '$LOG'"
+
+echo "b2-frontend: the copy is called ECHO.nes: the same save on exFAT, which ignores the case"
+cp "$W/m2/roms/nes/Echo.nes" "$W/data/roms/nes/Echo.nes"
+mv "$W/m2/roms/nes/Echo.nes" "$W/m2/roms/nes/ECHO.nes"
+run "wait:300 a wait:500 down expect:game=E select wait:300 down down down down down down down \
+	expect:|Delete_this_game a wait:300 expect:dialog:Delete_\"Echo.nes\" left expect:|DELETE a wait:300 \
+	expect:dialog:Game_deleted._Its_saves_were_kept a wait:300 term"
+t "the run" [ $? = 0 ]
+t "one deleted, Echo.srm kept for the other" sh -c "[ -s '$W/data/saves/nes/Echo.srm' ] && \
+	[ \$(find '$W/data/roms/nes' '$W/m2/roms/nes' -iname echo.nes | wc -l) = 1 ] && \
+	grep -q 'is also the save name of .*: kept' '$LOG'"
 rm -rf "$W/m2" "$W/run/rsos/libraries" "$W/data/saves/nes/Echo.srm"
 
 echo "b2-frontend: review: frontend.log rotated (to .1) above its cap; game.log emptied above its cap during a game"
