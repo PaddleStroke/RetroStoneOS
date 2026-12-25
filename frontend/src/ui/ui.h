@@ -129,6 +129,10 @@ struct ui_callbacks {
 	 * ask, the default; "always" / "never" decide without asking) and sets
 	 * req->resume. Called just before launch(), with the same req. */
 	bool (*has_resume)(const struct ui_launch *req, void *user);
+	/* Optional (Back up saves, "Last played"): the name the game's saves and
+	 * states go by, when it is not the file's without its extension (that
+	 * of the file inside a zip the host unpacks). NULL: always the file's. */
+	void (*backup_name)(const struct ui_launch *req, char *name, size_t n, void *user);
 	/* Reboot / power off, used when there is no power API (cfg.power).
 	 * NULL: the UI runs /sbin/reboot or /sbin/poweroff. */
 	void (*power)(enum ui_power_action action, void *user);
@@ -140,10 +144,6 @@ struct ui_callbacks {
 	 * deleted and the UI says so. NULL: the UI looks for <ROM stem>.* in
 	 * <data>/saves|states. */
 	int (*game_saves)(const struct ui_launch *req, bool remove, void *user);
-	/* Optional (Rename this game): the name the game's saves and states go
-	 * by: the file's without its extension, or that of the file inside a
-	 * zip the host unpacks. NULL: always the file's. */
-	void (*save_name)(const struct ui_launch *req, char *name, size_t n, void *user);
 	void *user;
 };
 

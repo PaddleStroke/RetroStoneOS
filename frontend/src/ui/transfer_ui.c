@@ -1088,7 +1088,7 @@ static void last_save_name(struct ui *ui, struct backup_ctx *c, const char *rel)
 {
 	struct ui_launch req = { .rom_path = c->last_rom, .system = c->last_sys, .core_path = "" };
 
-	if (!ui->cfg.cb.save_name)
+	if (!ui->cfg.cb.backup_name)
 		return;
 	for (int i = 0; i < ui->nsys; i++) {
 		struct gamelist *gl = ui->sys[i].games;
@@ -1106,7 +1106,7 @@ static void last_save_name(struct ui *ui, struct backup_ctx *c, const char *rel)
 			break;
 		}
 	}
-	ui->cfg.cb.save_name(&req, c->last_save, sizeof(c->last_save), ui->cfg.cb.user);
+	ui->cfg.cb.backup_name(&req, c->last_save, sizeof(c->last_save), ui->cfg.cb.user);
 }
 
 static void backup_open(struct ui *ui, enum transfer_backup_mode mode, const char *mp, const char *label)
