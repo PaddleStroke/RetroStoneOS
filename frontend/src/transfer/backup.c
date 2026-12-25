@@ -401,7 +401,7 @@ static bool bk_fatal(int e)
 
 static int copy_one(int folderfd, const struct bk_item *it, struct bk_run *r, volatile int *cancel)
 {
-	char dir[TRANSFER_PATH_MAX], base[256];
+	char dir[TRANSFER_PATH_MAX], base[TR_NAME_SIZE];
 	struct tr_sink sink;
 	struct stat st;
 	int sfd, dfd, e;

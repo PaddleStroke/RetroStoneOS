@@ -74,7 +74,8 @@ int transfer_relpath_check(const char *rel);
 /*
  * Makes a name found on a stick acceptable for exFAT/Windows: invalid
  * characters become '_', trailing dots and spaces are dropped. Returns 0
- * and writes out, or -EINVAL if nothing usable is left (e.g. "..").
+ * and writes out, -EINVAL if nothing usable is left (e.g. "..") or
+ * -ENAMETOOLONG if it does not fit in out (never cut).
  */
 int transfer_name_sanitize(const char *in, char *out, size_t n);
 
