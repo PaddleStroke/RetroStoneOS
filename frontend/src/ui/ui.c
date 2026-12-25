@@ -306,7 +306,7 @@ static void update_cache_dir(struct ui *ui)
 	img_set_cache_dir(p);
 	/* the first frame opens its images there: one read instead of ~64
 	 * per folder level (fswarm.h) */
-	fswarm((const char *const[]){ p }, 1, 0, NULL);
+	fswarm((const char *const[]){ p }, 1, FSW_TRY, NULL);
 }
 
 static void select_theme(struct ui *ui, const char *name)

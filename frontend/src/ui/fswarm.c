@@ -521,6 +521,8 @@ int fswarm(const char *const *paths, int n, unsigned flags, struct fswarm_stats 
 
 	memset(&w, 0, sizeof(w));
 	while (pthread_mutex_trylock(&g_lock)) {   /* the loader thread's, for seconds */
+		if ((flags & FSW_TRY) && ui_now_us() - t0 > 100000)
+			return 0;       /* the kernel reads them */
 		if (ui_now_us() - t0 < UI_ALIVE_WAIT_US)
 			ui_alive();
 		usleep(2000);

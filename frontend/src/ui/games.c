@@ -649,7 +649,8 @@ static void warm_dirs(const char *const *dirs, int n, struct arena *a)
 		if (!k)
 			parents[np++] = arena_printf(a, "%.*s", (int)l, dirs[i]);
 	}
-	fswarm(parents, np, FSW_CHILDREN, NULL);
+	/* a system of a few folders does not wait seconds for a big one's */
+	fswarm(parents, np, FSW_CHILDREN | (n <= 32 ? FSW_TRY : 0), NULL);
 }
 
 static struct gamelist *cache_load(const char *cache_dir, const char *system,
