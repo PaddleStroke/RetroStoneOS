@@ -859,13 +859,49 @@ static void net_job(struct ui *ui, int which, bool on)
 	ui_toastf(ui, "%s", _(msg[on ? 1 : 0][which]));
 }
 
+/* wpa_supplicant reads its file only when it starts ("wifi on" leaves a
+ * running one alone): off and on again. Does nothing while WiFi is off.
+ * -n: the setting stays on meanwhile. "wifi on" takes about 10 s without a
+ * connection (udhcpc: a new name still with the old password), and a password
+ * entered in that time must restart WiFi too. */
+static void wifi_restart(struct ui *ui)
+{
+	const char *argv[] = { "/bin/sh", "-c", "", NULL };
+	char cmd[1024];
+
+	if (!settings_get_bool(ui->settings, "wifi", false))
+		return;
+	snprintf(cmd, sizeof(cmd), "%s -n wifi off; %s wifi on || { %s wifi off; exit 1; }",
+		 ui->cfg.net_helper, ui->cfg.net_helper, ui->cfg.net_helper);
+	argv[2] = cmd;
+	if (hw_job_start(argv, JOB_WIFI) > 0)
+		ui->net_busy[0] = true;
+}
+
 static void ssid_done(struct ui *ui, const char *text, bool ok, void *user)
 {
-	char psk[128] = "";
+	char psk[128] = "", old[64];
 
 	(void)user;
 	if (!ok)
 		return;
+	hw_read_wpa_ssid(ui->cfg.wpa_conf, old, sizeof(old));
+	/* the same name again: the file (perhaps made by hand, with more
+	 * networks) and the connection stay as they are */
+	if (text[0] && !strcmp(text, old))
+		return;
+	if (!text[0]) {
+		/* no name, no network: the file goes, with its password */
+		if (unlink(ui->cfg.wpa_conf) == 0)
+			wifi_restart(ui);
+		else if (errno != ENOENT)
+			ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
+		return;
+	}
+	if (strlen(text) > HW_SSID_MAX) {
+		message_open(ui, _("A WiFi network name has at most 32 characters (accents count double)."));
+		return;
+	}
 	/* keep the password when only the network name changes */
 	{
 		char *buf = file_read(ui->cfg.wpa_conf, NULL);
@@ -886,8 +922,8 @@ static void ssid_done(struct ui *ui, const char *text, bool ok, void *user)
 	}
 	if (hw_write_wpa(ui->cfg.wpa_conf, text, psk) < 0)
 		ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
-	else if (settings_get_bool(ui->settings, "wifi", false))
-		net_job(ui, 0, true);
+	else
+		wifi_restart(ui);
 }
 
 static void psk_done(struct ui *ui, const char *text, bool ok, void *user)
@@ -910,17 +946,7 @@ static void psk_done(struct ui *ui, const char *text, bool ok, void *user)
 		ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
 		return;
 	}
-	/* restart WiFi so wpa_supplicant reads the new file */
-	if (settings_get_bool(ui->settings, "wifi", false)) {
-		const char *argv[] = { "/bin/sh", "-c", "", NULL };
-		char cmd[512];
-
-		snprintf(cmd, sizeof(cmd), "%s wifi off; %s wifi on", ui->cfg.net_helper,
-			 ui->cfg.net_helper);
-		argv[2] = cmd;
-		if (hw_job_start(argv, JOB_WIFI) > 0)
-			ui->net_busy[0] = true;
-	}
+	wifi_restart(ui);
 	ui_toastf(ui, "%s", _("WiFi password saved"));
 }
 
@@ -1070,7 +1096,9 @@ void screens_job_done(struct ui *ui, const struct hw_job_result *r)
 			{ N_("WiFi on"), N_("Ethernet on"), N_("Bluetooth on") },
 		};
 
-		ui->net_busy[i] = false;
+		/* a second restart may still run (name, then password): switched
+		 * off now, its "wifi on" would switch WiFi on again */
+		ui->net_busy[i] = hw_job_tag_running(r->tag);
 		settings_reload(ui->settings);
 		if (r->status == 0 && i < 2 && !settings_get_bool(ui->settings, g_net_names[i], false))
 			transfer_network_off(ui);

@@ -29,7 +29,9 @@ bool hw_env_has_overlay(const char *env_path, const char *name);
  * filesystem read-write for the write if it is read-only. 0 or -errno. */
 int hw_env_set_overlay(const char *env_path, const char *name, bool on);
 
-/* Writes a wpa_supplicant.conf for one network (psk "" = open network). */
+#define HW_SSID_MAX 32     /* bytes: wpa_supplicant refuses the file above */
+/* Writes a wpa_supplicant.conf for one network (psk "" = open network). The
+ * name must not be empty: with "" an open network is any open network. */
 int hw_write_wpa(const char *path, const char *ssid, const char *psk);
 /* Reads back the SSID of that file ("" if none). */
 void hw_read_wpa_ssid(const char *path, char *ssid, size_t n);
@@ -49,6 +51,7 @@ struct hw_job_result {
 int hw_job_start(const char *const argv[], int tag);
 /* Non-blocking: returns one finished job, if any. */
 bool hw_job_poll(struct hw_job_result *r);
+bool hw_job_tag_running(int tag);
 int hw_jobs_running(void);
 
 /* True if a non-loopback interface has an IPv4 address (copied to addr). */
