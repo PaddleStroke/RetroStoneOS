@@ -186,6 +186,24 @@ check "(review) resume: the stamp says it finished: not formatted again, exit 0"
 check "marker cleared" "[ -z \"\$(marker)\" ]"
 cleanup
 
+echo "== C4: a power cut may find the stamp only with all the files on the card =="
+make_card $BIG
+seed_files
+run_dp RSOS_TEST_HANG=before_stamp:6 > /dev/null & dp=$!
+i=0
+while ! grep -qs 'stopping 6 s at before_stamp' "$W/out.txt" && [ $i -lt 600 ]; do sleep 0.1; i=$((i + 1)); done
+cp --sparse=always "$W/card.img" "$W/cut.img"   # what has reached the card by now
+wait $dp; rc=$?
+check "converted, exit 0" "[ $rc -eq 0 ] && seed_ok"
+cleanup
+LOOP=$(losetup -P -f --show "$W/cut.img"); sleep 1
+mkdir -p "$W/mnt"; mount -t exfat -o ro "${LOOP}p1" "$W/mnt"
+(cd "$W/mnt" && find . -type f | sort | while read f; do md5sum "$f"; done) > "$W/sums.txt"
+check "before the stamp is written every restored file is on the card" "[ ! -e $W/mnt/rsos/.conversion-done ] && seed_ok"
+umount "$W/mnt"
+cleanup
+rm -f "$W/cut.img"
+
 echo "== C3 (review): the marker cannot be cleared; the user writes to /data; the next boot keeps it all =="
 make_card $BIG
 seed_files
