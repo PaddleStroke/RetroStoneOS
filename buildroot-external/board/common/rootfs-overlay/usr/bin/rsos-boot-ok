@@ -200,8 +200,13 @@ fe=
 for p in $(pidof rsos-frontend); do
 	[ -z "$fe" ] || [ "$p" -lt "$fe" ] && fe=$p
 done
+# (None: it crashed right after it started us. Its next instance runs us again.)
+[ -n "$fe" ] || {
+	msg "no frontend runs any more, not confirming"
+	exit 1
+}
 same_menu() {
-	[ -z "$fe" ] || kill -0 "$fe" 2> /dev/null && return 0
+	kill -0 "$fe" 2> /dev/null && return 0
 	msg "the frontend restarted, not confirming (its new instance starts over)"
 	return 1
 }

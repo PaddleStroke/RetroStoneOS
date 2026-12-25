@@ -181,6 +181,15 @@ wait $WP2; rc2=$?
 check "never confirmed" "[ $rc -ne 0 ] && [ $rc2 -ne 0 ] && [ \"\$(get rsos_ok)\" = 0 ] && [ \"\$(cat $W/run/boot-state)\" = pending ]"
 sleep 1000 & FE=$!; echo $FE > "$W/fe.pid"
 
+echo "== wait mode: the menu crashed before the waiter looked it up"
+env_init rsos_slot=b rsos_ok=0 rsos_tries=2
+echo pending > "$W/run/boot-state"
+: > "$W/run/net-applied"
+rm -f "$W/fe.pid"
+bo "rsos.slot=b rsos.boot=pending"; rc=$?
+check "not confirmed" "[ $rc -ne 0 ] && [ \"\$(get rsos_ok)\" = 0 ] && [ \"\$(cat $W/run/boot-state)\" = pending ]"
+echo $FE > "$W/fe.pid"
+
 echo "== wait mode in charge mode: waits beyond 120 s for the user to leave it"
 env_init rsos_slot=a rsos_ok=1 rsos_tries=0 rsos_fails=1
 echo pending > "$W/run/boot-state"
