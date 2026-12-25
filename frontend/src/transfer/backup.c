@@ -15,6 +15,8 @@
  * leaves only complete files; the partial one is removed. Two markers are
  * (re)written at the end: .rsos-backup (console id, dates: how the import
  * recognises the folder) and RetroStone2-backup.txt (the same for humans).
+ * The copy is only DONE, and the markers "complete", when the last flushes
+ * worked and every folder of the console could be read.
  * The UI remounts the stick read-write only around the copy
  * (transfer_usb_remount).
  */
@@ -47,6 +49,7 @@ struct bk_item {
 	uint8_t cat;
 	uint8_t state;       /* BK_NEW / BK_SAME / BK_CHANGED against the stick */
 	bool big;            /* over the FAT32 limit on a FAT32 stick */
+	int err;             /* -errno: a folder (or file) that could not be read, src = "" */
 };
 
 struct transfer_backup {
@@ -115,19 +118,16 @@ static uint8_t compare_dst(const char *dst, const struct bk_item *it)
 	return dt >= -2 && dt <= 2 ? BK_SAME : BK_CHANGED;
 }
 
-static int bk_add(struct transfer_backup *b, const char *src, const char *rel, const struct stat *st,
-		  int cat)
+static struct bk_item *bk_new_item(struct transfer_backup *b, const char *src, const char *rel, int cat)
 {
-	struct transfer_backup_info *in = &b->info;
 	struct bk_item *it;
-	uint64_t size = (uint64_t)st->st_size;
 
 	if (b->n == b->cap) {
 		int cap = b->cap ? b->cap * 2 : 256;
 		struct bk_item *n = realloc(b->items, sizeof(*n) * (size_t)cap);
 
 		if (!n)
-			return -ENOMEM;
+			return NULL;
 		b->items = n;
 		b->cap = cap;
 	}
@@ -138,26 +138,51 @@ static int bk_add(struct transfer_backup *b, const char *src, const char *rel, c
 	if (!it->src || !it->rel) {
 		free(it->src);
 		free(it->rel);
-		return -ENOMEM;
+		return NULL;
 	}
+	it->cat = (uint8_t)cat;
+	it->state = BK_NEW;
+	b->n++;
+	return it;
+}
+
+static int bk_add(struct transfer_backup *b, const char *src, const char *rel, const struct stat *st,
+		  int cat)
+{
+	struct transfer_backup_info *in = &b->info;
+	struct bk_item *it = bk_new_item(b, src, rel, cat);
+	uint64_t size = (uint64_t)st->st_size;
+
+	if (!it)
+		return -ENOMEM;
 	it->size = size;
 	it->mtime_s = st->st_mtim.tv_sec;
 	it->mtime_ns = st->st_mtim.tv_nsec;
-	it->cat = (uint8_t)cat;
 	it->big = in->fat32 && size > TRANSFER_FAT32_MAX;
-	it->state = BK_NEW;
 	if (!it->big && in->exists) {
 		char dst[TRANSFER_PATH_MAX * 2];
 
 		if (tr_snprintf(dst, sizeof(dst), "%s/%s/%s", in->stick_root, in->folder, rel) == 0)
 			it->state = compare_dst(dst, it);
 	}
-	b->n++;
 	in->files[cat]++;
 	in->bytes[cat] += size;
 	if (it->big && in->nbig < 8)
 		tr_strlcpy(in->big[in->nbig], rel, sizeof(in->big[0]));
 	in->nbig += it->big;
+	return 0;
+}
+
+/* A folder or file of the console that cannot be read: an item to copy that
+ * will fail, so the menu never says "up to date" nor the copy "complete". */
+static int bk_unreadable(struct transfer_backup *b, const char *rel, int cat, int err)
+{
+	struct bk_item *it = bk_new_item(b, "", rel, cat);
+
+	if (!it)
+		return -ENOMEM;
+	it->err = err;
+	tr_log("backup scan: %s cannot be read: %s", rel, strerror(-err));
 	return 0;
 }
 
@@ -167,22 +192,29 @@ static int bk_walk(struct transfer_backup *b, const char *dir, const char *rel, 
 	struct dirent *de;
 	int r = 0;
 
-	if (depth > BK_DEPTH || !(d = opendir(dir)))
-		return 0;
-	while ((de = readdir(d)) && r == 0) {
+	if (depth > BK_DEPTH)
+		return bk_unreadable(b, rel, cat, -ELOOP);
+	if (!(d = opendir(dir)))
+		return errno == ENOENT ? 0 : bk_unreadable(b, rel, cat, -errno);
+	while (r == 0 && (errno = 0, de = readdir(d))) {
 		char src[TRANSFER_PATH_MAX], nrel[TRANSFER_PATH_MAX];
 		struct stat st;
 
 		/* dotfiles (our own .rsos-part temp files included) and junk */
-		if (tr_is_junk(de->d_name) ||
-		    tr_snprintf(src, sizeof(src), "%s/%s", dir, de->d_name) < 0 ||
-		    tr_snprintf(nrel, sizeof(nrel), "%s/%s", rel, de->d_name) < 0 || lstat(src, &st) < 0)
+		if (tr_is_junk(de->d_name))
 			continue;
-		if (S_ISDIR(st.st_mode))
+		if (tr_snprintf(src, sizeof(src), "%s/%s", dir, de->d_name) < 0 ||
+		    tr_snprintf(nrel, sizeof(nrel), "%s/%s", rel, de->d_name) < 0)
+			r = bk_unreadable(b, rel, cat, -ENAMETOOLONG);
+		else if (lstat(src, &st) < 0)
+			r = errno == ENOENT ? 0 : bk_unreadable(b, nrel, cat, -errno);
+		else if (S_ISDIR(st.st_mode))
 			r = bk_walk(b, src, nrel, cat, depth + 1);
 		else if (S_ISREG(st.st_mode))
 			r = bk_add(b, src, nrel, &st, cat);
 	}
+	if (r == 0 && errno)
+		r = bk_unreadable(b, rel, cat, -errno);
 	closedir(d);
 	return r;
 }
@@ -266,21 +298,43 @@ static const char *base_name(const char *p)
 	return s ? s + 1 : p;
 }
 
-/* rel starts with "<dir>/<system>/<stem>." (case-insensitive: exFAT) */
-static bool game_file(const char *rel, const char *dir, const char *sys, const char *stem)
+/* file is "<name>.*" (case-insensitive: exFAT); l: the length of name */
+static bool named(const char *file, const char *name, size_t l)
 {
-	char pre[400];
+	return l && !strncasecmp(file, name, l) && file[l] == '.';
+}
 
-	snprintf(pre, sizeof(pre), "%s/%s/%s.", dir, sys, stem);
-	return !strncasecmp(rel, pre, strlen(pre));
+/* Is the item of the one game (o->game_rom), as far as its file name goes?
+ * The host's name for it, or the ROM's own stem. */
+static bool game_name(const char *file, const struct transfer_backup_opts *o)
+{
+	const char *rb = base_name(o->game_rom), *dot = strrchr(rb, '.');
+
+	return named(file, o->save_name, strlen(o->save_name)) ||
+	       named(file, rb, dot && dot != rb ? (size_t)(dot - rb) : strlen(rb));
+}
+
+/* The item is in "<dir>/<system><suffix>/" and of the game; or it is that
+ * folder, or one above it, which could not be read. */
+static bool game_item(const struct bk_item *it, const char *dir, const char *suffix,
+		      const struct transfer_backup_opts *o)
+{
+	char pre[100];
+	size_t l;
+
+	snprintf(pre, sizeof(pre), "%s/%s%s/", dir, o->game_system, suffix);
+	l = strlen(it->rel);
+	if (it->err && l < strlen(pre) && pre[l] == '/' && !strncasecmp(it->rel, pre, l))
+		return true;
+	l = strlen(pre);
+	return !strncasecmp(it->rel, pre, l) && game_name(it->rel + l, o);
 }
 
 /* Is the item part of this copy? */
 static bool selected(const struct bk_item *it, const struct transfer_backup_opts *o)
 {
-	char stem[256], cz[64];
-	const char *rb, *dot, *r;
-	size_t sl;
+	static const char opts[] = "rsos/coreopts";
+	const char *r;
 
 	if (!in_mode(it->cat, o->mode))
 		return false;
@@ -290,25 +344,18 @@ static bool selected(const struct bk_item *it, const struct transfer_backup_opts
 		return false;
 	if (!o->game_rom[0])
 		return true;                          /* every game */
-	/* one game: the host names its files after the ROM's stem */
-	rb = base_name(o->game_rom);
-	dot = strrchr(rb, '.');
-	sl = dot && dot != rb ? (size_t)(dot - rb) : strlen(rb);
-	if (sl == 0 || sl >= sizeof(stem))
-		return false;
-	memcpy(stem, rb, sl);
-	stem[sl] = 0;
+	/* one game: saves/<system>/<name>.*, states/<system>/<name>.* */
 	if (it->cat == TRANSFER_BK_SAVES)
-		return game_file(it->rel, "saves", o->game_system, stem) ||
-		       game_file(it->rel, "states", o->game_system, stem);
-	/* settings: rsos/coreopts/<core>/<stem>.ini, rsos/remaps/<system>[-cz]/<stem>.ini */
-	snprintf(cz, sizeof(cz), "%s-cz", o->game_system);
-	if (game_file(it->rel, "rsos/remaps", o->game_system, stem) ||
-	    game_file(it->rel, "rsos/remaps", cz, stem))
+		return game_item(it, "saves", "", o) || game_item(it, "states", "", o);
+	/* settings: rsos/remaps/<system>[-cz]/<name>.ini, rsos/coreopts/<core>/<name>.ini */
+	if (game_item(it, "rsos/remaps", "", o) || game_item(it, "rsos/remaps", "-cz", o))
 		return true;
-	if (strncmp(it->rel, "rsos/coreopts/", 14) || !(r = strchr(it->rel + 14, '/')))
+	if (strncmp(it->rel, opts, sizeof(opts) - 1))
 		return false;
-	return !strchr(r + 1, '/') && !strncasecmp(r + 1, stem, sl) && r[1 + sl] == '.';
+	r = it->rel[sizeof(opts) - 1] ? strchr(it->rel + sizeof(opts), '/') : NULL;
+	if (!r)
+		return it->err != 0;                  /* the folder of a core, unreadable */
+	return !strchr(r + 1, '/') && game_name(r + 1, o);
 }
 
 void transfer_backup_totals(const struct transfer_backup *b, const struct transfer_backup_opts *o,
@@ -470,14 +517,18 @@ static void console_id(const char *data_root, char *out, size_t n)
 	tr_strlcpy(out, id, n);
 }
 
-static void write_text(int dirfd, const char *name, const char *text)
+static int write_text(int dirfd, const char *name, const char *text)
 {
 	struct tr_sink s;
+	int e = tr_sink_open(&s, dirfd, name);
 
-	if (tr_sink_open(&s, dirfd, name) < 0)
-		return;
-	if (tr_sink_write(&s, text, strlen(text)) < 0 || tr_sink_commit(&s, -1, 0, false) < 0)
+	if (e < 0)
+		return e;
+	if ((e = tr_sink_write(&s, text, strlen(text))) < 0) {
 		tr_sink_abort(&s);
+		return e;
+	}
+	return tr_sink_commit(&s, -1, 0, false);
 }
 
 /* "key=value" lines of the old marker */
@@ -504,15 +555,22 @@ static void fmt_when(long long t, char *out, size_t n)
 	strftime(out, n, "%Y-%m-%d %H:%M", &tm);
 }
 
-static void write_markers(int folderfd, const struct transfer_backup *b, const struct transfer_backup_opts *o,
-			  const struct transfer_progress *pr, const char *status)
+/* 0, or the -errno of the first marker that could not be written */
+static int write_markers(int folderfd, const struct transfer_backup *b, const struct transfer_backup_opts *o,
+			 const struct transfer_progress *pr)
 {
+	char status[48];
 	char text[1800], old[1024] = "\n", ver[128] = "RetroStoneOS", sz[32], id[32], w1[32], w2[32];
 	long long created, games, saves, now = (long long)time(NULL);
 	FILE *f = fopen("/etc/rsos-version", "re");
 	size_t n = 0;
-	int fd;
+	int fd, e, e2;
 
+	if (pr->state == TRANSFER_DONE && pr->failed)
+		snprintf(status, sizeof(status), "INCOMPLETE (%d failed)", pr->failed);
+	else
+		snprintf(status, sizeof(status), "%s", pr->state == TRANSFER_DONE ? "complete" :
+			 pr->state == TRANSFER_CANCELLED ? "INCOMPLETE (cancelled)" : "INCOMPLETE (stopped)");
 	if (f) {
 		if (fgets(ver, sizeof(ver), f))
 			ver[strcspn(ver, "\r\n")] = 0;
@@ -542,7 +600,7 @@ static void write_markers(int folderfd, const struct transfer_backup *b, const s
 		 "last=%s\nstatus=%s\n",
 		 id, created, now, games, saves, o->mode == TRANSFER_EXPORT_GAMES ? "export games" : "back up saves",
 		 status);
-	write_text(folderfd, TRANSFER_BACKUP_MARKER, text);
+	e = write_text(folderfd, TRANSFER_BACKUP_MARKER, text);
 	/* the same for humans; CRLF for Windows Notepad */
 	tr_fmt_bytes(pr->bytes_done, sz, sizeof(sz));
 	fmt_when(games, w1, sizeof(w1));
@@ -562,7 +620,36 @@ static void write_markers(int folderfd, const struct transfer_backup *b, const s
 				      b->info.big[i]);
 	snprintf(text + n, sizeof(text) - n,
 		 "\r\nTo restore: plug this drive into a RetroStone2 and choose \"Import games\".\r\n");
-	write_text(folderfd, MARKER_TXT, text);
+	e2 = write_text(folderfd, MARKER_TXT, text);
+	return e ? e : e2;
+}
+
+/* A flush at the end of the copy: 0 or -errno. "Not supported" is no
+ * failure; a drive that turned read-only did so after a write error. */
+static int flush_result(int e)
+{
+	return e == -EINVAL || e == -EOPNOTSUPP || e == -ENOSYS ? 0 : e == -EROFS ? -EIO : e;
+}
+
+/* How the copy ended, for the menu. */
+static void set_result(struct transfer_progress *pr, int fatal)
+{
+	pr->err = fatal;
+	if (fatal == -ECANCELED) {
+		pr->state = TRANSFER_CANCELLED;
+	} else if (fatal) {
+		pr->state = TRANSFER_FAILED;
+		if (fatal == -ENOSPC || fatal == -EDQUOT)
+			snprintf(pr->errmsg, sizeof(pr->errmsg), "The USB drive is full");
+		else if (fatal == -EROFS)
+			snprintf(pr->errmsg, sizeof(pr->errmsg), "The USB drive is read-only");
+		else if (fatal == -EIO || fatal == -ENODEV || fatal == -ENXIO || fatal == -ENOTCONN)
+			snprintf(pr->errmsg, sizeof(pr->errmsg), "Write error: was the USB drive removed?");
+		else
+			snprintf(pr->errmsg, sizeof(pr->errmsg), "%s", strerror(-fatal));
+	} else {
+		pr->state = TRANSFER_DONE;
+	}
 }
 
 static int run_backup(struct transfer_backup *b, const struct transfer_backup_opts *o, struct bk_run *r,
@@ -572,7 +659,7 @@ static int run_backup(struct transfer_backup *b, const struct transfer_backup_op
 	struct transfer_progress *pr = r->pr;
 	struct transfer_backup_totals t;
 	char a[32];
-	int stickfd, folderfd = -1, fatal = 0, cpe;
+	int stickfd, folderfd = -1, fatal = 0, flush = 0, cpe;
 
 	memset(pr, 0, sizeof(*pr));
 	pr->state = TRANSFER_RUNNING;
@@ -626,20 +713,20 @@ static int run_backup(struct transfer_backup *b, const struct transfer_backup_op
 			/* the next file to copy is read ahead while this one is flushed */
 			int j = i + 1;
 
-			while (j < b->n && (!selected(&b->items[j], o) || b->items[j].big ||
+			while (j < b->n && (!selected(&b->items[j], o) || b->items[j].big || b->items[j].err ||
 					    b->items[j].state == BK_SAME))
 				j++;
 			tr_copier_hint_next(&r->cp, j < b->n ? b->items[j].src : NULL, j < b->n ? b->items[j].size : 0);
 		}
 		tr_group_step(&r->grp, &r->cp, what, it->rel);
-		e = copy_one(folderfd, it, r, cancel);
+		e = it->err ? it->err : copy_one(folderfd, it, r, cancel);
 		if (e == 0) {
 			pr->copied++;
 			pr->replaced += it->state == BK_CHANGED;
 			if (pr->ncopied_names < 6)
 				tr_strlcpy(pr->copied_names[pr->ncopied_names++], it->rel,
 					   sizeof(pr->copied_names[0]));
-		} else if (e == -ECANCELED || bk_fatal(e)) {
+		} else if (!it->err && (e == -ECANCELED || bk_fatal(e))) {
 			fatal = e;
 			break;
 		} else {
@@ -652,36 +739,32 @@ static int run_backup(struct transfer_backup *b, const struct transfer_backup_op
 	}
 done:
 	if (r->cp.buf) {
+		flush = flush_result(tr_copier_sync_dir(&r->cp));    /* the last folder's names */
 		tr_group_end(&r->grp, &r->cp);
 		tr_copier_free(&r->cp);
 	}
 	pr->current[0] = 0;
-	pr->err = fatal;
-	if (fatal == -ECANCELED) {
-		pr->state = TRANSFER_CANCELLED;
-	} else if (fatal) {
-		pr->state = TRANSFER_FAILED;
-		if (fatal == -ENOSPC || fatal == -EDQUOT)
-			snprintf(pr->errmsg, sizeof(pr->errmsg), "The USB drive is full");
-		else if (fatal == -EROFS)
-			snprintf(pr->errmsg, sizeof(pr->errmsg), "The USB drive is read-only");
-		else if (fatal == -EIO || fatal == -ENODEV || fatal == -ENXIO || fatal == -ENOTCONN)
-			snprintf(pr->errmsg, sizeof(pr->errmsg), "Write error: was the USB drive removed?");
-		else
-			snprintf(pr->errmsg, sizeof(pr->errmsg), "%s", strerror(-fatal));
-	} else {
-		pr->state = TRANSFER_DONE;
-	}
+	/* On FAT the names of all the files may wait for this one: a stick pulled
+	 * before it holds none of them. */
+	if (folderfd >= 0 && !flush && syncfs(folderfd) < 0)
+		flush = flush_result(-errno);
+	set_result(pr, fatal ? fatal : flush);
 	if (folderfd >= 0) {
-		write_markers(folderfd, b, o, pr, pr->state == TRANSFER_DONE ? "complete" :
-			      pr->state == TRANSFER_CANCELLED ? "INCOMPLETE (cancelled)" : "INCOMPLETE (stopped)");
-		syncfs(folderfd);
+		flush = flush_result(write_markers(folderfd, b, o, pr));
+		if (syncfs(folderfd) < 0 && !flush)
+			flush = flush_result(-errno);
+		if (fsync(stickfd) < 0 && !flush)
+			flush = flush_result(-errno);
+		if (flush && pr->state == TRANSFER_DONE) {
+			set_result(pr, flush);
+			write_markers(folderfd, b, o, pr);        /* not "complete", if it still can */
+			syncfs(folderfd);
+		}
 		close(folderfd);
 	}
-	if (stickfd >= 0) {
-		fsync(stickfd);
+	fatal = pr->err;
+	if (stickfd >= 0)
 		close(stickfd);
-	}
 	pr->eta_s = 0;
 	bk_report(r, true);
 	{

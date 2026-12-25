@@ -229,6 +229,23 @@ RSOS_TEST_GAME_LOG_CAP=1500 RSOS_TESTCORE=slow run "wait:300 a wait:500 a wait:3
 t "the run" [ $? = 0 ]
 t "game.log emptied while the game ran" grep -q 'game log over 1 KB while the game runs: emptied' "$LOG"
 
+echo "b2-frontend: Back up saves > Last played: a zip whose save is named after the file in it"
+# "Zoom.zip" with "inside.nes" (stored; the checksum is that of the 4 bytes)
+printf 'PK\003\004\012\0\0\0\0\0\0\0\0\0\324\110\052\100\004\0\0\0\004\0\0\0\012\0\0\0inside.nesNES\032' > \
+	"$W/data/roms/nes/Zoom.zip"
+printf 'PK\001\002\012\0\012\0\0\0\0\0\0\0\0\0\324\110\052\100\004\0\0\0\004\0\0\0\012\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0\0inside.nesPK\005\006\0\0\0\0\001\0\001\0\070\0\0\0\054\0\0\0\0\0' \
+	>> "$W/data/roms/nes/Zoom.zip"
+run "wait:300 a wait:500 up expect:game=Zoom a wait:2500 term"
+t "the game made saves/nes/inside.srm" [ -s "$W/data/saves/nes/inside.srm" ]
+sh "$HERE/tests/fake-usb-stick.sh" "$W" sda STICK
+run "wait:1500 plug:sda wait:1500 expect:dialog:USB_drive down expect:|BACK_UP_SAVES a wait:2000 \
+	expect:menu:Back_up_saves_to_STICK|Back_up up up up up expect:|Games right wait:300 \
+	down down down down expect:|Back_up a wait:2000 expect:dialog:Copied right a wait:500 term"
+t "the run" [ $? = 0 ]
+t "that game's save is on the drive, no other" sh -c "cmp '$W/data/saves/nes/inside.srm' \
+	'$W/sticks/sda1/RetroStone2/saves/nes/inside.srm' && [ \$(ls '$W/sticks/sda1/RetroStone2/saves/nes' | wc -l) = 1 ]"
+rm -rf "$W/sys/block/sda" "$W/sticks" "$W/data/roms/nes/Zoom.zip"
+
 echo "b2-frontend: review: /data unreadable: the storage screen instead of the menu; format (confirmed) then reboot"
 printf 'unmountable exfat\n' > "$W/run/rsos/data-problem"
 mkdir -p "$W/usr/libexec/rsos"
