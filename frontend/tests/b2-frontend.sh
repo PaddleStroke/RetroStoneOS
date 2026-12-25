@@ -338,6 +338,7 @@ echo "b2-frontend: Delete a zip: the saves named after the game in it go, not th
 	printf '\000\200\001\000\000\000\000Zelda.nesPK\005\006\000\000\000\000\001\000\001\0007\000\000\0000'
 	printf '\000\000\000\000\000'
 } > "$W/data/roms/nes/Zip.zip"
+printf 'PATCH' > "$W/data/roms/nes/Zelda.ips"          # no other game
 printf 'SRAM' > "$W/data/saves/nes/Zelda.srm"
 printf 'SRAM' > "$W/data/saves/nes/Zip.srm"
 run "wait:300 a wait:500 up expect:game=Zip select wait:300 down down down down down down down \
@@ -346,7 +347,7 @@ run "wait:300 a wait:500 up expect:game=Zip select wait:300 down down down down 
 t "the run" [ $? = 0 ]
 t "Zelda.srm deleted with Zip.zip, Zip.srm kept" sh -c "cd '$W/data' && [ ! -e roms/nes/Zip.zip ] && \
 	[ ! -e saves/nes/Zelda.srm ] && [ -e saves/nes/Zip.srm ]"
-rm -f "$W/data/roms/nes/Zip.zip" "$W/data/saves/nes/"Z*
+rm -f "$W/data/roms/nes/Zip.zip" "$W/data/roms/nes/Zelda.ips" "$W/data/saves/nes/"Z*
 
 echo "b2-frontend: Delete a game that is also on another disk (Pro: the M.2 library): its saves are kept"
 printf 'NES\032Echo' > "$W/data/roms/nes/Echo.nes"
