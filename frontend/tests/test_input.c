@@ -198,6 +198,8 @@ static void menu_to_game(void)
 	input_set_mode(&r.in, INPUT_MODE_GAME);
 	CHECK(!HELD(&r, 0, IN_A), "the A that closed the menu does not reach the core");
 	CHECK(!HELD(&r, 1, IN_B), "nor a button held on another pad");
+	input_poll(&r.in);
+	CHECK(!r.in.builtin_used, "nor makes the built-in buttons a player's");
 	key(&r, false, BTN_SOUTH, 1);
 	CHECK(HELD(&r, 0, IN_B), "a button pressed in the game counts at once");
 	key(&r, false, BTN_EAST, 0);
