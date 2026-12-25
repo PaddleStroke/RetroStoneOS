@@ -238,6 +238,18 @@ t "the run" [ $? = 0 ]
 t "one of two copies: each has the saves" sh -c "cd '$W/data' && [ \$(find roms/nes -name Zeldaq.nes | wc -l) = 1 ] && \
 	[ \$(find roms/nes -name Zelda.nes | wc -l) = 1 ] && for n in Zelda Zeldaq; do \
 	[ \"\$(cat saves/nes/\$n.srm)\" = SRAM ] && [ \"\$(cat states/nes/\$n.state1)\" = ST ] || exit 1; done"
+rm -f "$W/data/roms/nes/"Zelda* "$W/data/roms/nes/copy/"* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+cp "$W/data/roms/nes/Zelda.nes" "$W/data/roms/nes/copy/Zelda.nes"
+saves Zelda
+ln -s missing "$W/data/states/nes/Zelda.state2"       # cannot be copied, as on a full card
+run "wait:300 a wait:500 up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+	expect:dialog:The_game_could_not_be_renamed term"
+t "the run" [ $? = 0 ]
+t "a copy that fails: not renamed, nothing half copied" sh -c "cd '$W/data' && \
+	[ \$(find roms/nes -name Zelda.nes | wc -l) = 2 ] && [ ! -e saves/nes/Zeldaq.srm ] && \
+	[ -s saves/nes/Zelda.srm ] && [ -s states/nes/Zelda.state1 ]"
+rm -f "$W/data/states/nes/Zelda.state2"
 rm -rf "$W/data/roms/nes/copy"
 rm -f "$W/data/roms/nes/"Zelda* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
 

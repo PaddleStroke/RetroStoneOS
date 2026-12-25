@@ -190,6 +190,8 @@ for g in "Super Mario Bros" "Super Mario Bros. 3"; do
 		printf '%s' "$g" > "$W/data/$f"
 	done
 done
+(cd "$W/data/saves/nes" && printf x > "super mario bros.rtc" && printf x > "Super Mario Bros_save.adf" &&
+	mkdir "Super Mario Bros" && printf x > "Super Mario Bros/prbmsav0.dsg")
 # ENTER: Rename is the 3rd item from the end (then Play time, File)
 pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up expect:|Rename_this_game a wait:300 \
 	type:Mario_1 start wait:500"
@@ -199,6 +201,8 @@ t "its save, backup, states and cover followed" sh -c "cd '$W/data' && for f in 
 	'saves/nes/Mario 1.pure.zip' 'saves/nes/Mario 1.nes.sav' 'states/nes/Mario 1.state1' 'states/nes/Mario 1.state1.png' \
 	'states/nes/Mario 1.state.auto' 'roms/nes/media/covers/Mario 1.jpg'; do \
 	[ \"\$(cat \"\$f\")\" = 'Super Mario Bros' ] || exit 1; done"
+t "so did its save in lower case, the Amiga's save disk, Doom's folder" sh -c "cd '$W/data/saves/nes' && \
+	[ -f 'Mario 1.rtc' ] && [ -f 'Mario 1_save.adf' ] && [ -f 'Mario 1/prbmsav0.dsg' ]"
 t "Super Mario Bros. 3 keeps its own" sh -c "cd '$W/data' && for f in 'saves/nes/Super Mario Bros. 3.srm' \
 	'saves/nes/Super Mario Bros. 3.srm.bak' 'saves/nes/Super Mario Bros. 3.eep' \
 	'saves/nes/Super Mario Bros. 3.eep.bak2' 'saves/nes/Super Mario Bros. 3.pure.zip' \
