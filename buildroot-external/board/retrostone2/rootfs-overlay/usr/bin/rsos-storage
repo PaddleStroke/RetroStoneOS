@@ -427,9 +427,11 @@ save_names() {
 }
 
 put_file() { # <src> <dst>: with its date; a power cut leaves the old or the new file
-	mkdir -p "${2%/*}" && cp -p "$1" "$2.copying" && fsync "$2.copying" &&
-		mv -fT "$2.copying" "$2" && fsync "${2%/*}" && return 0
-	rm -f "$2.copying"
+	# (not "$2.copying": over exFAT's 255 characters with a long name)
+	_tmp=${2%/*}/save.copying
+	mkdir -p "${2%/*}" && cp -p "$1" "$_tmp" && fsync "$_tmp" &&
+		mv -fT "$_tmp" "$2" && fsync "${2%/*}" && return 0
+	rm -f "$_tmp"
 	return 1
 }
 

@@ -67,6 +67,14 @@ merge
 check "both sides' saves are on the card, nothing in old-saves" \
 	'[ "$(files "$C")" = "./saves/nes/Dr. Mario.srm ./saves/nes/It'\''s [!] 100%.srm ./saves/nes/Metroid.srm " ]'
 
+start "the longest name a save can have"
+long=$(printf '%0247d' 0)
+save "$E/saves/nes/$long.srm" $NEWER emmc
+save "$C/saves/nes/$long.srm" $OLDER card
+merge
+rc=$?
+check "copied, the card's kept" '[ $rc = 0 ] && is "$C/saves/nes/$long.srm" emmc && is "$C/old-saves/1/saves/nes/$long.srm" card'
+
 start "a wrong date"
 save "$E/saves/gb/A.srm" 198001010000.00 emmc
 save "$C/saves/gb/A.srm" 198001010000.02 card
@@ -172,7 +180,7 @@ while :; do
 		n=0
 		cut() { # half a file under the temporary name, then nothing more
 			n=$((n + 1))
-			[ $n -le $step ] || { [ -z "$1" ] || { mkdir -p "${1%/*}" && echo half > "$1.copying"; }; exit 9; }
+			[ $n -le $step ] || { [ -z "$1" ] || { mkdir -p "${1%/*}" && echo half > "${1%/*}/save.copying"; }; exit 9; }
 		}
 		put_file() { cut "$2" && real_put_file "$@"; }
 		rm() {
