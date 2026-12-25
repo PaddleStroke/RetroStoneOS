@@ -731,6 +731,22 @@ int main(int argc, char **argv)
 		CHECK(gl && gl->n - extra == 20 && !extra, "20 games, no disc on its own (%d discs listed)", extra);
 		games_free(gl);
 		systems_free();
+
+		/* Neo Geo CD: no core reads .m3u, the discs are the games */
+		dir("nom3u");
+		dir("nom3u/cores");
+		dir("nom3u/neocd");
+		dir("nom3u/neocd/Game");
+		put("nom3u/cores/c_neocd.ini", "[core]\nid = c_neocd\nsystems = neocd\nextensions = chd, cue\n");
+		put("nom3u/neocd/Game/Disc 1.chd", "x");
+		put("nom3u/neocd/Game.m3u", "Game/Disc 1.chd\n");
+		snprintf(p, sizeof(p), "%s/nom3u/cores", W);
+		systems_load_cores(p);
+		snprintf(romdir, sizeof(romdir), "%s/nom3u/neocd", W);
+		gl = games_load("neocd", romdir, NULL, NULL, NULL);
+		CHECK(gl && gl->n == 1, "a playlist the system cannot start hides no disc (%d games)", gl ? gl->n : -1);
+		games_free(gl);
+		systems_free();
 	}
 
 	/* A game renamed to a name gamedb still knew (a deleted game's): the

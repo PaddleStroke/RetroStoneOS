@@ -292,12 +292,14 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 		if (!ext)
 			continue;
 		ext++;
+		if (!systems_ext_ok(sc->system, ext) || arcade_bios(sc->system, de->d_name))
+			continue;
+		/* after the check: a playlist that is not listed itself (.m3u on
+		 * the Neo Geo CD) must not hide its discs */
 		if (!strcasecmp(ext, "cue"))
 			parse_playlist(sc, dir, p, true);
 		else if (!strcasecmp(ext, "m3u"))
 			parse_playlist(sc, dir, p, false);
-		if (!systems_ext_ok(sc->system, ext) || arcade_bios(sc->system, de->d_name))
-			continue;
 		if (sc->n == sc->cap) {
 			sc->cap = sc->cap ? sc->cap * 2 : 128;
 			sc->games = xrealloc(sc->games, sizeof(*sc->games) * (size_t)sc->cap);
