@@ -2300,6 +2300,7 @@ static int game_saves(const struct ui_launch *req, bool remove, void *user)
 	char core[PATH_MAX], game[256], other[PATH_MAX] = "";
 	const char *core_path = req->core_path;
 	static const char *const roots[2] = { "/data/saves", "/data/states" };
+	static char counted[PATH_MAX], counted_name[256];
 	int n = 0;
 
 	(void)user;
@@ -2308,7 +2309,13 @@ static int game_saves(const struct ui_launch *req, bool remove, void *user)
 			core[0] = 0;
 		core_path = core;
 	}
-	host_game_name(core_path, req->rom_path, game, sizeof(game));
+	/* a zip that is deleted by now cannot tell the name of the file in it */
+	if (remove && !strcmp(counted, req->rom_path))
+		snprintf(game, sizeof(game), "%s", counted_name);
+	else
+		host_game_name(core_path, req->rom_path, game, sizeof(game));
+	snprintf(counted, sizeof(counted), "%s", req->rom_path);
+	snprintf(counted_name, sizeof(counted_name), "%s", game);
 	if (game[0] && save_name_used(req->system, req->rom_path, core_path, game, other, sizeof(other))) {
 		mlog("saves of %s: \"%s\" is also the save name of %s: kept", req->rom_path, game, other);
 		return -EEXIST;
