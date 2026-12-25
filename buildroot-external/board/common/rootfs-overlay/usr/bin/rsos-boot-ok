@@ -31,8 +31,8 @@
 # end of "rsos-net apply", which does not run in charge mode), then 30 s
 # without a panic, a hang (hardware watchdog) or a frontend restart. In
 # charge mode it keeps waiting: "rsos-net apply" runs when the user leaves
-# charge mode. Only one waiter runs at a time (a respawned frontend starts a
-# new one when the first gives up).
+# charge mode. Only one waiter runs at a time: the one a respawned frontend
+# starts waits until the first gives up (or has confirmed), then starts over.
 # RSOS_BOOT_OK_DELAY (30), RSOS_RUN (/run/rsos), RSOS_CMDLINE
 # (/proc/cmdline), RSOS_FW_CONFIG and RSOS_TEST_PATH (a PATH prefix) are for
 # tests (board/common/tests/boot-ok-test.sh).
@@ -190,18 +190,34 @@ refund)
 	;;
 esac
 
-# --- Wait for a stable boot (one waiter at a time).
-exec 8> "$RUN/boot-ok.wait"
-flock -n 8 || exit 0
-case "$(state)" in
-confirmed | refunded) exit 0 ;;
-esac
+# --- Wait for a stable boot.
 # The menu is the oldest rsos-frontend process (a game or the splash would
-# be younger): a crash and respawn of the menu changes it.
+# be younger): a crash and respawn of the menu changes it. Looked up before
+# the wait for our turn, while the menu that started us runs: later it could
+# be between a crash and its respawn, and a menu that keeps crashing would be
+# confirmed.
 fe=
 for p in $(pidof rsos-frontend); do
 	[ -z "$fe" ] || [ "$p" -lt "$fe" ] && fe=$p
 done
+# (None: it crashed right after it started us. Its next instance runs us again.)
+[ -n "$fe" ] || {
+	msg "no frontend runs any more, not confirming"
+	exit 1
+}
+same_menu() {
+	kill -0 "$fe" 2> /dev/null && return 0
+	msg "the frontend restarted, not confirming (its new instance starts over)"
+	return 1
+}
+
+# One waiter at a time.
+exec 8> "$RUN/boot-ok.wait"
+flock 8
+case "$(state)" in
+confirmed | refunded) exit 0 ;;
+esac
+same_menu || exit 1
 waited=0
 while [ ! -e "$RUN/net-applied" ]; do
 	_br=
@@ -214,9 +230,6 @@ while [ ! -e "$RUN/net-applied" ]; do
 	waited=$((waited + 2))
 done
 sleep "$DELAY"
-if [ -n "$fe" ] && ! kill -0 "$fe" 2> /dev/null; then
-	msg "the frontend restarted, not confirming (its new instance starts over)"
-	exit 1
-fi
+same_menu || exit 1
 dram_trial
 confirm
