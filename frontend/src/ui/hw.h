@@ -51,6 +51,7 @@ struct hw_job_result {
 int hw_job_start(const char *const argv[], int tag);
 /* Non-blocking: returns one finished job, if any. */
 bool hw_job_poll(struct hw_job_result *r);
+bool hw_job_tag_running(int tag);
 int hw_jobs_running(void);
 
 /* True if a non-loopback interface has an IPv4 address (copied to addr). */

@@ -1096,7 +1096,9 @@ void screens_job_done(struct ui *ui, const struct hw_job_result *r)
 			{ N_("WiFi on"), N_("Ethernet on"), N_("Bluetooth on") },
 		};
 
-		ui->net_busy[i] = false;
+		/* a second restart may still run (name, then password): switched
+		 * off now, its "wifi on" would switch WiFi on again */
+		ui->net_busy[i] = hw_job_tag_running(r->tag);
 		settings_reload(ui->settings);
 		if (r->status == 0 && i < 2 && !settings_get_bool(ui->settings, g_net_names[i], false))
 			transfer_network_off(ui);

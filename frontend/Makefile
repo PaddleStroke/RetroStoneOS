@@ -370,6 +370,15 @@ check-ui: $(UIPREVIEW)
 		--keys "start down down a down a wait:300 type:New_Net start sleep:500 wait:1500 down a wait:300 \
 			expect:osk:WiFi_password type:pass_word start sleep:800"
 	test "$$(grep -cx -- '-n wifi off' $(UI_CHECK_DIR)/net/setup.log)" = 2
+	@echo "          the WiFi switch waits for that second restart too (it would switch WiFi on again)"
+	printf '#!/bin/sh\necho "$$*" >> "$$0.log"\n[ "$$*" = "wifi on" ] || exit 0\n[ -e "$$0.2" ] && sleep 5\n: > "$$0.2"\nsleep 1\n' \
+		> $(UI_CHECK_DIR)/net/switch
+	chmod +x $(UI_CHECK_DIR)/net/switch
+	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/switch \
+		--keys "start down down a down a wait:300 type:Net_3 start sleep:300 down a wait:300 type:pass_word start \
+			sleep:2000 up up expect:menu:Network|WiFi a sleep:300"
+	test "$$(grep -cx -- '-n wifi off' $(UI_CHECK_DIR)/net/switch.log)" = 2
+	! grep -qx 'wifi off' $(UI_CHECK_DIR)/net/switch.log
 	printf 'network={\n\tssid="Home"\n\tpsk="home pass"\n}\nnetwork={\n\tssid="Work"\n\tpsk="work pass"\n}\n' \
 		> $(UI_CHECK_DIR)/net/two.conf
 	cp $(UI_CHECK_DIR)/net/two.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
