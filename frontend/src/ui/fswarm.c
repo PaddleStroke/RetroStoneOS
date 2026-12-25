@@ -417,13 +417,18 @@ static bool find_fn(const char *name, bool dir, const struct loc *l, void *user)
 	return true;
 }
 
+static void flush_runs(struct warm *w);
+
 static void add_runs(struct warm *w, const struct loc *l)
 {
 	struct run r[64];
 	int n = dir_runs(w, l, r, 64);
 
-	for (int i = 0; i < n && w->nruns < MAX_RUNS; i++)
+	for (int i = 0; i < n; i++) {
+		if (w->nruns == MAX_RUNS)
+			flush_runs(w);          /* thousands of folders: in portions */
 		w->runs[w->nruns++] = r[i];
+	}
 	w->st.dirs++;
 }
 
