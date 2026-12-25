@@ -250,8 +250,35 @@ t "a copy that fails: not renamed, nothing half copied" sh -c "cd '$W/data' && \
 	[ \$(find roms/nes -name Zelda.nes | wc -l) = 2 ] && [ ! -e saves/nes/Zeldaq.srm ] && \
 	[ -s saves/nes/Zelda.srm ] && [ -s states/nes/Zelda.state1 ]"
 rm -f "$W/data/states/nes/Zelda.state2"
+mv "$W/data/roms/nes/copy/Zelda.nes" "$W/data/roms/nes/copy/Zeldaq.nes"
+printf 'Q' > "$W/data/saves/nes/Zeldaq.srm"
+rm -f "$W/data/saves/nes/Zelda.srm" "$W/data/states/nes/Zelda.state1"
+run "wait:300 a wait:500 up up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+	expect:dialog:Another_game_already_has_this_name term"
+t "the run" [ $? = 0 ]
+t "the new name is the save name of another game: not renamed" [ -e "$W/data/roms/nes/Zelda.nes" ]
 rm -rf "$W/data/roms/nes/copy"
 rm -f "$W/data/roms/nes/"Zelda* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+
+echo "b2-frontend: Rename this game: a .cue and the track it lists are one game (there, a new save, and back)"
+mkdir -p "$W/data/roms/psx" "$W/data/saves/psx"
+printf '[core]\nid = pcsx_rearmed\nlibrary = %s\nsystems = psx\nextensions = cue\n' \
+	"$CORE" > "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
+{
+	yes 'REM a long list' | head -n 2000
+	printf 'FILE "GAME.WAV" WAVE\r\n'
+} > "$W/data/roms/psx/Game.cue"
+printf 'WAV' > "$W/data/roms/psx/Game.wav"      # (a .wav is never a game of the list itself)
+printf 'OLD' > "$W/data/saves/psx/Game.srm"
+run "wait:300 right wait:500 a wait:500 expect:game=Game $RENAME"
+t "the run" [ $? = 0 ]
+printf 'NEW' > "$W/data/saves/psx/Gameq.srm"
+run "wait:300 right wait:500 a wait:500 expect:game=Gameq select wait:300 up up up a wait:300 b wait:200 start \
+	wait:500 term"
+t "the run" [ $? = 0 ]
+t "the new save came back with it" sh -c "[ -e '$W/data/roms/psx/Game.cue' ] && \
+	[ \"\$(cat '$W/data/saves/psx/'*)\" = NEW ]"
+rm -rf "$W/data/roms/psx" "$W/data/saves/psx" "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
 
 echo "b2-frontend: review: Delete a game whose save name another ROM shares (Echo.zip): the saves are kept"
 printf 'NES\032Echo' > "$W/data/roms/nes/Echo.nes"

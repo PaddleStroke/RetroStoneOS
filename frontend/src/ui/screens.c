@@ -2599,16 +2599,48 @@ static void renamed_file(char *out, size_t n, const char *old_stem, const char *
 		snprintf(out, n, "%s%s", new_stem, x);
 }
 
-/* The files made by a copy, to take them back when one fails */
+/* What followed the new name, to take it back when a file cannot */
 struct made {
-	char **v;
+	struct { char *a, *b; } *v;
 	int n;
+	bool copy;           /* the old ones stay, another game uses them too */
 };
 
+/* Is there a game file <the first l bytes of name>.<ext> next to the game? */
+static bool rom_beside(const char *name, size_t l)
+{
+	char dir[1100];
+	struct dirent *de;
+	bool found = false;
+	DIR *dh;
+
+	path_dirname(g_ren.path, dir, sizeof(dir));
+	dh = opendir(dir);
+	while (dh && !found && (de = readdir(dh)))
+		found = !strncasecmp(de->d_name, name, l) && strrchr(de->d_name, '.') == de->d_name + l;
+	if (dh)
+		closedir(dh);
+	return found;
+}
+
+/* game_file_of() and Doom's folder, named like the game; but not the folder
+ * of a longer name (Doom.II), nor the save disk of "Game - Final.adf" */
+static bool ren_file_of(const struct dirent *de, const char *stem, int kind)
+{
+	const char *name = de->d_name;
+	size_t l = strlen(stem);
+
+	if (kind == GF_SAVES && !strcasecmp(name, stem))
+		return true;
+	if (de->d_type == DT_DIR || !game_file_of(name, stem, g_ren.ext, kind))
+		return false;
+	return name[l] != ' ' || !rom_beside(name, strlen(name) - strlen(SAVE_DISK));
+}
+
 /* <dir>/<old>.<x> -> <dir>/<new>.<x>, for the files of the game; never over
- * a file. made: copies (the old ones stay, another game uses them too), ends
- * at the first that fails (-errno). The names are collected first: readdir()
- * may return a file again under its new name while the folder changes. */
+ * a file. made: ends at the first that fails (-errno). No new_stem: only
+ * counts them. The names are collected first: readdir() may return a file
+ * again under its new name while the folder changes. */
 static int rename_by_stem(const char *dir, const char *old_stem, const char *new_stem, int kind, struct made *made)
 {
 	DIR *dh = opendir(dir);
@@ -2618,9 +2650,7 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 	int n = 0, nn = 0, e = 0;
 
 	while (dh && (de = readdir(dh))) {
-		/* (Doom: a folder with the game's name) */
-		if (!game_file_of(de->d_name, old_stem, g_ren.ext, kind) &&
-		    (kind != GF_SAVES || strcasecmp(de->d_name, old_stem)))
+		if (!ren_file_of(de, old_stem, kind))
 			continue;
 		names = xrealloc(names, sizeof(*names) * (size_t)(nn + 1));
 		names[nn++] = xstrdup(de->d_name);
@@ -2631,23 +2661,29 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 		char a[1400], b[1900], to[800];
 		struct stat st;
 
+		if (!new_stem) {
+			n++;
+			free(names[i]);
+			continue;
+		}
 		snprintf(a, sizeof(a), "%s/%s", dir, names[i]);
 		renamed_file(to, sizeof(to), old_stem, new_stem, names[i] + l);
 		snprintf(b, sizeof(b), "%s/%s", dir, to);
 		if (e < 0) {
-			/* a copy failed */
-		} else if (access(b, F_OK) == 0 || (made && stat(a, &st) == 0 && !S_ISREG(st.st_mode))) {
+			/* one failed */
+		} else if (access(b, F_OK) == 0 || (made && made->copy && stat(a, &st) == 0 && S_ISDIR(st.st_mode))) {
 			LOGW("ui: rename: %s exists or is a folder, %s kept", b, a);
 		} else if (!made) {
 			if (rename(a, b) == 0)
 				n++;
 			else
 				LOGW("ui: rename %s: %s", a, strerror(errno));
-		} else if ((e = copy_save(a, b)) < 0) {
-			LOGW("ui: copy %s: %s", a, strerror(-e));
+		} else if ((e = made->copy ? copy_save(a, b) : rename(a, b) < 0 ? -errno : 0) < 0) {
+			LOGW("ui: %s %s: %s", made->copy ? "copy" : "rename", a, strerror(-e));
 		} else {
 			made->v = xrealloc(made->v, sizeof(*made->v) * (size_t)(made->n + 1));
-			made->v[made->n++] = xstrdup(b);
+			made->v[made->n].a = xstrdup(a);
+			made->v[made->n++].b = xstrdup(b);
 			n++;
 		}
 		free(names[i]);
@@ -2664,18 +2700,18 @@ static void rename_cover_answer(struct ui *ui, int choice, void *user)
 }
 
 /* The name of the game's saves: the host knows it (the file in a zip it
- * unpacks, a very long name shortened) */
-static void save_name_of(struct ui *ui, const char *path, const char *stem, char *name, size_t n)
+ * unpacks, a very long name shortened). true: another ROM uses it too */
+static bool save_name_of(struct ui *ui, const char *path, const char *stem, char *name, size_t n)
 {
 	const struct ui_launch req = { .rom_path = path, .system = g_ren.system, .core_path = g_ren.core_path };
 
 	if (ui->cfg.cb.save_name)
-		ui->cfg.cb.save_name(&req, name, n, ui->cfg.cb.user);
-	else
-		strlcpy_(name, stem, n);
+		return ui->cfg.cb.save_name(&req, name, n, ui->cfg.cb.user);
+	strlcpy_(name, stem, n);
+	return false;
 }
 
-/* The saves and states follow, or are copied (made). How many, or -errno */
+/* The saves and states follow (to NULL: stay). How many, or -errno */
 static int rename_saves(struct ui *ui, const char *from, const char *to, struct made *made)
 {
 	static const struct { const char *dir; int kind; } k[2] = { { "saves", GF_SAVES }, { "states", GF_STATES } };
@@ -2707,12 +2743,11 @@ static void rename_failed(struct ui *ui, int e)
 static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 {
 	char name[256], newpath[1300], newrel[1300], dir[1100], sub[1100], from[256], to[256];
-	const struct ui_launch req = { .rom_path = g_ren.path, .system = g_ren.system, .core_path = g_ren.core_path };
 	const char *slash;
 	size_t l;
 	int nsaves = 0;
-	struct made made = { NULL, 0 };
-	bool shared;
+	struct made made = { NULL, 0, false };
+	bool taken;
 
 	(void)user;
 	if (!ok || !text)
@@ -2738,28 +2773,36 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 		message_open(ui, _("Another game already has this name."));
 		return;
 	}
-	/* shared: another ROM (Game.zip next to Game.nes, the copy on another
+	/* copy: another ROM (Game.zip next to Game.nes, the copy on another
 	 * disk) uses the same saves: each gets its own */
-	save_name_of(ui, g_ren.path, g_ren.stem, from, sizeof(from));
-	shared = ui->cfg.cb.game_saves && ui->cfg.cb.game_saves(&req, false, ui->cfg.cb.user) == -EEXIST;
+	made.copy = save_name_of(ui, g_ren.path, g_ren.stem, from, sizeof(from));
 	if (rename(g_ren.path, newpath) < 0) {
 		rename_failed(ui, errno);
 		return;
 	}
-	save_name_of(ui, newpath, name, to, sizeof(to));
-	if (strcmp(from, to))
-		nsaves = rename_saves(ui, from, to, shared ? &made : NULL);
-	for (int i = 0; i < made.n; i++) {
-		if (nsaves < 0)
-			unlink(made.v[i]);
-		free(made.v[i]);
+	taken = save_name_of(ui, newpath, name, to, sizeof(to));
+	if (strcasecmp(from, to) && (taken || (rename_saves(ui, from, NULL, NULL) && rename_saves(ui, to, NULL, NULL))))
+		nsaves = -EEXIST;    /* it would play on, and over, the saves of another game */
+	else if (strcmp(from, to))
+		nsaves = rename_saves(ui, from, to, &made);
+	/* the game first: if it keeps the new name, so do its saves */
+	if (nsaves < 0 && rename(newpath, g_ren.path) < 0) {
+		LOGW("ui: rename %s back: %s", newpath, strerror(errno));
+		nsaves = made.n;
+	}
+	for (int i = made.n - 1; i >= 0; i--) {
+		if (nsaves < 0 && (made.copy ? unlink(made.v[i].b) : rename(made.v[i].b, made.v[i].a)) < 0)
+			LOGW("ui: %s back: %s", made.v[i].b, strerror(errno));
+		free(made.v[i].a);
+		free(made.v[i].b);
 	}
 	free(made.v);
 	if (nsaves < 0) {
-		/* the card is full: not a game without its saves */
-		if (rename(newpath, g_ren.path) < 0)
-			LOGW("ui: rename %s back: %s", newpath, strerror(errno));
-		rename_failed(ui, -nsaves);
+		/* (the card is full: not a game without its saves) */
+		if (nsaves == -EEXIST)
+			message_open(ui, _("Another game already has this name."));
+		else
+			rename_failed(ui, -nsaves);
 		return;
 	}
 	LOGI("ui: renamed %s -> %s", g_ren.path, newpath);

@@ -2212,8 +2212,29 @@ static bool rom_like(const char *name)
 	return true;
 }
 
+/* Does the .cue or .m3u <list> name <file>? */
+static bool lists_file(const char *list, const char *file)
+{
+	const char *dot = strrchr(list, '.'), *hit;
+	size_t dir = (size_t)(strrchr(list, '/') + 1 - list);
+	char line[1100];
+	bool found = false;
+	FILE *f;
+
+	if (!dot || (strcasecmp(dot, ".cue") && strcasecmp(dot, ".m3u")) || strncmp(list, file, dir) ||
+	    !(f = fopen(list, "r")))
+		return false;
+	/* (not a whole disc image with that name) */
+	for (int n = 0; n < 10000 && !found && fgets(line, sizeof(line), f); n++)
+		found = (hit = strcasestr(line, file + dir)) && (hit == line || strchr("\"/", hit[-1]));
+	fclose(f);
+	return found;
+}
+
+/* own: the discs and tracks that self lists are no other game (Rename: they
+ * stay its own; after Delete they are games of the list) */
 static bool save_name_used_in(const char *dir, int depth, const char *self, const char *core_path, const char *game,
-			      int64_t zip_until, char *other, size_t on)
+			      bool own, int64_t zip_until, char *other, size_t on)
 {
 	DIR *d = opendir(dir);
 	struct dirent *de;
@@ -2229,7 +2250,7 @@ static bool save_name_used_in(const char *dir, int depth, const char *self, cons
 		if (S_ISDIR(st.st_mode)) {
 			if (depth > 0 && strcasecmp(de->d_name, "media") && strcasecmp(de->d_name, "images") &&
 			    strcasecmp(de->d_name, "videos") && strcasecmp(de->d_name, "manuals"))
-				found = save_name_used_in(p, depth - 1, self, core_path, game, zip_until, other, on);
+				found = save_name_used_in(p, depth - 1, self, core_path, game, own, zip_until, other, on);
 			continue;
 		}
 		if (!S_ISREG(st.st_mode) || !strcmp(p, self) || !rom_like(de->d_name))
@@ -2246,6 +2267,7 @@ static bool save_name_used_in(const char *dir, int depth, const char *self, cons
 			host_game_name(core_path, p, inner, sizeof(inner));
 			found = !strcasecmp(inner, game);
 		}
+		found = found && !(own && lists_file(self, p));
 		if (found)
 			snprintf(other, on, "%s", p);
 	}
@@ -2258,8 +2280,8 @@ static bool save_name_used_in(const char *dir, int depth, const char *self, cons
  * other names (genesis/ for megadrive) on the system disk and in the game
  * libraries of the other disks (/run/rsos/libraries): their games all save
  * to the system disk, under these names. */
-static bool save_name_used(const char *system, const char *self, const char *core_path, const char *game, char *other,
-			   size_t on)
+static bool save_name_used(const char *system, const char *self, const char *core_path, const char *game, bool own,
+			   char *other, size_t on)
 {
 	const struct sysdef *sd = systems_find(system);
 	int64_t zip_until = now_ms() + SAVE_NAME_ZIP_BUDGET_MS;
@@ -2285,7 +2307,7 @@ static bool save_name_used(const char *system, const char *self, const char *cor
 			if (!name || (k >= 0 && !strcmp(name, system)))
 				continue;
 			snprintf(dir, sizeof(dir), "%s/roms/%s", roots[i], name);
-			if (save_name_used_in(dir, 4, self, core_path, game, zip_until, other, on))
+			if (save_name_used_in(dir, 4, self, core_path, game, own, zip_until, other, on))
 				return true;
 		}
 	return false;
@@ -2309,7 +2331,7 @@ static int game_saves(const struct ui_launch *req, bool remove, void *user)
 		core_path = core;
 	}
 	host_game_name(core_path, req->rom_path, game, sizeof(game));
-	if (game[0] && save_name_used(req->system, req->rom_path, core_path, game, other, sizeof(other))) {
+	if (game[0] && save_name_used(req->system, req->rom_path, core_path, game, false, other, sizeof(other))) {
 		mlog("saves of %s: \"%s\" is also the save name of %s: kept", req->rom_path, game, other);
 		return -EEXIST;
 	}
@@ -2343,19 +2365,21 @@ static int game_saves(const struct ui_launch *req, bool remove, void *user)
 	return n;
 }
 
-/* ui cb.save_name (Rename this game) */
-static void save_name(const struct ui_launch *req, char *name, size_t n, void *user)
+/* ui cb.save_name (Rename this game). true: another ROM uses this name too */
+static bool save_name(const struct ui_launch *req, char *name, size_t n, void *user)
 {
-	char core[PATH_MAX] = "";
+	char core[PATH_MAX] = "", other[PATH_MAX];
 	const char *core_path = req->core_path;
 
 	(void)user;
+	wd_pet();                   /* (asked twice; thousands of zips take seconds) */
 	if (!core_path || !*core_path) {
 		if (host_pick_core(req->system, req->rom_path, core, sizeof(core)) < 0)
 			core[0] = 0;
 		core_path = core;
 	}
 	host_game_name(core_path, req->rom_path, name, n);
+	return save_name_used(req->system, req->rom_path, core_path, name, true, other, sizeof(other));
 }
 
 static int launch_game(const struct ui_launch *req, void *user)

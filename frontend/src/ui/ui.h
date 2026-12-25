@@ -142,8 +142,9 @@ struct ui_callbacks {
 	int (*game_saves)(const struct ui_launch *req, bool remove, void *user);
 	/* Optional (Rename this game): the name the game's saves and states go
 	 * by: the file's without its extension, or that of the file inside a
-	 * zip the host unpacks. NULL: always the file's. */
-	void (*save_name)(const struct ui_launch *req, char *name, size_t n, void *user);
+	 * zip the host unpacks. true: another ROM uses this name too.
+	 * NULL: always the file's. */
+	bool (*save_name)(const struct ui_launch *req, char *name, size_t n, void *user);
 	void *user;
 };
 

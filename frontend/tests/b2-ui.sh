@@ -211,7 +211,7 @@ t "Super Mario Bros. 3 keeps its own" sh -c "cd '$W/data' && for f in 'saves/nes
 	'roms/nes/media/covers/Super Mario Bros. 3.jpg'; do [ -f \"\$f\" ] || exit 1; done"
 
 echo "b2-ui: Rename this game: the Amiga's save disks follow (Game_save.adf, Game - Disk1_save.adf)"
-rm -f "$W/data/roms/nes/"* "$W/data/saves/nes/"* 2> /dev/null
+rm -rf "$W/data/roms/nes/"* "$W/data/saves/nes/"*
 S=$W/data/saves/nes
 ren() { # ren NAME: the only game of the list gets this name
 	pv "a wait:500 select wait:300 up up up expect:|Rename_this_game a wait:300 type:$1 start wait:500"
@@ -231,6 +231,34 @@ t "several disks in one file: the disks keep their names" sh -c "cd '$S' && \
 ren Turrican
 t "and back" sh -c "cd '$S' && [ \"\$(cat Turrican_save.adf)\" = Turrican_save.adf ] && \
 	[ -e 'Turrican - Disk2_save.adf' ] && [ \$(ls | wc -l) = 2 ]"
+printf 'x' > "$W/data/roms/nes/Turrican - Final.adf"
+printf 'x' > "$S/Turrican - Final_save.adf"
+ren One
+t "the save disk of another game, Turrican - Final.adf, stays" sh -c "cd '$S' && [ -e 'Turrican - Final_save.adf' ] && \
+	[ -e 'One - Turrican_save.adf' ] && [ -e 'One - Disk2_save.adf' ]"
+
+echo "b2-ui: Rename this game: a longer name's folder, saves under the new name, a save that cannot follow"
+only() { # only NAME: this game alone, with a save and a state
+	rm -rf "$W/data/roms/nes/"* "$S/"* "$W/data/states/nes/"*
+	printf 'NES' > "$W/data/roms/nes/$1.nes"
+	printf '%s' "$1" > "$S/$1.srm"
+	printf '%s' "$1" > "$W/data/states/nes/$1.state1"
+}
+only Doom
+mkdir "$S/Doom" "$S/Doom.II"
+ren One
+t "Doom's folder follows, not Doom.II's" [ -d "$S/One" -a -d "$S/Doom.II" ]
+only Zelda
+printf 'old' > "$S/One.srm"
+ren One
+t "the new name has saves: not renamed, no file touched" sh -c "cd '$W/data' && [ -e roms/nes/Zelda.nes ] && \
+	[ \"\$(cat saves/nes/Zelda.srm states/nes/Zelda.state1 saves/nes/One.srm)\" = ZeldaZeldaold ]"
+only Zelda
+x=Zelda.state$(printf '%0244d' 0)       # 255 characters: too long under a longer name
+printf 'x' > "$W/data/states/nes/$x"
+ren Zelda_II
+t "a state cannot follow: not renamed, the others back" sh -c "cd '$W/data' && [ -e roms/nes/Zelda.nes ] && \
+	[ -e saves/nes/Zelda.srm ] && [ -e states/nes/Zelda.state1 ] && [ -e 'states/nes/$x' ]"
 
 if [ $fails = 0 ]; then
 	echo "b2-ui: ALL OK"
