@@ -233,9 +233,12 @@ t "and back" sh -c "cd '$S' && [ \"\$(cat Turrican_save.adf)\" = Turrican_save.a
 	[ -e 'Turrican - Disk2_save.adf' ] && [ \$(ls | wc -l) = 2 ]"
 printf 'x' > "$W/data/roms/nes/Turrican - Final.adf"
 printf 'x' > "$S/Turrican - Final_save.adf"
+printf 'x' > "$S/Turrican - Final - Disk1_save.adf"
 ren One
 t "the save disk of another game, Turrican - Final.adf, stays" sh -c "cd '$S' && [ -e 'Turrican - Final_save.adf' ] && \
-	[ -e 'One - Turrican_save.adf' ] && [ -e 'One - Disk2_save.adf' ]"
+	[ -e 'Turrican - Final - Disk1_save.adf' ] && [ -e 'One - Turrican_save.adf' ] && [ -e 'One - Disk2_save.adf' ]"
+ren TURRICAN
+t "the disk's name in capitals is not the disk's name" [ -e "$S/TURRICAN - Turrican_save.adf" ]
 
 echo "b2-ui: Rename this game: a longer name's folder, saves under the new name, a save that cannot follow"
 only() { # only NAME: this game alone, with a save and a state

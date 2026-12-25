@@ -2563,6 +2563,46 @@ struct ren_ctx {
 
 static struct ren_ctx g_ren;
 
+/* A save, or Doom's folder with the files in it. 0 or -1 (errno) */
+static int remove_save(const char *path)
+{
+	DIR *dh = opendir(path);
+	struct dirent *de;
+
+	while (dh && (de = readdir(dh))) {
+		char p[2300];
+
+		snprintf(p, sizeof(p), "%s/%s", path, de->d_name);
+		if (de->d_type != DT_DIR)
+			unlink(p);
+	}
+	if (!dh)
+		return unlink(path);
+	closedir(dh);
+	return rmdir(path);
+}
+
+static int copy_save(const char *from, const char *to);
+
+static int copy_folder(const char *from, const char *to)
+{
+	DIR *dh = opendir(from);
+	struct dirent *de;
+	int e = !dh || mkdir(to, 0755) < 0 ? -errno : 0;
+
+	while (!e && (de = readdir(dh))) {
+		char a[2300], b[2300];
+
+		snprintf(a, sizeof(a), "%s/%s", from, de->d_name);
+		snprintf(b, sizeof(b), "%s/%s", to, de->d_name);
+		if (de->d_type != DT_DIR && (e = copy_save(a, b)) < 0)
+			remove_save(to);
+	}
+	if (dh)
+		closedir(dh);
+	return e;
+}
+
 /* with its date: the newest save wins in some places. 0 or -errno */
 static int copy_save(const char *from, const char *to)
 {
@@ -2571,7 +2611,11 @@ static int copy_save(const char *from, const char *to)
 	char *buf;
 	int e;
 
-	if (stat(from, &st) < 0 || !(buf = file_read(from, &len)))
+	if (stat(from, &st) < 0)
+		return -errno;
+	if (S_ISDIR(st.st_mode))
+		return copy_folder(from, to);
+	if (!(buf = file_read(from, &len)))
 		return errno ? -errno : -EIO;
 	e = file_write_atomic(to, buf, len);
 	free(buf);
@@ -2593,7 +2637,7 @@ static void renamed_file(char *out, size_t n, const char *old_stem, const char *
 	snprintf(own, sizeof(own), " - %s" SAVE_DISK, new_stem);
 	if (many_disks(g_ren.ext) && !strcasecmp(x, SAVE_DISK))
 		snprintf(out, n, "%s - %s" SAVE_DISK, new_stem, old_stem);
-	else if (many_disks(g_ren.ext) && !strcasecmp(x, own))
+	else if (many_disks(g_ren.ext) && !strcmp(x, own))   /* (the core minds the case) */
 		snprintf(out, n, "%s" SAVE_DISK, new_stem);
 	else
 		snprintf(out, n, "%s%s", new_stem, x);
@@ -2606,10 +2650,22 @@ struct made {
 	bool copy;           /* the old ones stay, another game uses them too */
 };
 
-/* Is there a game file <the first l bytes of name>.<ext> next to the game? */
-static bool rom_beside(const char *name, size_t l)
+/* The name of the game's saves: the host knows it (the file in a zip it
+ * unpacks, a very long name shortened). true: another ROM uses it too */
+static bool save_name_of(struct ui *ui, const char *path, const char *stem, char *name, size_t n)
 {
-	char dir[1100];
+	const struct ui_launch req = { .rom_path = path, .system = g_ren.system, .core_path = g_ren.core_path };
+
+	if (ui->cfg.cb.save_name)
+		return ui->cfg.cb.save_name(&req, name, n, ui->cfg.cb.user);
+	strlcpy_(name, stem, n);
+	return false;
+}
+
+/* Is there another game file <the first l bytes of name>.<ext>? */
+static bool rom_called(struct ui *ui, const char *name, size_t l)
+{
+	char dir[1100], p[1900], other[256];
 	struct dirent *de;
 	bool found = false;
 	DIR *dh;
@@ -2620,28 +2676,40 @@ static bool rom_beside(const char *name, size_t l)
 		found = !strncasecmp(de->d_name, name, l) && strrchr(de->d_name, '.') == de->d_name + l;
 	if (dh)
 		closedir(dh);
-	return found;
+	/* in another folder, on another disk (no file is called .?) */
+	snprintf(p, sizeof(p), "%s/%.*s.?", dir, (int)l, name);
+	return found || save_name_of(ui, p, "", other, sizeof(other));
 }
 
 /* game_file_of() and Doom's folder, named like the game; but not the folder
- * of a longer name (Doom.II), nor the save disk of "Game - Final.adf" */
-static bool ren_file_of(const struct dirent *de, const char *stem, int kind)
+ * of a longer name (Doom.II), nor the save disks of "Game - Final.adf" and
+ * "Game - Final.zip" (Game - Final - Disk1_save.adf) */
+static bool ren_file_of(struct ui *ui, const struct dirent *de, const char *stem, int kind)
 {
-	const char *name = de->d_name;
-	size_t l = strlen(stem);
+	const char *name = de->d_name, *e = name + strlen(stem), *end;
 
 	if (kind == GF_SAVES && !strcasecmp(name, stem))
 		return true;
 	if (de->d_type == DT_DIR || !game_file_of(name, stem, g_ren.ext, kind))
 		return false;
-	return name[l] != ' ' || !rom_beside(name, strlen(name) - strlen(SAVE_DISK));
+	if (*e != ' ')
+		return true;
+	for (end = name + strlen(name) - strlen(SAVE_DISK); e < end;) {
+		e = strstr(e + 3, " - ");
+		if (!e)
+			e = end;
+		if (rom_called(ui, name, (size_t)(e - name)))
+			return false;
+	}
+	return true;
 }
 
 /* <dir>/<old>.<x> -> <dir>/<new>.<x>, for the files of the game; never over
  * a file. made: ends at the first that fails (-errno). No new_stem: only
  * counts them. The names are collected first: readdir() may return a file
  * again under its new name while the folder changes. */
-static int rename_by_stem(const char *dir, const char *old_stem, const char *new_stem, int kind, struct made *made)
+static int rename_by_stem(struct ui *ui, const char *dir, const char *old_stem, const char *new_stem, int kind,
+			  struct made *made)
 {
 	DIR *dh = opendir(dir);
 	struct dirent *de;
@@ -2650,7 +2718,7 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 	int n = 0, nn = 0, e = 0;
 
 	while (dh && (de = readdir(dh))) {
-		if (!ren_file_of(de, old_stem, kind))
+		if (!ren_file_of(ui, de, old_stem, kind))
 			continue;
 		names = xrealloc(names, sizeof(*names) * (size_t)(nn + 1));
 		names[nn++] = xstrdup(de->d_name);
@@ -2659,7 +2727,6 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 		closedir(dh);
 	for (int i = 0; i < nn; i++) {
 		char a[1400], b[1900], to[800];
-		struct stat st;
 
 		if (!new_stem) {
 			n++;
@@ -2671,8 +2738,8 @@ static int rename_by_stem(const char *dir, const char *old_stem, const char *new
 		snprintf(b, sizeof(b), "%s/%s", dir, to);
 		if (e < 0) {
 			/* one failed */
-		} else if (access(b, F_OK) == 0 || (made && made->copy && stat(a, &st) == 0 && S_ISDIR(st.st_mode))) {
-			LOGW("ui: rename: %s exists or is a folder, %s kept", b, a);
+		} else if (access(b, F_OK) == 0) {
+			LOGW("ui: rename: %s exists, %s kept", b, a);
 		} else if (!made) {
 			if (rename(a, b) == 0)
 				n++;
@@ -2699,18 +2766,6 @@ static void rename_cover_answer(struct ui *ui, int choice, void *user)
 		covers_start_one(ui, g_ren.system, g_ren.root, g_ren.path);
 }
 
-/* The name of the game's saves: the host knows it (the file in a zip it
- * unpacks, a very long name shortened). true: another ROM uses it too */
-static bool save_name_of(struct ui *ui, const char *path, const char *stem, char *name, size_t n)
-{
-	const struct ui_launch req = { .rom_path = path, .system = g_ren.system, .core_path = g_ren.core_path };
-
-	if (ui->cfg.cb.save_name)
-		return ui->cfg.cb.save_name(&req, name, n, ui->cfg.cb.user);
-	strlcpy_(name, stem, n);
-	return false;
-}
-
 /* The saves and states follow (to NULL: stay). How many, or -errno */
 static int rename_saves(struct ui *ui, const char *from, const char *to, struct made *made)
 {
@@ -2723,7 +2778,7 @@ static int rename_saves(struct ui *ui, const char *from, const char *to, struct 
 		int r;
 
 		snprintf(sub, sizeof(sub), "%s/%s/%s", root, k[i].dir, g_ren.system);
-		r = rename_by_stem(sub, from, to, k[i].kind, made);
+		r = rename_by_stem(ui, sub, from, to, k[i].kind, made);
 		if (r < 0)
 			return r;
 		n += r;
@@ -2791,7 +2846,7 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 		nsaves = made.n;
 	}
 	for (int i = made.n - 1; i >= 0; i--) {
-		if (nsaves < 0 && (made.copy ? unlink(made.v[i].b) : rename(made.v[i].b, made.v[i].a)) < 0)
+		if (nsaves < 0 && (made.copy ? remove_save(made.v[i].b) : rename(made.v[i].b, made.v[i].a)) < 0)
 			LOGW("ui: %s back: %s", made.v[i].b, strerror(errno));
 		free(made.v[i].a);
 		free(made.v[i].b);
@@ -2808,7 +2863,7 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 	LOGI("ui: renamed %s -> %s", g_ren.path, newpath);
 	/* what goes by its name */
 	snprintf(sub, sizeof(sub), "%s/media/covers", g_ren.root);
-	rename_by_stem(sub, g_ren.stem, name, GF_COVERS, NULL);
+	rename_by_stem(ui, sub, g_ren.stem, name, GF_COVERS, NULL);
 	slash = strrchr(g_ren.rel, '/');
 	if (slash)
 		snprintf(newrel, sizeof(newrel), "%.*s/%s%s", (int)(slash - g_ren.rel), g_ren.rel, name, g_ren.ext);

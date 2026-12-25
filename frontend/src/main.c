@@ -2215,7 +2215,7 @@ static bool rom_like(const char *name)
 /* Does the .cue or .m3u <list> name <file>? */
 static bool lists_file(const char *list, const char *file)
 {
-	const char *dot = strrchr(list, '.'), *hit;
+	const char *dot = strrchr(list, '.');
 	size_t dir = (size_t)(strrchr(list, '/') + 1 - list);
 	char line[1100];
 	bool found = false;
@@ -2225,8 +2225,14 @@ static bool lists_file(const char *list, const char *file)
 	    !(f = fopen(list, "r")))
 		return false;
 	/* (not a whole disc image with that name) */
-	for (int n = 0; n < 10000 && !found && fgets(line, sizeof(line), f); n++)
-		found = (hit = strcasestr(line, file + dir)) && (hit == line || strchr("\"/", hit[-1]));
+	for (int n = 0; n < 10000 && !found && fgets(line, sizeof(line), f); n++) {
+		const char *s = strchr(line, '"');
+
+		s = s ? s + 1 : line;
+		s += strncmp(s, "./", 2) ? 0 : 2;
+		/* (from its start: "discs/Game.adf" is not the Game.adf here) */
+		found = !strncasecmp(s, file + dir, strlen(file + dir));
+	}
 	fclose(f);
 	return found;
 }
@@ -2242,6 +2248,7 @@ static bool save_name_used_in(const char *dir, int depth, const char *self, cons
 
 	while (d && !found && (de = readdir(d))) {
 		char p[PATH_MAX], stem[256], *dot;
+		const char *ext = strrchr(de->d_name, '.');
 		struct stat st;
 
 		if (de->d_name[0] == '.' || snprintf(p, sizeof(p), "%s/%s", dir, de->d_name) >= (int)sizeof(p) ||
@@ -2261,7 +2268,8 @@ static bool save_name_used_in(const char *dir, int depth, const char *self, cons
 		/* (exFAT: Zelda.srm and zelda.srm are the same file) */
 		if (!strcasecmp(stem, game)) {
 			found = true;
-		} else if (dot && (strcasecmp(dot + 1, "zip") || now_ms() < zip_until)) {
+		} else if (ext && (strcasecmp(ext, ".zip") || now_ms() < zip_until)) {
+			/* (not dot: over 255 bytes, 86 kana, stem is cut before it) */
 			char inner[256];
 
 			host_game_name(core_path, p, inner, sizeof(inner));
