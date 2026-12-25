@@ -31,6 +31,7 @@ buildroot-external/
     linux-rsos.fragment              what RetroStoneOS needs from any kernel (section 3)
     tests/board-sh-test.sh           tests of board.sh (the system disk)
     tests/boot-ok-test.sh            tests of rsos-boot-ok (A/B confirmation)
+    tests/storage-saves-test.sh      tests of the saves rsos-storage sd-full copies (RetroStone2 Pro)
     tests/release-defconfig-test.sh  the release defconfig follows the development one
   board/<board>/                     only what is specific to the board
     rootfs-overlay/etc/rsos/board.ini       the board profile (section 4)
