@@ -379,6 +379,40 @@ static void test_ini_md5(void)
 
 /* -------------------------------------------------------------- options */
 
+/* A name so long that no save could be written under it (PR 41: names of up to
+ * 255 characters arrive by the web share and USB) */
+static void test_save_name(void)
+{
+	char in[900], a[256], b[256], p[900];
+	size_t l;
+
+	printf("save names\n");
+	memset(in, 'a', sizeof(in));
+	strcpy(in + 247, ".sfc");
+	hsave_name(in, a, sizeof(a));
+	CHECK(strlen(a) == 247 && a[246] == 'a', "247 characters: as they are");
+	in[247] = 'a';
+	strcpy(in + 251, ".sfc");
+	hsave_name(in, a, sizeof(a));
+	in[250] = 'b';
+	hsave_name(in, b, sizeof(b));
+	CHECK(strlen(a) == 235 && strlen(b) == 235 && strcmp(a, b), "251: short, and not the one of another long name");
+	snprintf(p, sizeof(p), "/tmp/%s.state.auto.sram", a);
+	CHECK(hwrite_atomic(p, "x", 1, false) == 0, "its files can be written");
+	unlink(p);
+	for (int pre = 0; pre < 3; pre++) {
+		l = (size_t)snprintf(in, sizeof(in), "%.*s", pre, "aa");
+		for (int i = 0; i < 90; i++, l += 3)
+			memcpy(in + l, "\xe3\x82\xbc", 4);
+		strcpy(in + l, ".sfc");
+		hsave_name(in, a, sizeof(a));
+		hstrlcpy(b, a, sizeof(b));
+		hutf8_trim(b);
+		CHECK(!strcmp(a, b) && (strchr(a, '~') != NULL) == (pre > 0),
+		      "%d + 90 x 3 bytes: %zu, never cut inside a character", pre, strlen(a));
+	}
+}
+
 static void test_options(void)
 {
 	char dir[128], p[256];
@@ -1212,6 +1246,7 @@ int main(void)
 	test_drc();
 	test_playtime();
 	test_ini_md5();
+	test_save_name();
 	test_options();
 	test_bios();
 	test_pick_and_tree();

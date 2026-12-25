@@ -175,6 +175,43 @@ void hpath_stem(const char *path, char *out, size_t n)
 	out[len] = 0;
 }
 
+/* 255 UTF-16 units (an exFAT name) without ".srm.tmp" */
+#define SAVE_NAME_UNITS (255 - 8)
+/* ... without ".state.auto.sram.tmp" and "~" with 8 digits */
+#define SAVE_NAME_SHORT (255 - 20 - 9)
+
+static size_t utf16_units(const char *s)
+{
+	size_t u = 0;
+
+	for (; *s; s++)
+		if (((unsigned char)*s & 0xc0) != 0x80)
+			u += (unsigned char)*s >= 0xf0 ? 2 : 1;
+	return u;
+}
+
+void hsave_name(const char *path, char *out, size_t n)
+{
+	const char *b = hpath_base(path);
+	const char *dot = strrchr(b, '.');
+	size_t len = dot && dot != b ? (size_t)(dot - b) : strlen(b), l;
+	uint64_t h;
+
+	hpath_stem(path, out, n);
+	l = strlen(out);
+	if (n < 16 || (utf16_units(out) <= SAVE_NAME_UNITS && (l == len || ((unsigned char)b[l] & 0xc0) != 0x80)))
+		return;
+	if (l > n - 10)
+		l = n - 10;
+	do {
+		while (l && ((unsigned char)b[l] & 0xc0) == 0x80)
+			l--;
+		out[l] = 0;
+	} while (utf16_units(out) > SAVE_NAME_SHORT && l--);
+	h = hhash64(b, len);
+	snprintf(out + l, n - l, "~%08x", (unsigned)(h ^ h >> 32));
+}
+
 void hpath_ext(const char *path, char *out, size_t n)
 {
 	const char *b = hpath_base(path);
