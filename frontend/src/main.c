@@ -2201,7 +2201,8 @@ static bool rom_like(const char *name)
 {
 	static const char *const skip[] = { "png", "jpg", "jpeg", "gif", "bmp", "webp", "svg", "xml", "txt", "nfo",
 					    "pdf", "mp4", "mkv", "avi", "srm", "rtc", "sav", "ini", "cfg", "db",
-					    "tsv", "md", "html", "old", "bak", "tmp" };
+					    "tsv", "md", "html", "old", "bak", "tmp",
+					    "ips", "bps", "ups", "sbi", "cht" /* Game.ips: a patch of Game.nes */ };
 	const char *dot = strrchr(name, '.');
 
 	if (name[0] == '.')
