@@ -203,6 +203,118 @@ run "wait:300 a wait:500 select wait:300 down down down down down down down a wa
 rc=$?
 t "CANCEL (selected) and B delete nothing" sh -c "[ $rc = 0 ] && [ -e '$W/data/roms/nes/Alpha Quest.nes' ]"
 
+echo "b2-frontend: Rename this game: the saves follow the name the game process uses"
+# (Zelda.zip holds only Zelda.nes, uncompressed)
+zelda_zip() {
+	{
+		printf 'PK\003\004\024\000\000\000\000\000\000\000\041\000\027\317\346\045\011\000\000\000\011\000\000'
+		printf '\000\011\000\000\000Zelda.nesNES\032ZeldaPK\001\002\024\000\024\000\000\000\000\000\000\000\041'
+		printf '\000\027\317\346\045\011\000\000\000\011\000\000\000\011\000\000\000\000\000\000\000\000\000\000'
+		printf '\000\200\001\000\000\000\000Zelda.nesPK\005\006\000\000\000\000\001\000\001\0007\000\000\0000'
+		printf '\000\000\000\000\000'
+	} > "$W/data/roms/nes/Zelda.zip"
+}
+saves() { # saves NAME: its save and state
+	printf 'SRAM' > "$W/data/saves/nes/$1.srm"
+	printf 'ST' > "$W/data/states/nes/$1.state1"
+}
+# the keyboard opens on "q", after the name: Zelda -> Zeldaq
+RENAME="select wait:300 up up up expect:|Rename_this_game a wait:300 a wait:200 start wait:500 term"
+zelda_zip
+saves Zelda
+run "wait:300 a wait:500 up expect:game=Zelda $RENAME"
+t "the run" [ $? = 0 ]
+t "a zip the menu unpacks: the saves keep the name of the game in it" sh -c "cd '$W/data' && \
+	[ -e roms/nes/Zeldaq.zip ] && [ -s saves/nes/Zelda.srm ] && [ -s states/nes/Zelda.state1 ] && \
+	[ ! -e saves/nes/Zeldaq.srm ]"
+rm -f "$W/data/roms/nes/"Zelda*
+printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+mkdir -p "$W/data/roms/nes/copy"
+cp "$W/data/roms/nes/Zelda.nes" "$W/data/roms/nes/copy/Zelda.nes"
+rm -f "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+saves Zelda
+mkdir "$W/data/saves/nes/Zelda"          # as Doom's
+printf 'DSG' > "$W/data/saves/nes/Zelda/prbmsav0.dsg"
+run "wait:300 a wait:500 up expect:game=Zelda $RENAME"
+t "the run" [ $? = 0 ]
+t "one of two copies: each has the saves" sh -c "cd '$W/data' && [ \$(find roms/nes -name Zeldaq.nes | wc -l) = 1 ] && \
+	[ \$(find roms/nes -name Zelda.nes | wc -l) = 1 ] && for n in Zelda Zeldaq; do \
+	[ \"\$(cat saves/nes/\$n.srm)\" = SRAM ] && [ \"\$(cat states/nes/\$n.state1)\" = ST ] && \
+	[ \"\$(cat saves/nes/\$n/prbmsav0.dsg)\" = DSG ] || exit 1; done"
+rm -rf "$W/data/saves/nes/Zelda" "$W/data/saves/nes/Zeldaq"
+rm -f "$W/data/roms/nes/"Zelda* "$W/data/roms/nes/copy/"* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+zelda_zip
+long=$(printf '%090d' 0 | sed 's/0/ア/g')
+if mv "$W/data/roms/nes/Zelda.zip" "$W/data/roms/nes/copy/$long.zip" 2> /dev/null; then
+	saves Zelda
+	run "wait:300 a wait:500 up up expect:game=Zelda $RENAME"
+	t "the run" [ $? = 0 ]
+	t "270 bytes of kana.zip holds Zelda.nes too: each has the saves" [ -s "$W/data/saves/nes/Zelda.srm" -a \
+		-s "$W/data/saves/nes/Zeldaq.srm" ]
+	rm -f "$W/data/roms/nes/"Zelda* "$W/data/roms/nes/copy/"* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+	printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+else
+	rm -f "$W/data/roms/nes/Zelda.zip"
+	echo "  skip  a file name over 255 bytes (only on exFAT)"
+fi
+cp "$W/data/roms/nes/Zelda.nes" "$W/data/roms/nes/copy/Zelda.nes"
+saves Zelda
+ln -s missing "$W/data/states/nes/Zelda.state2"       # cannot be copied, as on a full card
+run "wait:300 a wait:500 up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+	expect:dialog:The_game_could_not_be_renamed term"
+t "the run" [ $? = 0 ]
+t "a copy that fails: not renamed, nothing half copied" sh -c "cd '$W/data' && \
+	[ \$(find roms/nes -name Zelda.nes | wc -l) = 2 ] && [ ! -e saves/nes/Zeldaq.srm ] && \
+	[ -s saves/nes/Zelda.srm ] && [ -s states/nes/Zelda.state1 ]"
+rm -f "$W/data/states/nes/Zelda.state2"
+mv "$W/data/roms/nes/copy/Zelda.nes" "$W/data/roms/nes/copy/Zeldaq.nes"
+printf 'Q' > "$W/data/saves/nes/Zeldaq.srm"
+rm -f "$W/data/saves/nes/Zelda.srm" "$W/data/states/nes/Zelda.state1"
+run "wait:300 a wait:500 up up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+	expect:dialog:Another_game_already_has_this_name term"
+t "the run" [ $? = 0 ]
+t "the new name is the save name of another game: not renamed" [ -e "$W/data/roms/nes/Zelda.nes" ]
+rm -rf "$W/data/roms/nes/copy"
+rm -f "$W/data/roms/nes/"Zelda* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+
+echo "b2-frontend: Rename this game: a .cue and the track it lists are one game (there, a new save, and back)"
+mkdir -p "$W/data/roms/psx" "$W/data/saves/psx"
+printf '[core]\nid = pcsx_rearmed\nlibrary = %s\nsystems = psx\nextensions = cue\n' \
+	"$CORE" > "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
+{
+	yes 'REM a long list' | head -n 2000
+	printf 'FILE "GAME.WAV" WAVE\r\n'
+} > "$W/data/roms/psx/Game.cue"
+printf 'WAV' > "$W/data/roms/psx/Game.wav"      # (a .wav is never a game of the list itself)
+printf 'OLD' > "$W/data/saves/psx/Game.srm"
+run "wait:300 right wait:500 a wait:500 expect:game=Game $RENAME"
+t "the run" [ $? = 0 ]
+printf 'NEW' > "$W/data/saves/psx/Gameq.srm"
+run "wait:300 right wait:500 a wait:500 expect:game=Gameq select wait:300 up up up a wait:300 b wait:200 start \
+	wait:500 term"
+t "the run" [ $? = 0 ]
+t "the new save came back with it" sh -c "[ -e '$W/data/roms/psx/Game.cue' ] && \
+	[ \"\$(cat '$W/data/saves/psx/'*)\" = NEW ]"
+sed -i 's/^extensions = cue/extensions = cue, m3u/' "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
+rm -f "$W/data/roms/psx/"* "$W/data/saves/psx/"*
+mkdir -p "$W/data/roms/psx/other" "$W/data/roms/psx/discs"
+printf 'discs/Gameq.cue\n' > "$W/data/roms/psx/Game.m3u"
+printf 'x' > "$W/data/roms/psx/discs/Gameq.cue"
+printf 'x' > "$W/data/roms/psx/other/Game - Final.cue"
+printf 'FINAL' > "$W/data/saves/psx/Game - Final_save.adf"
+run "wait:300 right wait:500 a wait:500 expect:game=Game $RENAME"
+t "the run" [ $? = 0 ]
+t "the save disk of a game in another folder stays" sh -c "[ -e '$W/data/roms/psx/Gameq.m3u' ] && \
+	[ -e '$W/data/saves/psx/Game - Final_save.adf' ]"
+mv "$W/data/roms/psx/Gameq.m3u" "$W/data/roms/psx/Game.m3u"
+printf 'x' > "$W/data/roms/psx/Gameq.cue"
+run "wait:300 right wait:500 a wait:500 expect:game=Game select wait:300 up up up a wait:300 a wait:200 start \
+	wait:500 expect:dialog:Another_game_already_has_this_name term"
+t "the run" [ $? = 0 ]
+t "discs/Gameq.cue of the list is not the game Gameq.cue: refused" [ -e "$W/data/roms/psx/Game.m3u" ]
+rm -rf "$W/data/roms/psx" "$W/data/saves/psx" "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
+
 echo "b2-frontend: review: Delete a game whose save name another ROM shares (Echo.zip): the saves are kept"
 printf 'NES\032Echo' > "$W/data/roms/nes/Echo.nes"
 # (Echo.zip is listed too, as a second "Echo": the list orders games of the
@@ -216,6 +328,51 @@ t "the run" [ $? = 0 ]
 t "Echo.nes deleted, Echo.srm kept (also Echo.zip's), said in the log" sh -c "[ ! -e '$W/data/roms/nes/Echo.nes' ] && \
 	[ -s '$W/data/saves/nes/Echo.srm' ] && grep -q 'is also the save name of .*Echo.zip: kept' '$LOG'"
 rm -f "$W/data/roms/nes/Echo.zip" "$W/data/saves/nes/Echo.srm"
+
+echo "b2-frontend: Delete a zip: the saves named after the game in it go, not those with the zip's name"
+# (holds only Zelda.nes, uncompressed)
+{
+	printf 'PK\003\004\024\000\000\000\000\000\000\000\041\000\027\317\346\045\011\000\000\000\011\000\000'
+	printf '\000\011\000\000\000Zelda.nesNES\032ZeldaPK\001\002\024\000\024\000\000\000\000\000\000\000\041'
+	printf '\000\027\317\346\045\011\000\000\000\011\000\000\000\011\000\000\000\000\000\000\000\000\000\000'
+	printf '\000\200\001\000\000\000\000Zelda.nesPK\005\006\000\000\000\000\001\000\001\0007\000\000\0000'
+	printf '\000\000\000\000\000'
+} > "$W/data/roms/nes/Zip.zip"
+printf 'PATCH' > "$W/data/roms/nes/Zelda.ips"          # no other game
+printf 'SRAM' > "$W/data/saves/nes/Zelda.srm"
+printf 'SRAM' > "$W/data/saves/nes/Zip.srm"
+run "wait:300 a wait:500 up expect:game=Zip select wait:300 down down down down down down down \
+	expect:|Delete_this_game a wait:300 expect:dialog:Delete_\"Zip.zip\" left expect:|DELETE a wait:300 \
+	expect:dialog:Also_delete_its_saves right expect:|YES a wait:300 term"
+t "the run" [ $? = 0 ]
+t "Zelda.srm deleted with Zip.zip, Zip.srm kept" sh -c "cd '$W/data' && [ ! -e roms/nes/Zip.zip ] && \
+	[ ! -e saves/nes/Zelda.srm ] && [ -e saves/nes/Zip.srm ]"
+rm -f "$W/data/roms/nes/Zip.zip" "$W/data/roms/nes/Zelda.ips" "$W/data/saves/nes/"Z*
+
+echo "b2-frontend: Delete a game that is also on another disk (Pro: the M.2 library): its saves are kept"
+printf 'NES\032Echo' > "$W/data/roms/nes/Echo.nes"
+mkdir -p "$W/m2/roms/nes"
+cp "$W/data/roms/nes/Echo.nes" "$W/m2/roms/nes/Echo.nes"
+printf 'm2 %s\n' "$W/m2" > "$W/run/rsos/libraries"
+printf 'SRAM' > "$W/data/saves/nes/Echo.srm"
+run "wait:300 a wait:500 down expect:game=Echo select wait:300 down down down down down down down \
+	expect:|Delete_this_game a wait:300 expect:dialog:Delete_\"Echo.nes\" left expect:|DELETE a wait:300 \
+	expect:dialog:Game_deleted._Its_saves_were_kept a wait:300 term"
+t "the run" [ $? = 0 ]
+t "Echo.nes deleted from the card, Echo.srm kept for the copy on the M.2 drive" sh -c "[ ! -e '$W/data/roms/nes/Echo.nes' ] && \
+	[ -s '$W/data/saves/nes/Echo.srm' ] && grep -q 'is also the save name of .*/m2/roms/nes/Echo.nes: kept' '$LOG'"
+
+echo "b2-frontend: the copy is called ECHO.nes: the same save on exFAT, which ignores the case"
+cp "$W/m2/roms/nes/Echo.nes" "$W/data/roms/nes/Echo.nes"
+mv "$W/m2/roms/nes/Echo.nes" "$W/m2/roms/nes/ECHO.nes"
+run "wait:300 a wait:500 down expect:game=E select wait:300 down down down down down down down \
+	expect:|Delete_this_game a wait:300 expect:dialog:Delete_\"Echo.nes\" left expect:|DELETE a wait:300 \
+	expect:dialog:Game_deleted._Its_saves_were_kept a wait:300 term"
+t "the run" [ $? = 0 ]
+t "one deleted, Echo.srm kept for the other" sh -c "[ -s '$W/data/saves/nes/Echo.srm' ] && \
+	[ \$(find '$W/data/roms/nes' '$W/m2/roms/nes' -iname echo.nes | wc -l) = 1 ] && \
+	grep -q 'is also the save name of .*: kept' '$LOG'"
+rm -rf "$W/m2" "$W/run/rsos/libraries" "$W/data/saves/nes/Echo.srm"
 
 echo "b2-frontend: review: frontend.log rotated (to .1) above its cap; game.log emptied above its cap during a game"
 rm -f "$LOG.1"

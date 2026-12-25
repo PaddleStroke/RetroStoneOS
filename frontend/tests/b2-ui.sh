@@ -178,6 +178,95 @@ unset RSOS_UPDATE_SYNC
 t "the helper ran with RES_OPTIONS=timeout:2 attempts:1" grep -q '^timeout:2 attempts:1|--machine boot' "$W/update-env.log"
 rm -f "$W/data/rsos/update-state.ini"
 
+echo "b2-ui: Rename this game takes its own saves and cover, not those of a longer name"
+N="$W/data/saves/nes $W/data/states/nes $W/data/roms/nes/media/covers"
+mkdir -p $N
+rm -f "$W/data/roms/nes/"*.nes "$W/data/rsos/gamedb.tsv"*
+for g in "Super Mario Bros" "Super Mario Bros. 3"; do
+	printf 'NES' > "$W/data/roms/nes/$g.nes"
+	for f in "saves/nes/$g.srm" "saves/nes/$g.srm.bak" "saves/nes/$g.eep" "saves/nes/$g.eep.bak2" \
+		"saves/nes/$g.pure.zip" "saves/nes/$g.nes.sav" "states/nes/$g.state1" "states/nes/$g.state1.png" \
+		"states/nes/$g.state.auto" "roms/nes/media/covers/$g.jpg"; do
+		printf '%s' "$g" > "$W/data/$f"
+	done
+done
+(cd "$W/data/saves/nes" && printf x > "super mario bros.rtc" && printf x > "Super Mario Bros_save.adf" &&
+	mkdir "Super Mario Bros" && printf x > "Super Mario Bros/prbmsav0.dsg")
+# ENTER: Rename is the 3rd item from the end (then Play time, File)
+pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up expect:|Rename_this_game a wait:300 \
+	type:Mario_1 start wait:500"
+t "renamed" [ -f "$W/data/roms/nes/Mario 1.nes" ]
+t "its save, backup, states and cover followed" sh -c "cd '$W/data' && for f in 'saves/nes/Mario 1.srm' \
+	'saves/nes/Mario 1.srm.bak' 'saves/nes/Mario 1.eep' 'saves/nes/Mario 1.eep.bak2' \
+	'saves/nes/Mario 1.pure.zip' 'saves/nes/Mario 1.nes.sav' 'states/nes/Mario 1.state1' 'states/nes/Mario 1.state1.png' \
+	'states/nes/Mario 1.state.auto' 'roms/nes/media/covers/Mario 1.jpg'; do \
+	[ \"\$(cat \"\$f\")\" = 'Super Mario Bros' ] || exit 1; done"
+t "so did its save in lower case, the Amiga's save disk, Doom's folder" sh -c "cd '$W/data/saves/nes' && \
+	[ -f 'Mario 1.rtc' ] && [ -f 'Mario 1_save.adf' ] && [ -f 'Mario 1/prbmsav0.dsg' ]"
+t "Super Mario Bros. 3 keeps its own" sh -c "cd '$W/data' && for f in 'saves/nes/Super Mario Bros. 3.srm' \
+	'saves/nes/Super Mario Bros. 3.srm.bak' 'saves/nes/Super Mario Bros. 3.eep' \
+	'saves/nes/Super Mario Bros. 3.eep.bak2' 'saves/nes/Super Mario Bros. 3.pure.zip' \
+	'saves/nes/Super Mario Bros. 3.nes.sav' 'states/nes/Super Mario Bros. 3.state1' \
+	'states/nes/Super Mario Bros. 3.state1.png' 'states/nes/Super Mario Bros. 3.state.auto' \
+	'roms/nes/media/covers/Super Mario Bros. 3.jpg'; do [ -f \"\$f\" ] || exit 1; done"
+
+echo "b2-ui: Rename this game: the Amiga's save disks follow (Game_save.adf, Game - Disk1_save.adf)"
+rm -rf "$W/data/roms/nes/"* "$W/data/saves/nes/"*
+S=$W/data/saves/nes
+ren() { # ren NAME: the only game of the list gets this name
+	pv "a wait:500 select wait:300 up up up expect:|Rename_this_game a wait:300 type:$1 start wait:500"
+}
+printf 'NES' > "$W/data/roms/nes/Turrican.nes"
+for f in Turrican_save.adf "Turrican - Disk2_save.adf" "Turrican II_save.adf"; do printf '%s' "$f" > "$S/$f"; done
+ren One
+t "a disk: its save disk, not that of another game" sh -c "cd '$S' && [ \"\$(cat One_save.adf)\" = Turrican_save.adf ] && \
+	[ ! -e Turrican_save.adf ] && [ -e 'Turrican - Disk2_save.adf' ] && [ -e 'Turrican II_save.adf' ]"
+rm -f "$W/data/roms/nes/"*.nes "$S/"*
+printf 'PK' > "$W/data/roms/nes/Turrican.zip"
+for f in Turrican_save.adf "Turrican - Disk2_save.adf"; do printf '%s' "$f" > "$S/$f"; done
+ren One
+t "several disks in one file: the disks keep their names" sh -c "cd '$S' && \
+	[ \"\$(cat 'One - Turrican_save.adf')\" = Turrican_save.adf ] && \
+	[ \"\$(cat 'One - Disk2_save.adf')\" = 'Turrican - Disk2_save.adf' ] && [ \$(ls | wc -l) = 2 ]"
+ren Turrican
+t "and back" sh -c "cd '$S' && [ \"\$(cat Turrican_save.adf)\" = Turrican_save.adf ] && \
+	[ -e 'Turrican - Disk2_save.adf' ] && [ \$(ls | wc -l) = 2 ]"
+printf 'x' > "$W/data/roms/nes/Turrican - Final.adf"
+printf 'x' > "$S/Turrican - Final_save.adf"
+printf 'x' > "$S/Turrican - Final - Disk1_save.adf"
+ren One
+t "the save disk of another game, Turrican - Final.adf, stays" sh -c "cd '$S' && [ -e 'Turrican - Final_save.adf' ] && \
+	[ -e 'Turrican - Final - Disk1_save.adf' ] && [ -e 'One - Turrican_save.adf' ] && [ -e 'One - Disk2_save.adf' ]"
+ren TURRICAN
+t "the disk's name in capitals is not the disk's name" [ -e "$S/TURRICAN - Turrican_save.adf" ]
+rm -f "$S/TURRICAN - Turrican_save.adf"
+ren TURRICAN_-_Disk2
+t "the new name is that of its only save disk: not renamed without it" [ -e "$W/data/roms/nes/TURRICAN.zip" -a \
+	-e "$S/TURRICAN - Disk2_save.adf" ]
+
+echo "b2-ui: Rename this game: a longer name's folder, saves under the new name, a save that cannot follow"
+only() { # only NAME: this game alone, with a save and a state
+	rm -rf "$W/data/roms/nes/"* "$S/"* "$W/data/states/nes/"*
+	printf 'NES' > "$W/data/roms/nes/$1.nes"
+	printf '%s' "$1" > "$S/$1.srm"
+	printf '%s' "$1" > "$W/data/states/nes/$1.state1"
+}
+only Doom
+mkdir "$S/Doom" "$S/Doom.II"
+ren One
+t "Doom's folder follows, not Doom.II's" [ -d "$S/One" -a -d "$S/Doom.II" ]
+only Zelda
+printf 'old' > "$S/One.srm"
+ren One
+t "the new name has saves: not renamed, no file touched" sh -c "cd '$W/data' && [ -e roms/nes/Zelda.nes ] && \
+	[ \"\$(cat saves/nes/Zelda.srm states/nes/Zelda.state1 saves/nes/One.srm)\" = ZeldaZeldaold ]"
+only Zelda
+x=Zelda.state$(printf '%0244d' 0)       # 255 characters: too long under a longer name
+printf 'x' > "$W/data/states/nes/$x"
+ren Zelda_II
+t "a state cannot follow: not renamed, the others back" sh -c "cd '$W/data' && [ -e roms/nes/Zelda.nes ] && \
+	[ -e saves/nes/Zelda.srm ] && [ -e states/nes/Zelda.state1 ] && [ -e 'states/nes/$x' ]"
+
 if [ $fails = 0 ]; then
 	echo "b2-ui: ALL OK"
 else
