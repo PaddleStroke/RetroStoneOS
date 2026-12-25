@@ -3266,6 +3266,7 @@ int main(int argc, char **argv)
 	uc.cb.has_resume = has_resume;
 	uc.cb.game_saves = game_saves;
 	uc.cb.setting_changed = setting_changed;
+	ui_alive_set(wd_pet);
 	M.ui = ui_create(&uc);
 	if (!M.ui) {
 		mlog("ui_create failed");

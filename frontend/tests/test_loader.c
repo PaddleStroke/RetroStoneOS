@@ -23,6 +23,7 @@
  * 11. Refresh game lists rescans even what the caches call unchanged
  * 12-14. hundreds of folders, playlists beside their discs' folder, a game
  *    renamed to a deleted one's name
+ * 15. waiting for a slow list keeps the watchdog alive
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -37,6 +38,7 @@
 #include "ui/games.h"
 #include "ui/systems.h"
 #include "ui/ui.h"
+#include "ui/util.h"
 
 static const char *const g_systems[][2] = {
 	{ "nes", "nes" }, { "fds", "fds" }, { "snes", "sfc" }, { "n64", "z64" }, { "gb", "gb" },
@@ -255,6 +257,20 @@ static const char *field(const char *st, const char *key, char *out, size_t n)
 	memcpy(out, p, l);
 	out[l] = 0;
 	return out;
+}
+
+/* What the frontend's watchdog keepalive is called: how often, longest gap. */
+static int g_alive;
+static int64_t g_alive_last, g_alive_gap;
+
+static void alive(void)
+{
+	int64_t t = us();
+
+	if (t - g_alive_last > g_alive_gap)
+		g_alive_gap = t - g_alive_last;
+	g_alive_last = t;
+	g_alive++;
 }
 
 static bool same_field(const char *a, const char *b, const char *key)
@@ -674,7 +690,11 @@ int main(int argc, char **argv)
 		CHECK(gl && gl->n == 300 && gs.from_cache, "and from the scan cache (%d, cache %d)", gl ? gl->n : -1,
 		      gs.from_cache);
 		copied_from_pc("many/psx/Game 299", "Added.chd");
+		ui_alive_set(alive);
+		g_alive = 0;
 		CHECK(gl && games_changed(gl), "a game added to the last folder is noticed");
+		CHECK(g_alive >= 300, "the watchdog is kept alive from folder to folder (%d times)", g_alive);
+		ui_alive_set(NULL);
 		games_free(gl);
 		gl = games_load("psx", romdir, cache, NULL, &gs);
 		CHECK(gl && gl->n == 301, "and listed (%d of 301)", gl ? gl->n : -1);
@@ -743,6 +763,37 @@ int main(int argc, char **argv)
 		      "a session played after the rename is kept (last played %lld, %d times)", (long long)g.lastplayed,
 		      g.playcount);
 		gamedb_close(db);
+	}
+
+	/* Thousands of folders on a cold card take the worker many seconds; the
+	 * console restarted when the player opened that system meanwhile (the
+	 * watchdog's 16 s). */
+	printf("15. opening a system whose list takes 3 s\n");
+	{
+		struct boot e;
+		struct ui *ui;
+		int64_t now = 100000, t0;
+		char st2[2048];
+
+		boot(&e, NULL, NULL);                 /* the snapshot */
+		boot(&e, "3000", &ui);
+		frame(ui, &now);
+		usleep(100000);                       /* the worker has the selected system */
+		g_alive = 0;
+		g_alive_gap = 0;
+		g_alive_last = t0 = us();
+		ui_alive_set(alive);
+		ui_button(ui, IN_A, IN_NAV_PRESS);
+		ui_button(ui, IN_A, IN_NAV_RELEASE);
+		frame(ui, &now);
+		alive();
+		ui_alive_set(NULL);
+		ui_debug_state(ui, st2, sizeof(st2));
+		CHECK(strstr(st2, "top=list:megadrive:3") && us() - t0 > 2000000, "opened after %lld ms (%s)",
+		      (long long)(us() - t0) / 1000, field(st2, "top", f1, sizeof(f1)));
+		CHECK(g_alive > 2 && g_alive_gap < 2000000, "the watchdog is kept alive meanwhile (longest gap %lld ms)",
+		      (long long)g_alive_gap / 1000);
+		ui_destroy(ui);
 	}
 
 	printf(g_fail ? "test_loader: %d FAILED\n" : "test_loader: all passed\n", g_fail);

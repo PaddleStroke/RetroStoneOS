@@ -257,6 +257,7 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 	struct dirent *de;
 	struct stat st;
 
+	ui_alive();
 	if (depth > 4 || stat(dir, &st) < 0)
 		return;
 	if (sc->ndirs >= MAX_DIRS) {
@@ -701,6 +702,7 @@ static struct gamelist *cache_load(const char *cache_dir, const char *system,
 	for (uint32_t i = 0; i < ndirs; i++) {
 		struct stat s;
 
+		ui_alive();
 		if (stat(dirs[i], &s) < 0 || games_dir_stamp(dirs[i], &s) != mts[i]) {
 			st->stat_us += ui_now_us() - t;
 			goto fail;
@@ -1587,9 +1589,11 @@ bool games_changed(const struct gamelist *gl)
 
 	if (!gl)
 		return false;
-	for (int i = 0; i < gl->ndirs; i++)
+	for (int i = 0; i < gl->ndirs; i++) {
+		ui_alive();
 		if (stat(gl->dirs[i], &st) < 0 || games_dir_stamp(gl->dirs[i], &st) != gl->dir_mtime[i])
 			return true;
+	}
 	gamelist_stat(gl->glpath[0] ? gl->glpath : NULL, &mt, &sz);
 	return mt != gl->gl_mtime || sz != gl->gl_size;
 }

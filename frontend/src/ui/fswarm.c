@@ -267,6 +267,7 @@ static bool read_clusters(struct warm *w, uint32_t clu, uint32_t n, uint8_t *buf
 		size_t chunk = (size_t)MIN((uint64_t)MAX_READ, len - done);
 		ssize_t r = pread(w->v->fd, buf ? buf + done : scratch, chunk, (off_t)(off + done));
 
+		ui_alive();
 		w->st.reads++;
 		if (r <= 0)
 			return false;
@@ -519,7 +520,11 @@ int fswarm(const char *const *paths, int n, unsigned flags, struct fswarm_stats 
 	int dirs;
 
 	memset(&w, 0, sizeof(w));
-	pthread_mutex_lock(&g_lock);
+	while (pthread_mutex_trylock(&g_lock)) {   /* the loader thread's, for seconds */
+		if (ui_now_us() - t0 < UI_ALIVE_WAIT_US)
+			ui_alive();
+		usleep(2000);
+	}
 	w.runs = xmalloc(sizeof(*w.runs) * MAX_RUNS);
 	for (int i = 0; i < n; i++) {
 		const char *rel;
