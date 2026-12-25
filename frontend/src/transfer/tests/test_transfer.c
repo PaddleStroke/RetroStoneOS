@@ -2627,6 +2627,18 @@ static void test_backup_truth(void)
 	      same_rel(data, bk_dir, "rsos/coreopts/fceumm/Cool Game (inner).ini"));
 	CHECK(!exists(bk_dir, "saves/nes/Other.srm") && !exists(bk_dir, "rsos/coreopts/fceumm/Other.ini"));
 
+	/* the Amiga's save disks and Doom's folder have other names */
+	o.save_name[0] = 0;
+	pathf(o.game_rom, sizeof(o.game_rom), "%s/roms/nes/Turrican.zip", data);
+	put_file(data, "saves/nes/Turrican_save.adf", 800, 20, 1600000000);
+	put_file(data, "saves/nes/Turrican - Disk2_save.adf", 800, 21, 1600000000);
+	put_file(data, "saves/nes/Turrican/doomsav0.dsg", 800, 22, 1600000000);
+	put_file(data, "saves/nes/Turrican II_save.adf", 800, 23, 1600000000);
+	r = bk(data, stick, "exfat", &o, NULL, NULL, &res, &t);
+	CHECK(r == 0 && t.files == 3 && res.copied == 3 && !exists(bk_dir, "saves/nes/Turrican II_save.adf"));
+	snprintf(o.save_name, sizeof(o.save_name), "Cool Game (inner)");
+	pathf(o.game_rom, sizeof(o.game_rom), "%s/roms/nes/Cool Game.zip", data);
+
 	/* 3. a folder that cannot be read, at once (0) or halfway (1) */
 	for (int i = 0; i < 2; i++) {
 		char *bad = i ? g_bad_read : g_bad_open;

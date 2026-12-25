@@ -298,10 +298,19 @@ static const char *base_name(const char *p)
 	return s ? s + 1 : p;
 }
 
-/* file is "<name>.*" (case-insensitive: exFAT); l: the length of name */
+/* file is "<name>.*" (case-insensitive: exFAT); l: the length of name. Also
+ * Doom's folder "<name>/", and the Amiga's save disks "<name>_save.adf" and
+ * "<name> - <disk>_save.adf" (rather one too many, of a "<name> - Final"). */
 static bool named(const char *file, const char *name, size_t l)
 {
-	return l && !strncasecmp(file, name, l) && file[l] == '.';
+	static const char disk[] = "_save.adf";
+	size_t n = strlen(file), s = sizeof(disk) - 1;
+
+	if (!l || strncasecmp(file, name, l))
+		return false;
+	if (file[l] == '.' || file[l] == '/')
+		return true;
+	return n >= l + s && !strcasecmp(file + n - s, disk) && (n == l + s || !strncmp(file + l, " - ", 3));
 }
 
 /* Is the item of the one game (o->game_rom), as far as its file name goes?

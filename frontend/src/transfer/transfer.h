@@ -473,7 +473,8 @@ struct transfer_backup_opts {
 	bool settings;              /* saves: core options and remaps too (default off) */
 	/* saves: only this game's files ("Last played game"); "" = every game.
 	 * The ROM path (absolute) and its ROM folder name: its files are
-	 * saves/<system>/<name>.*, states/<system>/<name>.*, and with settings
+	 * saves/<system>/<name>.* (and the Amiga's save disks, Doom's folder),
+	 * states/<system>/<name>.*, and with settings
 	 * rsos/coreopts/<core>/<name>.ini and rsos/remaps/<system>[-cz]/<name>.ini.
 	 * <name> is the ROM's stem or save_name, the host's name for the game
 	 * (host_game_name(): that of the file in a zip); "" = only the stem. */
