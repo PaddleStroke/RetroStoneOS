@@ -22,9 +22,14 @@
 
 #define CACHE_MAGIC "RSGC"
 /* 6: gamelist.xml hidden games are kept in the list, flagged (the loader
- * drops them unless Settings > Game lists > Show hidden games is on) */
-#define CACHE_VERSION 6u
-#define MAX_DIRS 256
+ * drops them unless Settings > Game lists > Show hidden games is on)
+ * 7: every folder is read, not the first 256 (an old cache lacks games) */
+#define CACHE_VERSION 7u
+/* One folder per game is common (PlayStation, DOS): thousands of folders are
+ * normal, the limit only stops a runaway tree. */
+#define MAX_DIRS 16384
+/* A .cue or .m3u is a few lines; a disc image with that name is not read. */
+#define MAX_PLAYLIST_BYTES (1 << 20)
 
 /* ------------------------------------------------------------- helpers */
 void games_clean_name(const char *file, char *out, size_t n)
@@ -127,19 +132,34 @@ struct scan {
 	struct game *games;
 	int n, cap;
 	/* directories seen, with mtimes (cache validation) */
-	char *dirs[MAX_DIRS];
-	int64_t dir_mtime[MAX_DIRS];
-	int ndirs;
+	char **dirs;
+	int64_t *dir_mtime;
+	int ndirs, capdirs;
+	bool full;                  /* MAX_DIRS reached (logged once) */
+	bool incomplete;            /* something could not be read (a drive that went away) */
 	/* files referenced by .cue/.m3u, hidden from the list */
 	char **hide;
 	int nhide, caphide;
 };
 
-static void hide_add(struct scan *sc, const char *dir, const char *rel)
+static void dir_add(struct scan *sc, const char *dir, const struct stat *st)
+{
+	if (sc->ndirs == sc->capdirs) {
+		sc->capdirs = sc->capdirs ? sc->capdirs * 2 : 32;
+		sc->dirs = xrealloc(sc->dirs, sizeof(*sc->dirs) * (size_t)sc->capdirs);
+		sc->dir_mtime = xrealloc(sc->dir_mtime, sizeof(*sc->dir_mtime) * (size_t)sc->capdirs);
+	}
+	sc->dirs[sc->ndirs] = xstrdup(dir);
+	sc->dir_mtime[sc->ndirs++] = games_dir_stamp(dir, st);
+}
+
+static void hide_add(struct scan *sc, const char *dir, const char *rel, const char *playlist)
 {
 	char p[1024];
 
 	path_join(dir, rel, p, sizeof(p));
+	if (!strcasecmp(p, playlist))
+		return;               /* a playlist that names itself stays listed */
 	if (sc->nhide == sc->caphide) {
 		sc->caphide = sc->caphide ? sc->caphide * 2 : 32;
 		sc->hide = xrealloc(sc->hide, sizeof(char *) * (size_t)sc->caphide);
@@ -147,21 +167,42 @@ static void hide_add(struct scan *sc, const char *dir, const char *rel)
 	sc->hide[sc->nhide++] = xstrdup(p);
 }
 
-static bool hidden_file(const struct scan *sc, const char *path)
+static int cmp_strp_case(const void *a, const void *b)
 {
-	for (int i = 0; i < sc->nhide; i++)
-		if (!strcmp(sc->hide[i], path))
-			return true;
-	return false;
+	return strcasecmp(*(char *const *)a, *(char *const *)b);
+}
+
+/* Takes the tracks and discs that a .cue or .m3u names out of the list. Only
+ * when every folder was read: readdir() gives the folder of the discs before
+ * or after the playlist next to it. Case-insensitive, like the card. */
+static void drop_playlist_files(struct scan *sc)
+{
+	int w = 0;
+
+	if (!sc->nhide)
+		return;
+	qsort(sc->hide, (size_t)sc->nhide, sizeof(char *), cmp_strp_case);
+	for (int i = 0; i < sc->n; i++) {
+		const char *path = sc->games[i].path;
+
+		if (!bsearch(&path, sc->hide, (size_t)sc->nhide, sizeof(char *), cmp_strp_case))
+			sc->games[w++] = sc->games[i];
+	}
+	sc->n = w;
 }
 
 /* Remembers the tracks of a .cue and the discs of a .m3u. */
 static void parse_playlist(struct scan *sc, const char *dir, const char *path, bool cue)
 {
-	char *buf = file_read(path, NULL), *save = NULL, *line;
+	char *buf, *save = NULL, *line;
+	struct stat st;
 
-	if (!buf)
+	if (stat(path, &st) == 0 && st.st_size > MAX_PLAYLIST_BYTES)
 		return;
+	if (!(buf = file_read(path, NULL))) {
+		sc->incomplete = true;
+		return;
+	}
 	for (line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
 		line = str_trim(line);
 		if (cue) {
@@ -173,10 +214,10 @@ static void parse_playlist(struct scan *sc, const char *dir, const char *path, b
 			q2 = q1 ? strchr(q1 + 1, '"') : NULL;
 			if (q1 && q2) {
 				*q2 = 0;
-				hide_add(sc, dir, q1 + 1);
+				hide_add(sc, dir, q1 + 1, path);
 			}
 		} else if (line[0] && line[0] != '#') {
-			hide_add(sc, dir, line);
+			hide_add(sc, dir, line, path);
 		}
 	}
 	free(buf);
@@ -220,20 +261,31 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 	DIR *d;
 	struct dirent *de;
 	struct stat st;
-	char **files = NULL;
-	int nf = 0, cf = 0;
 
-	if (depth > 4 || sc->ndirs >= MAX_DIRS || stat(dir, &st) < 0)
+	ui_alive();
+	if (depth > 4)
 		return;
-	sc->dirs[sc->ndirs] = xstrdup(dir);
-	sc->dir_mtime[sc->ndirs++] = games_dir_stamp(dir, &st);
+	if (stat(dir, &st) < 0) {
+		sc->incomplete = true;
+		return;
+	}
+	if (sc->ndirs >= MAX_DIRS) {
+		if (!sc->full)
+			LOGW("games: %s: more than %d folders, %s and the next ones are not read", sc->system,
+			     MAX_DIRS, dir);
+		sc->full = true;
+		return;
+	}
+	dir_add(sc, dir, &st);
 	d = opendir(dir);
-	if (!d)
+	if (!d) {
+		sc->incomplete = true;
 		return;
-	/* first pass: playlists (so their tracks can be hidden) */
-	while ((de = readdir(d))) {
-		char p[1024];
+	}
+	while ((errno = 0, de = readdir(d))) {
+		char p[1024], name[256];
 		const char *ext;
+		struct game *g;
 
 		/* hidden files, macOS "._x" / .DS_Store / .Trashes / .fseventsd /
 		 * .Spotlight-V100, and Windows junk */
@@ -251,39 +303,28 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 		if (!ext)
 			continue;
 		ext++;
+		if (!systems_ext_ok(sc->system, ext) || arcade_bios(sc->system, de->d_name))
+			continue;
+		/* after the check: a playlist that is not listed itself (.m3u on
+		 * the Neo Geo CD) must not hide its discs */
 		if (!strcasecmp(ext, "cue"))
 			parse_playlist(sc, dir, p, true);
 		else if (!strcasecmp(ext, "m3u"))
 			parse_playlist(sc, dir, p, false);
-		if (!systems_ext_ok(sc->system, ext) || arcade_bios(sc->system, de->d_name))
-			continue;
-		if (nf == cf) {
-			cf = cf ? cf * 2 : 64;
-			files = xrealloc(files, sizeof(char *) * (size_t)cf);
+		if (sc->n == sc->cap) {
+			sc->cap = sc->cap ? sc->cap * 2 : 128;
+			sc->games = xrealloc(sc->games, sizeof(*sc->games) * (size_t)sc->cap);
 		}
-		files[nf++] = xstrdup(p);
+		g = &sc->games[sc->n++];
+		memset(g, 0, sizeof(*g));
+		g->path = arena_strdup(sc->a, p);
+		g->rel = g->path + strlen(sc->root) + 1;
+		games_clean_name(p, name, sizeof(name));
+		g->name = arena_strdup(sc->a, name);
+		g->rating = -1;
 	}
+	sc->incomplete |= errno != 0;
 	closedir(d);
-	for (int i = 0; i < nf; i++) {
-		if (!hidden_file(sc, files[i])) {
-			struct game *g;
-			char name[256];
-
-			if (sc->n == sc->cap) {
-				sc->cap = sc->cap ? sc->cap * 2 : 128;
-				sc->games = xrealloc(sc->games, sizeof(*sc->games) * (size_t)sc->cap);
-			}
-			g = &sc->games[sc->n++];
-			memset(g, 0, sizeof(*g));
-			g->path = arena_strdup(sc->a, files[i]);
-			g->rel = g->path + strlen(sc->root) + 1;
-			games_clean_name(files[i], name, sizeof(name));
-			g->name = arena_strdup(sc->a, name);
-			g->rating = -1;
-		}
-		free(files[i]);
-	}
-	free(files);
 }
 
 /* Resolves a gamelist path ("./x", "~/x", absolute) against the ROM dir. */
@@ -598,6 +639,32 @@ static bool cache_save(const char *cache_dir, const struct scan *sc, const char 
 	return ok;
 }
 
+/* Warms the folders of a list before they are checked. By their parents: one
+ * path per folder reads the whole parent again for each (seconds of processor
+ * with thousands of game folders). The parents past the limit are left to the
+ * kernel, one read per folder. */
+#define MAX_WARM_PARENTS 64
+static void warm_dirs(const char *const *dirs, int n, struct arena *a)
+{
+	const char *parents[MAX_WARM_PARENTS];
+	int np = 0;
+
+	for (int i = 0; i < n && np < MAX_WARM_PARENTS; i++) {
+		const char *slash = strrchr(dirs[i], '/');
+		size_t l = slash ? (size_t)(slash - dirs[i]) : 0;
+		int k = np;
+
+		if (!l)
+			continue;
+		while (k > 0 && (strncmp(parents[k - 1], dirs[i], l) || parents[k - 1][l]))
+			k--;
+		if (!k)
+			parents[np++] = arena_printf(a, "%.*s", (int)l, dirs[i]);
+	}
+	/* a system of a few folders does not wait seconds for a big one's */
+	fswarm(parents, np, FSW_CHILDREN | (n <= 32 ? FSW_TRY : 0), NULL);
+}
+
 static struct gamelist *cache_load(const char *cache_dir, const char *system,
 				   const char *rom_dir, struct games_load_stats *st)
 {
@@ -609,8 +676,8 @@ static struct gamelist *cache_load(const char *cache_dir, const char *system,
 	char magic[4];
 	uint32_t ndirs, ngames;
 	struct arena tmp;
-	const char *dirs[MAX_DIRS];
-	int64_t mts[MAX_DIRS], t = ui_now_us();
+	const char **dirs = NULL;
+	int64_t *mts = NULL, t = ui_now_us();
 
 	cache_file(cache_dir, system, path, sizeof(path));
 	buf = file_read(path, &len);
@@ -626,8 +693,10 @@ static struct gamelist *cache_load(const char *cache_dir, const char *system,
 	    rb_u32(&b) != CACHE_VERSION || (uint64_t)rb_i64(&b) != games_ext_key(system))
 		goto out;
 	ndirs = rb_u32(&b);
-	if (b.bad || ndirs > MAX_DIRS)
+	if (b.bad || ndirs > MAX_DIRS + 1)
 		goto out;
+	dirs = xcalloc(MAX(ndirs, 1u), sizeof(*dirs));
+	mts = xcalloc(MAX(ndirs, 1u), sizeof(*mts));
 	gl = xcalloc(1, sizeof(*gl));
 	arena_init(&gl->arena, 65536);
 	strlcpy_(gl->system, system, sizeof(gl->system));
@@ -644,10 +713,11 @@ static struct gamelist *cache_load(const char *cache_dir, const char *system,
 	 * costs ~110 ms. */
 	t = ui_now_us();
 	if (ndirs > 1)
-		fswarm(dirs + 1, (int)ndirs - 1, 0, NULL);
+		warm_dirs(dirs + 1, (int)ndirs - 1, &tmp);
 	for (uint32_t i = 0; i < ndirs; i++) {
 		struct stat s;
 
+		ui_alive();
 		if (stat(dirs[i], &s) < 0 || games_dir_stamp(dirs[i], &s) != mts[i]) {
 			st->stat_us += ui_now_us() - t;
 			goto fail;
@@ -720,6 +790,8 @@ fail:
 	games_free(gl);
 	gl = NULL;
 out:
+	free(dirs);
+	free(mts);
 	arena_free(&tmp);
 	free(buf);
 	return gl;
@@ -959,16 +1031,19 @@ static void apply_covers(struct scan *sc, const char *rom_dir)
 	DIR *d;
 
 	snprintf(dir, sizeof(dir), "%s/media/covers", rom_dir);
-	if (stat(dir, &st) < 0 || !S_ISDIR(st.st_mode))
+	if (stat(dir, &st) < 0) {
+		sc->incomplete |= errno != ENOENT && errno != ENOTDIR;
 		return;
-	if (sc->ndirs < MAX_DIRS) {
-		sc->dirs[sc->ndirs] = xstrdup(dir);
-		sc->dir_mtime[sc->ndirs++] = games_dir_stamp(dir, &st);
 	}
-	d = opendir(dir);
-	if (!d)
+	if (!S_ISDIR(st.st_mode))
 		return;
-	while ((de = readdir(d))) {
+	dir_add(sc, dir, &st);
+	d = opendir(dir);
+	if (!d) {
+		sc->incomplete = true;
+		return;
+	}
+	while ((errno = 0, de = readdir(d))) {
 		if (de->d_name[0] == '.')
 			continue;
 		if (n == cap) {
@@ -977,6 +1052,7 @@ static void apply_covers(struct scan *sc, const char *rom_dir)
 		}
 		names[n++] = xstrdup(de->d_name);
 	}
+	sc->incomplete |= errno != 0;
 	closedir(d);
 	qsort(names, (size_t)n, sizeof(char *), cmp_strp);
 	for (int i = 0; n && i < sc->n; i++) {
@@ -1039,7 +1115,9 @@ struct gamelist *games_load(const char *system, const char *rom_dir,
 	sc.root = gl->rom_dir;
 	sc.a = &gl->arena;
 	t = ui_now_us();
+	fswarm(&rom_dir, 1, FSW_CHILDREN, NULL);   /* one folder per game: all in a few reads */
 	scan_dir(&sc, rom_dir, 0);
+	drop_playlist_files(&sc);
 	st->scan_us = ui_now_us() - t;
 	st->ndirs = sc.ndirs;
 
@@ -1067,8 +1145,13 @@ struct gamelist *games_load(const char *system, const char *rom_dir,
 			gl->has_media = true;
 	/* A bare empty folder is remembered by the carousel snapshot's mtime.
 	 * Do not overwrite a populated alias's per-system cache with it when
-	 * the loader checks an image-created primary folder before the alias. */
-	if (cache_dir && (gl->n || sc.ndirs > 1 || have_gl)) {
+	 * the loader checks an image-created primary folder before the alias.
+	 * Nor a list that lacks games: with the drive back, its folders look
+	 * unchanged and the games would stay away until a refresh. */
+	gl->incomplete = sc.incomplete;
+	if (sc.incomplete)
+		LOGW("games: %s: %s could not be read completely, read again at the next start", system, rom_dir);
+	else if (cache_dir && (gl->n || sc.ndirs > 1 || have_gl)) {
 		t = ui_now_us();
 		gl->cache_written = cache_save(cache_dir, &sc, have_gl ? glpath : NULL, gl);
 		st->save_us = ui_now_us() - t;
@@ -1083,6 +1166,8 @@ struct gamelist *games_load(const char *system, const char *rom_dir,
 	} else {
 		gl->gl_mtime = gl->gl_size = -1;
 	}
+	free(sc.dirs);
+	free(sc.dir_mtime);
 	for (int i = 0; i < sc.nhide; i++)
 		free(sc.hide[i]);
 	free(sc.hide);
@@ -1414,10 +1499,14 @@ bool gamedb_rename(struct gamedb *db, const char *system, const char *rel, const
 	/* an entry already under the new name (a game of that name existed
 	 * once): it goes, the renamed game's data win */
 	if ((clash = db_find(db, system, new_rel, false)) && clash != e) {
-		clash->favorite = clash->hidden = false;
-		clash->lastplayed = clash->playtime = 0;
-		clash->playcount = 0;
-		clash->core = clash->scale = clash->cpu = NULL;
+		/* removed, not emptied: db_find() returns the first entry of a
+		 * name, the renamed game's data were out of reach behind it */
+		free(clash->system);
+		free(clash->rel);
+		db->n--;
+		memmove(clash, clash + 1, sizeof(*clash) * (size_t)(&db->e[db->n] - clash));
+		if (e > clash)
+			e--;
 	}
 	free(e->rel);
 	e->rel = xstrdup(new_rel);
@@ -1527,9 +1616,11 @@ bool games_changed(const struct gamelist *gl)
 
 	if (!gl)
 		return false;
-	for (int i = 0; i < gl->ndirs; i++)
+	for (int i = 0; i < gl->ndirs; i++) {
+		ui_alive();
 		if (stat(gl->dirs[i], &st) < 0 || games_dir_stamp(gl->dirs[i], &st) != gl->dir_mtime[i])
 			return true;
+	}
 	gamelist_stat(gl->glpath[0] ? gl->glpath : NULL, &mt, &sz);
 	return mt != gl->gl_mtime || sz != gl->gl_size;
 }

@@ -39,6 +39,15 @@ void ui_log_once(const char *key, const char *fmt, ...)
 int64_t ui_now_ms(void);
 int64_t ui_now_us(void);
 
+/* The main thread names a function here that says it is alive (the watchdog's
+ * keepalive, which limits its own rate). Work that can take many seconds on
+ * that thread (the lists of a library with thousands of folders) calls
+ * ui_alive() between its steps; on any other thread that does nothing. */
+void ui_alive_set(void (*fn)(void));
+void ui_alive(void);
+/* Waiting for another thread: only this long, a real hang must still end. */
+#define UI_ALIVE_WAIT_US (120 * 1000000ll)
+
 /* ------------------------------------------------------------ work costs */
 /*
  * Where a thread's time goes, per kind of work that can make a frame late

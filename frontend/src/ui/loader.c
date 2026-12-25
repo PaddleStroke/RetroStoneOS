@@ -381,15 +381,31 @@ static void worker_start(struct ui *ui)
 	}
 }
 
+/* The main thread waits for the worker (mu held): a big library takes it many
+ * seconds, and the watchdog must not take that for a hang. t0: since when. */
+static void wait_worker(struct loader *L, int64_t t0)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	ts.tv_sec++;
+	pthread_cond_timedwait(&L->cv, &L->mu, &ts);
+	if (ui_now_us() - t0 < UI_ALIVE_WAIT_US)
+		ui_alive();
+}
+
 /* Stops and joins the worker; drops every result not applied yet. */
 static void worker_stop(struct loader *L)
 {
+	int64_t t0 = ui_now_us();
 	struct lres *q;
 
 	if (L->th_started) {
 		pthread_mutex_lock(&L->mu);
 		L->stop = true;
 		pthread_cond_broadcast(&L->cv);
+		while (!L->th_exited)
+			wait_worker(L, t0);
 		pthread_mutex_unlock(&L->mu);
 		pthread_join(L->th, NULL);
 		L->th_started = false;
@@ -407,11 +423,12 @@ static void worker_stop(struct loader *L)
  * or waits for the worker if it is loading it right now. */
 static void load_now(struct loader *L, int sidx)
 {
+	int64_t t0 = ui_now_us();
 	struct lres *r;
 
 	pthread_mutex_lock(&L->mu);
 	while (L->state[sidx] == LS_BUSY)
-		pthread_cond_wait(&L->cv, &L->mu);
+		wait_worker(L, t0);
 	if (L->state[sidx] == LS_DONE) {
 		pthread_mutex_unlock(&L->mu);
 		return;
@@ -995,7 +1012,7 @@ static bool apply(struct ui *ui)
 		 * system's own name: remembered with its mtime in the snapshot */
 		snprintf(primary, sizeof(primary), "%s/%s", L->roms_dir, systems_get(r->sidx)->name);
 		L->found_mt[r->sidx] = 0;
-		if (r->gl && !r->gl->n && r->gl->ndirs == 1 && !r->gl->glpath[0] &&
+		if (r->gl && !r->gl->n && r->gl->ndirs == 1 && !r->gl->glpath[0] && !r->gl->incomplete &&
 		    !strcmp(r->gl->rom_dir, primary)) {
 			L->found_mt[r->sidx] = r->gl->dir_mtime[0];
 			strlcpy_(L->found_dir[r->sidx], primary, sizeof(L->found_dir[0]));
@@ -1072,9 +1089,13 @@ void loader_init(struct ui *ui)
 {
 	struct loader *L = xcalloc(1, sizeof(*L));
 	const char *d = getenv("RSOS_LOADER_DELAY_MS");
+	pthread_condattr_t ca;
 
 	pthread_mutex_init(&L->mu, NULL);
-	pthread_cond_init(&L->cv, NULL);
+	pthread_condattr_init(&ca);
+	pthread_condattr_setclock(&ca, CLOCK_MONOTONIC);
+	pthread_cond_init(&L->cv, &ca);
+	pthread_condattr_destroy(&ca);
 	L->q_tail = &L->q_head;
 	L->nsys = systems_count();
 	L->order = xcalloc((size_t)MAX(L->nsys, 1), sizeof(int));
@@ -1286,6 +1307,7 @@ static void complete_now(struct ui *ui)
 {
 	struct loader *L = ui->ld;
 	int *mine = xcalloc((size_t)MAX(L->nsys, 1), sizeof(int)), n = 0;
+	int64_t t0;
 	bool busy;
 
 	pthread_mutex_lock(&L->mu);
@@ -1305,13 +1327,14 @@ static void complete_now(struct ui *ui)
 		pthread_mutex_unlock(&L->mu);
 	}
 	free(mine);
+	t0 = ui_now_us();
 	pthread_mutex_lock(&L->mu);
 	do {
 		busy = false;
 		for (int s = 0; s < L->nsys; s++)
 			busy |= L->state[s] == LS_BUSY;
 		if (busy)
-			pthread_cond_wait(&L->cv, &L->mu);
+			wait_worker(L, t0);
 	} while (busy);
 	pthread_mutex_unlock(&L->mu);
 	apply(ui);

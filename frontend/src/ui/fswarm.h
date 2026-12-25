@@ -29,6 +29,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#define FSW_TRY      2u     /* not while another thread reads folders (waits 0.1 s at most) */
 #define FSW_CHILDREN 1u     /* also every subdirectory of each path (whole directories) */
 
 struct fswarm_stats {

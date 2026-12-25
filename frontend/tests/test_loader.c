@@ -21,7 +21,12 @@
  * 7-10. image memory cache, per-game cores, legacy folders, games copied
  *    from a PC
  * 11. Refresh game lists rescans even what the caches call unchanged
+ * 12-14. hundreds of folders, playlists beside their discs' folder, a game
+ *    renamed to a deleted one's name
+ * 15. waiting for a slow list keeps the watchdog alive
+ * 16. a drive that goes away during a scan
  */
+#include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -35,6 +40,7 @@
 #include "ui/games.h"
 #include "ui/systems.h"
 #include "ui/ui.h"
+#include "ui/util.h"
 
 static const char *const g_systems[][2] = {
 	{ "nes", "nes" }, { "fds", "fds" }, { "snes", "sfc" }, { "n64", "z64" }, { "gb", "gb" },
@@ -253,6 +259,36 @@ static const char *field(const char *st, const char *key, char *out, size_t n)
 	memcpy(out, p, l);
 	out[l] = 0;
 	return out;
+}
+
+/* The menu's opendir(): from the g_gone-th ROM folder on, a drive that went
+ * away (0: it stays). */
+static int g_gone, g_opened;
+
+DIR *opendir(const char *path)
+{
+	int fd;
+
+	if (g_gone && strstr(path, "/roms/") && ++g_opened >= g_gone) {
+		errno = EIO;
+		return NULL;
+	}
+	fd = open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+	return fd < 0 ? NULL : fdopendir(fd);
+}
+
+/* What the frontend's watchdog keepalive is called: how often, longest gap. */
+static int g_alive;
+static int64_t g_alive_last, g_alive_gap;
+
+static void alive(void)
+{
+	int64_t t = us();
+
+	if (t - g_alive_last > g_alive_gap)
+		g_alive_gap = t - g_alive_last;
+	g_alive_last = t;
+	g_alive++;
 }
 
 static bool same_field(const char *a, const char *b, const char *key)
@@ -641,6 +677,225 @@ int main(int argc, char **argv)
 		CHECK(strstr(st2, "ngp:1") && strstr(st2, "complete=1"),
 		      "Refresh game lists finds it again (%s)", field(st2, "carousel", f1, sizeof(f1)));
 		ui_destroy(ui);
+	}
+
+	/* One folder per game (PlayStation, DOS) is a common layout: the scan
+	 * stopped after 256 folders and the other games were not listed. */
+	printf("12. one folder per game, 300 of them\n");
+	{
+		char p[700], cores[700], romdir[700], cache[700];
+		struct gamelist *gl;
+		struct games_load_stats gs;
+
+		dir("many");
+		dir("many/psx");
+		dir("many/cores");
+		put("many/cores/c_psx.ini", "[core]\nid = c_psx\nsystems = psx\nextensions = cue, chd, m3u\n");
+		for (int i = 0; i < 300; i++) {
+			snprintf(p, sizeof(p), "many/psx/Game %03d", i);
+			dir(p);
+			snprintf(p, sizeof(p), "many/psx/Game %03d/Game %03d.chd", i, i);
+			put(p, "x");
+		}
+		snprintf(cores, sizeof(cores), "%s/many/cores", W);
+		snprintf(romdir, sizeof(romdir), "%s/many/psx", W);
+		snprintf(cache, sizeof(cache), "%s/many/cache", W);
+		systems_load_cores(cores);
+		gl = games_load("psx", romdir, cache, NULL, &gs);
+		CHECK(gl && gl->n == 300, "every game is listed (%d of 300)", gl ? gl->n : -1);
+		games_free(gl);
+		gl = games_load("psx", romdir, cache, NULL, &gs);
+		CHECK(gl && gl->n == 300 && gs.from_cache, "and from the scan cache (%d, cache %d)", gl ? gl->n : -1,
+		      gs.from_cache);
+		ui_alive_set(alive);
+		g_alive = 0;
+		CHECK(gl && !games_changed(gl), "nothing changed: every folder is looked at");
+		copied_from_pc("many/psx/Game 299", "Added.chd");
+		CHECK(gl && games_changed(gl), "a game added to the last folder is noticed");
+		CHECK(g_alive >= 300, "the watchdog is kept alive from folder to folder (%d times)", g_alive);
+		ui_alive_set(NULL);
+		games_free(gl);
+		gl = games_load("psx", romdir, cache, NULL, &gs);
+		CHECK(gl && gl->n == 301, "and listed (%d of 301)", gl ? gl->n : -1);
+		games_free(gl);
+	}
+
+	/* The discs were hidden or not depending on which name readdir() gave
+	 * first, the playlist or the folder. */
+	printf("13. a playlist next to the folder of its discs\n");
+	{
+		char p[700], romdir[700];
+		struct gamelist *gl;
+		int extra = 0;
+
+		dir("lists");
+		dir("lists/psx");
+		for (int i = 0; i < 20; i++) {
+			snprintf(p, sizeof(p), "lists/psx/Epic %d discs", i);
+			dir(p);
+			snprintf(p, sizeof(p), "lists/psx/Epic %d discs/Disc 1.chd", i);
+			put(p, "x");
+			snprintf(p, sizeof(p), "lists/psx/Epic %d.m3u", i);
+			{
+				char t[200];
+
+				snprintf(t, sizeof(t), "Epic %d discs/Disc 1.chd\r\nEpic %d discs/Disc 2.chd\r\n", i, i);
+				put(p, t);
+			}
+		}
+		snprintf(romdir, sizeof(romdir), "%s/lists/psx", W);
+		gl = games_load("psx", romdir, NULL, NULL, NULL);
+		for (int i = 0; gl && i < gl->n; i++)
+			extra += strstr(gl->games[i].rel, ".chd") != NULL;
+		CHECK(gl && gl->n - extra == 20 && !extra, "20 games, no disc on its own (%d discs listed)", extra);
+		games_free(gl);
+		systems_free();
+
+		/* Neo Geo CD: no core reads .m3u, the discs are the games */
+		dir("nom3u");
+		dir("nom3u/cores");
+		dir("nom3u/neocd");
+		dir("nom3u/neocd/Game");
+		put("nom3u/cores/c_neocd.ini", "[core]\nid = c_neocd\nsystems = neocd\nextensions = chd, cue\n");
+		put("nom3u/neocd/Game/Disc 1.chd", "x");
+		put("nom3u/neocd/Game.m3u", "Game/Disc 1.chd\n");
+		snprintf(p, sizeof(p), "%s/nom3u/cores", W);
+		systems_load_cores(p);
+		snprintf(romdir, sizeof(romdir), "%s/nom3u/neocd", W);
+		gl = games_load("neocd", romdir, NULL, NULL, NULL);
+		CHECK(gl && gl->n == 1, "a playlist the system cannot start hides no disc (%d games)", gl ? gl->n : -1);
+		games_free(gl);
+		systems_free();
+	}
+
+	/* A game renamed to a name gamedb still knew (a deleted game's): the
+	 * emptied old entry was found first, before the renamed game's. */
+	printf("14. rename to the name of a game deleted before\n");
+	{
+		char db_path[700];
+		struct gamedb *db;
+		struct game g = { .system = "nes", .rel = "Mario.nes", .path = "/x/Mario.nes", .name = "Mario" };
+		struct gamelist gl = { .games = &g, .n = 1 };
+
+		snprintf(db_path, sizeof(db_path), "%s/gamedb-ren.tsv", W);
+		put("gamedb-ren.tsv", "nes\tMario.nes\t0\t1000\t2\t\t60\nnes\tMario (U).nes\t1\t2000\t9\t\t7200\n");
+		db = gamedb_open(db_path);
+		gamedb_forget(db, "nes", "Mario.nes");
+		CHECK(gamedb_rename(db, "nes", "Mario (U).nes", "Mario.nes"), "renamed");
+		CHECK(gamedb_playtime(db, "nes", "Mario.nes") == 7200, "its play time is found under the new name (%lld)",
+		      (long long)gamedb_playtime(db, "nes", "Mario.nes"));
+		gamedb_apply(db, &gl);
+		CHECK(g.favorite && g.playcount == 9, "and its favorite mark");
+		gamedb_played(db, &g, 3000);
+		CHECK(gamedb_save(db) == 0, "saved");
+		gamedb_close(db);
+		memset(&g, 0, sizeof(g));
+		g.system = "nes";
+		g.rel = "Mario.nes";
+		db = gamedb_open(db_path);
+		gamedb_apply(db, &gl);
+		CHECK(g.lastplayed == 3000 && g.playcount == 10 && g.favorite && g.playtime == 7200,
+		      "a session played after the rename is kept (last played %lld, %d times)", (long long)g.lastplayed,
+		      g.playcount);
+		gamedb_close(db);
+	}
+
+	/* Thousands of folders on a cold card take the worker many seconds; the
+	 * console restarted when the player opened that system meanwhile (the
+	 * watchdog's 16 s). */
+	printf("15. opening a system whose list takes 3 s\n");
+	{
+		struct boot e;
+		struct ui *ui;
+		int64_t now = 100000, t0;
+		char st2[2048];
+
+		boot(&e, NULL, NULL);                 /* the snapshot */
+		boot(&e, "3000", &ui);
+		frame(ui, &now);
+		usleep(100000);                       /* the worker has the selected system */
+		g_alive = 0;
+		g_alive_gap = 0;
+		g_alive_last = t0 = us();
+		ui_alive_set(alive);
+		ui_button(ui, IN_A, IN_NAV_PRESS);
+		ui_button(ui, IN_A, IN_NAV_RELEASE);
+		frame(ui, &now);
+		alive();
+		ui_alive_set(NULL);
+		ui_debug_state(ui, st2, sizeof(st2));
+		CHECK(strstr(st2, "top=list:megadrive:3") && us() - t0 > 2000000, "opened after %lld ms (%s)",
+		      (long long)(us() - t0) / 1000, field(st2, "top", f1, sizeof(f1)));
+		CHECK(g_alive > 2 && g_alive_gap < 2000000, "the watchdog is kept alive meanwhile (longest gap %lld ms)",
+		      (long long)g_alive_gap / 1000);
+		ui_destroy(ui);
+	}
+
+	/* The list so far was kept in the scan cache (or the system as an empty
+	 * folder in the snapshot): with the drive back the folders look unchanged,
+	 * and the missing games stayed away until a refresh. */
+	printf("16. a drive that goes away during a scan, then is back\n");
+	{
+		char romdir[700], cache[700], p[700];
+		struct boot e, ref;
+		int wrong = 0, n;
+
+		snprintf(p, sizeof(p), "%s/usr/share/rsos/cores", W);
+		systems_free();
+		systems_load_cores(p);
+		dir("gone");
+		dir("gone/roms");
+		dir("gone/roms/psx");
+		for (int i = 0; i < 6; i++) {
+			snprintf(p, sizeof(p), "gone/roms/psx/Game %d", i);
+			dir(p);
+			snprintf(p, sizeof(p), "gone/roms/psx/Game %d/Game %d.pbp", i, i);
+			put(p, "x");
+		}
+		dir("gone/roms/psx/media");
+		dir("gone/roms/psx/media/covers");
+		put("gone/roms/psx/media/covers/Game 0.jpg", "x");
+		snprintf(romdir, sizeof(romdir), "%s/gone/roms/psx", W);
+		snprintf(cache, sizeof(cache), "%s/gone/cache", W);
+		for (n = 1; n < 100; n++) {
+			struct gamelist *gl;
+			bool away;
+
+			games_invalidate(cache, "psx");
+			g_opened = 0;
+			g_gone = n;
+			games_free(games_load("psx", romdir, cache, NULL, NULL));
+			away = g_opened >= n;
+			g_gone = 0;
+			gl = games_load("psx", romdir, cache, NULL, NULL);
+			wrong += !gl || gl->n != 6 || !gl->has_media;
+			games_free(gl);
+			if (!away)
+				break;              /* it went away after the scan */
+		}
+		CHECK(n > 14 && n < 100 && !wrong, "at any of %d moments: all games and covers at the next start "
+		      "(%d times not)", n - 1, wrong);
+
+		/* the whole menu: no system taken for an empty folder */
+		wrong = 0;
+		unlink(snap);
+		boot(&ref, NULL, NULL);
+		for (n = 1; n < 200; n++) {
+			unlink(snap);
+			snprintf(p, sizeof(p), "rm -rf '%s/data/rsos/cache/scan'", W);
+			if (system(p))
+				break;
+			g_opened = 0;
+			g_gone = n;
+			boot(&e, NULL, NULL);
+			g_gone = 0;
+			if (g_opened < n)
+				break;
+			boot(&e, NULL, NULL);
+			wrong += !same_field(e.final, ref.final, "digest");
+		}
+		CHECK(n > 20 && n < 200 && !wrong, "the menu's lists, at any of %d moments: complete at the next start "
+		      "(%d times not)", n - 1, wrong);
 	}
 
 	printf(g_fail ? "test_loader: %d FAILED\n" : "test_loader: all passed\n", g_fail);
