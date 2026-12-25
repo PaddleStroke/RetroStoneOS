@@ -2465,6 +2465,7 @@ static void delete_answer(struct ui *ui, int choice, void *user)
 	(void)user;
 	if (choice != 0)
 		return;                    /* CANCEL (selected) or B */
+	n = game_saves(ui, &g_del, false);     /* (before: a zip holds the name of its saves) */
 	if (unlink(g_del.path) < 0) {
 		char msg[400];
 
@@ -2480,7 +2481,6 @@ static void delete_answer(struct ui *ui, int choice, void *user)
 	while (ui->nstack > 1 && ui_top(ui)->kind != SCR_GLVIEW && screen_is_menu(ui_top(ui)))
 		ui_pop(ui);
 	glview_game_removed(ui, g_del.system, g_del.path);
-	n = game_saves(ui, &g_del, false);
 	if (n == -EEXIST) {
 		/* Game.zip next to Game.sfc, the same name in two folders: the
 		 * other game's saves are the same files (review) */

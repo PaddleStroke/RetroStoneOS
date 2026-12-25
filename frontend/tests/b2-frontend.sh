@@ -329,6 +329,25 @@ t "Echo.nes deleted, Echo.srm kept (also Echo.zip's), said in the log" sh -c "[ 
 	[ -s '$W/data/saves/nes/Echo.srm' ] && grep -q 'is also the save name of .*Echo.zip: kept' '$LOG'"
 rm -f "$W/data/roms/nes/Echo.zip" "$W/data/saves/nes/Echo.srm"
 
+echo "b2-frontend: Delete a zip: the saves named after the game in it go, not those with the zip's name"
+# (holds only Zelda.nes, uncompressed)
+{
+	printf 'PK\003\004\024\000\000\000\000\000\000\000\041\000\027\317\346\045\011\000\000\000\011\000\000'
+	printf '\000\011\000\000\000Zelda.nesNES\032ZeldaPK\001\002\024\000\024\000\000\000\000\000\000\000\041'
+	printf '\000\027\317\346\045\011\000\000\000\011\000\000\000\011\000\000\000\000\000\000\000\000\000\000'
+	printf '\000\200\001\000\000\000\000Zelda.nesPK\005\006\000\000\000\000\001\000\001\0007\000\000\0000'
+	printf '\000\000\000\000\000'
+} > "$W/data/roms/nes/Zip.zip"
+printf 'SRAM' > "$W/data/saves/nes/Zelda.srm"
+printf 'SRAM' > "$W/data/saves/nes/Zip.srm"
+run "wait:300 a wait:500 up expect:game=Zip select wait:300 down down down down down down down \
+	expect:|Delete_this_game a wait:300 expect:dialog:Delete_\"Zip.zip\" left expect:|DELETE a wait:300 \
+	expect:dialog:Also_delete_its_saves right expect:|YES a wait:300 term"
+t "the run" [ $? = 0 ]
+t "Zelda.srm deleted with Zip.zip, Zip.srm kept" sh -c "cd '$W/data' && [ ! -e roms/nes/Zip.zip ] && \
+	[ ! -e saves/nes/Zelda.srm ] && [ -e saves/nes/Zip.srm ]"
+rm -f "$W/data/roms/nes/Zip.zip" "$W/data/saves/nes/"Z*
+
 echo "b2-frontend: Delete a game that is also on another disk (Pro: the M.2 library): its saves are kept"
 printf 'NES\032Echo' > "$W/data/roms/nes/Echo.nes"
 mkdir -p "$W/m2/roms/nes"
