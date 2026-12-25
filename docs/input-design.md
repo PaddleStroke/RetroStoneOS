@@ -146,8 +146,9 @@ Additional handling:
 - **Default (`p1 = auto`): the controller that launched the game is player 1.** The UI remembers which device made the
   last button press (`input_last_source_id()`: `"builtin"` for the merged built-in pad, or `"<evdev node>|<SDL GUID>"`)
   and passes it to the game process as `--p1-device <id>`; the game process calls `input_set_p1_device()` before the
-  remap lookup. Then the rest in a stable order: the built-in pad next (if it is not P1), then the other pads in
-  connection order. Why: the owner started SNES Donkey Kong with a USB pad on the LCD and the built-in buttons still
+  remap lookup. Then the rest in a stable order: the other pads in connection order, then the built-in pad (if it is
+  not P1), so two plugged-in pads are players 1 and 2 (issue #17: the second one was player 3, behind the built-in
+  buttons). Why: the owner started SNES Donkey Kong with a USB pad on the LCD and the built-in buttons still
   drove the game; whoever presses A on the game is the one who wants to play it, docked or not.
 - If the id matches no device any more (the pad was unplugged between the menu and the game), or no id was given
   (stand-alone `rsos-run`), the previous rule applies: **handheld (LCD)** built-in pad P1, external pads P2..P4 in
@@ -155,6 +156,8 @@ Additional handling:
   GUID first, then on the GUID alone (a re-plugged pad gets a new node).
 - `p1 = builtin` / `p1 = external` (Settings > Player 1) force the old fixed orders and ignore the launching controller.
 - **Hot-plug during a game keeps the ports stable**: a newly connected pad takes the next free port and never takes P1;
+  if the built-in pad is not P1 and has not been used since the game started, the new pad takes its port (P2) and the
+  built-in pad moves behind the others (a hotkey, or closing the in-game menu, is no use); once used, it keeps its port, also when a TV is plugged in;
   a pad that goes away frees its port and the ports above it move down, so P1 is never left empty while any pad is
   connected (unplugging the P1 pad hands P1 to the next player, e.g. the built-in pad, instead of pausing the game).
   A pad plugged back later gets the next free port. In the menus (UI mode) the order is recomputed on every change.
