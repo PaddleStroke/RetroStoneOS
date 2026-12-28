@@ -187,7 +187,8 @@ restart; `update.log.old` beyond 256 KiB), or `/run/rsos/update.log` when `/data
   fetched with a Range request: the manifest and its signature are checked (board, bootloader, format) *before*
   offering it, and the release notes (Markdown, cleaned) are shown. Unsigned packages are never offered online.
 - **Local**: every `*.rsu` in `/data/update/`, `/data/rsos/update/` (an interrupted download), `/media/<drive>/` and
-  `/media/<drive>/RetroStoneOS/`. The newest installable one wins; without one, the most useful refusal is reported
+  `/media/<drive>/RetroStoneOS/`. The newest installable one wins (a file cut short, an unfinished copy, is not
+  installable); without one, the most useful refusal is reported
   ("needs a newer bootloader", "for another console", "already installed"...).
 - **Versions** (`rsu_version_cmp()`): the numbers first (`0.2.10` > `0.2.9`, a leading `v` is ignored, missing parts
   are 0), then a release before its pre-releases and development builds (`0.2` > `0.2-rc2` > `0.2-rc1` >

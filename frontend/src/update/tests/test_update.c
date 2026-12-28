@@ -757,6 +757,33 @@ static void test_install(void)
 		free(f);
 	}
 
+	/* a package cut short (an unfinished copy) is never offered: an older
+	 * complete one is, else the refusal says it is damaged */
+	{
+		struct upd_found *f = malloc(sizeof(*f));
+		struct pkg q;
+		char dir[1024], cut[1100];
+
+		make_pkg(&q, "retrostone2", "0.3.0", 1790000001, 1u << 20, &g_sk, 8, 1, 1);
+		snprintf(dir, sizeof(dir), "%s/media/usb0", root);
+		snprintf(cut, sizeof(cut), "%s/retrostoneos-0.3.0-retrostone2.rsu", dir);
+		put_file(cut, q.data, q.len / 2);
+		init_ctx(&c, root);
+		upd_load_system(&c);
+		e = upd_scan_local(&c, dir, f);
+		CHECK(e == RSU_OK && f->valid && !f->installable && f->verdict == RSU_E_PAYLOAD,
+		      "a truncated package alone: refused (%s)", rsu_err_code(f->verdict));
+		e = upd_scan_local(&c, NULL, f);
+		CHECK(e == RSU_OK && f->installable && !strcmp(f->version, "0.2.0"),
+		      "a newer truncated package does not hide a good one: %s", f->version);
+		put_file(cut, q.data, q.len);
+		e = upd_scan_local(&c, NULL, f);
+		CHECK(e == RSU_OK && f->installable && !strcmp(f->version, "0.3.0"), "complete: %s", f->version);
+		unlink(cut);
+		free_pkg(&q);
+		free(f);
+	}
+
 	/* battery low without a charger: refused, nothing written */
 	snprintf(st, sizeof(st), "%s/sys/class/power_supply/bat/capacity", root);
 	put_text(st, "20\n");

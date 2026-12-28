@@ -569,6 +569,7 @@ static int refusal_rank(enum rsu_err e)
 	case RSU_E_BOOTLOADER: return 9;
 	case RSU_E_UPDATER: return 8;
 	case RSU_E_BADSIG: return 7;
+	case RSU_E_PAYLOAD: return 7;
 	case RSU_E_UNSIGNED: return 6;
 	case RSU_E_NOKEY: return 6;
 	case RSU_E_VARIANT: return 6;
@@ -585,6 +586,7 @@ static void consider(struct upd_ctx *c, const char *path, struct upd_found *best
 	static struct rsu_header h;
 	enum rsu_err e;
 	struct stat st;
+	uint64_t size;
 	unsigned flags = c->flags;
 
 	if (upd_read_header(c, path, &h) != RSU_OK)
@@ -596,6 +598,11 @@ static void consider(struct upd_ctx *c, const char *path, struct upd_found *best
 	e = rsu_policy(&c->sys, &h, flags);
 	if (e == RSU_OK && !c->ab)
 		e = RSU_E_NOAB;
+	/* cut short (an unfinished copy): the install would refuse it, and until
+	 * then it would hide a good package or the same version online */
+	size = stat(path, &st) == 0 ? (uint64_t)st.st_size : 0;
+	if (e == RSU_OK && size < h.payload_offset + h.m.payload_size)
+		e = RSU_E_PAYLOAD;
 	upd_logf("found %s: %s %s for %s (%s): %s", path, h.has_sig ? "signed" : "unsigned", h.m.version, h.m.board,
 		 h.m.variant, e ? rsu_err_code(e) : "installable");
 	if (e == RSU_OK) {
@@ -613,7 +620,7 @@ static void consider(struct upd_ctx *c, const char *path, struct upd_found *best
 	cpy(best->name, strrchr(path, '/') ? strrchr(path, '/') + 1 : path, sizeof(best->name));
 	cpy(best->version, h.m.version, sizeof(best->version));
 	best->build_time = h.m.build_time;
-	best->size = stat(path, &st) == 0 ? (uint64_t)st.st_size : 0;
+	best->size = size;
 	best->is_signed = h.has_sig;
 	best->installable = e == RSU_OK;
 	best->verdict = e;
