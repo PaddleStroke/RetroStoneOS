@@ -1117,6 +1117,8 @@ int main(int argc, char **argv)
 			cfg.update_helper = v;    /* e.g. tests/fake-rsos-update.sh */
 		else if (OPT("--smb-helper"))
 			cfg.smb_helper = v;       /* Settings > Network > Windows file share */
+		else if (OPT("--net-helper"))
+			cfg.net_helper = v;       /* Settings > Network: the switches, the WiFi name */
 		else if (OPT("--bt-helper"))
 			cfg.bt_helper = v;        /* e.g. tests/fake-rsos-bt.sh */
 		else if (OPT("--storage-helper"))

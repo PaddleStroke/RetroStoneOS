@@ -938,6 +938,9 @@ msgstr "Impossible de lancer %s"
 msgid "Could not save the WiFi settings"
 msgstr "Impossible d’enregistrer les réglages Wi-Fi"
 
+msgid "A WiFi network name has at most 32 characters (accents count double)."
+msgstr "Un nom de réseau Wi-Fi a au plus 32 caractères (les accents comptent double)."
+
 msgid "A WiFi password has at least 8 characters."
 msgstr "Un mot de passe Wi-Fi a au moins 8 caractères."
 
