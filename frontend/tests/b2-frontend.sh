@@ -203,6 +203,118 @@ run "wait:300 a wait:500 select wait:300 down down down down down down down a wa
 rc=$?
 t "CANCEL (selected) and B delete nothing" sh -c "[ $rc = 0 ] && [ -e '$W/data/roms/nes/Alpha Quest.nes' ]"
 
+echo "b2-frontend: Rename this game: the saves follow the name the game process uses"
+# (Zelda.zip holds only Zelda.nes, uncompressed)
+zelda_zip() {
+	{
+		printf 'PK\003\004\024\000\000\000\000\000\000\000\041\000\027\317\346\045\011\000\000\000\011\000\000'
+		printf '\000\011\000\000\000Zelda.nesNES\032ZeldaPK\001\002\024\000\024\000\000\000\000\000\000\000\041'
+		printf '\000\027\317\346\045\011\000\000\000\011\000\000\000\011\000\000\000\000\000\000\000\000\000\000'
+		printf '\000\200\001\000\000\000\000Zelda.nesPK\005\006\000\000\000\000\001\000\001\0007\000\000\0000'
+		printf '\000\000\000\000\000'
+	} > "$W/data/roms/nes/Zelda.zip"
+}
+saves() { # saves NAME: its save and state
+	printf 'SRAM' > "$W/data/saves/nes/$1.srm"
+	printf 'ST' > "$W/data/states/nes/$1.state1"
+}
+# the keyboard opens on "q", after the name: Zelda -> Zeldaq
+RENAME="select wait:300 up up up expect:|Rename_this_game a wait:300 a wait:200 start wait:500 term"
+zelda_zip
+saves Zelda
+run "wait:300 a wait:500 up expect:game=Zelda $RENAME"
+t "the run" [ $? = 0 ]
+t "a zip the menu unpacks: the saves keep the name of the game in it" sh -c "cd '$W/data' && \
+	[ -e roms/nes/Zeldaq.zip ] && [ -s saves/nes/Zelda.srm ] && [ -s states/nes/Zelda.state1 ] && \
+	[ ! -e saves/nes/Zeldaq.srm ]"
+rm -f "$W/data/roms/nes/"Zelda*
+printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+mkdir -p "$W/data/roms/nes/copy"
+cp "$W/data/roms/nes/Zelda.nes" "$W/data/roms/nes/copy/Zelda.nes"
+rm -f "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+saves Zelda
+mkdir "$W/data/saves/nes/Zelda"          # as Doom's
+printf 'DSG' > "$W/data/saves/nes/Zelda/prbmsav0.dsg"
+run "wait:300 a wait:500 up expect:game=Zelda $RENAME"
+t "the run" [ $? = 0 ]
+t "one of two copies: each has the saves" sh -c "cd '$W/data' && [ \$(find roms/nes -name Zeldaq.nes | wc -l) = 1 ] && \
+	[ \$(find roms/nes -name Zelda.nes | wc -l) = 1 ] && for n in Zelda Zeldaq; do \
+	[ \"\$(cat saves/nes/\$n.srm)\" = SRAM ] && [ \"\$(cat states/nes/\$n.state1)\" = ST ] && \
+	[ \"\$(cat saves/nes/\$n/prbmsav0.dsg)\" = DSG ] || exit 1; done"
+rm -rf "$W/data/saves/nes/Zelda" "$W/data/saves/nes/Zeldaq"
+rm -f "$W/data/roms/nes/"Zelda* "$W/data/roms/nes/copy/"* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+zelda_zip
+long=$(printf '%090d' 0 | sed 's/0/ア/g')
+if mv "$W/data/roms/nes/Zelda.zip" "$W/data/roms/nes/copy/$long.zip" 2> /dev/null; then
+	saves Zelda
+	run "wait:300 a wait:500 up up expect:game=Zelda $RENAME"
+	t "the run" [ $? = 0 ]
+	t "270 bytes of kana.zip holds Zelda.nes too: each has the saves" [ -s "$W/data/saves/nes/Zelda.srm" -a \
+		-s "$W/data/saves/nes/Zeldaq.srm" ]
+	rm -f "$W/data/roms/nes/"Zelda* "$W/data/roms/nes/copy/"* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+	printf 'NES\032Zelda' > "$W/data/roms/nes/Zelda.nes"
+else
+	rm -f "$W/data/roms/nes/Zelda.zip"
+	echo "  skip  a file name over 255 bytes (only on exFAT)"
+fi
+cp "$W/data/roms/nes/Zelda.nes" "$W/data/roms/nes/copy/Zelda.nes"
+saves Zelda
+ln -s missing "$W/data/states/nes/Zelda.state2"       # cannot be copied, as on a full card
+run "wait:300 a wait:500 up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+	expect:dialog:The_game_could_not_be_renamed term"
+t "the run" [ $? = 0 ]
+t "a copy that fails: not renamed, nothing half copied" sh -c "cd '$W/data' && \
+	[ \$(find roms/nes -name Zelda.nes | wc -l) = 2 ] && [ ! -e saves/nes/Zeldaq.srm ] && \
+	[ -s saves/nes/Zelda.srm ] && [ -s states/nes/Zelda.state1 ]"
+rm -f "$W/data/states/nes/Zelda.state2"
+mv "$W/data/roms/nes/copy/Zelda.nes" "$W/data/roms/nes/copy/Zeldaq.nes"
+printf 'Q' > "$W/data/saves/nes/Zeldaq.srm"
+rm -f "$W/data/saves/nes/Zelda.srm" "$W/data/states/nes/Zelda.state1"
+run "wait:300 a wait:500 up up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+	expect:dialog:Another_game_already_has_this_name term"
+t "the run" [ $? = 0 ]
+t "the new name is the save name of another game: not renamed" [ -e "$W/data/roms/nes/Zelda.nes" ]
+rm -rf "$W/data/roms/nes/copy"
+rm -f "$W/data/roms/nes/"Zelda* "$W/data/saves/nes/"Zelda* "$W/data/states/nes/"Zelda*
+
+echo "b2-frontend: Rename this game: a .cue and the track it lists are one game (there, a new save, and back)"
+mkdir -p "$W/data/roms/psx" "$W/data/saves/psx"
+printf '[core]\nid = pcsx_rearmed\nlibrary = %s\nsystems = psx\nextensions = cue\n' \
+	"$CORE" > "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
+{
+	yes 'REM a long list' | head -n 2000
+	printf 'FILE "GAME.WAV" WAVE\r\n'
+} > "$W/data/roms/psx/Game.cue"
+printf 'WAV' > "$W/data/roms/psx/Game.wav"      # (a .wav is never a game of the list itself)
+printf 'OLD' > "$W/data/saves/psx/Game.srm"
+run "wait:300 right wait:500 a wait:500 expect:game=Game $RENAME"
+t "the run" [ $? = 0 ]
+printf 'NEW' > "$W/data/saves/psx/Gameq.srm"
+run "wait:300 right wait:500 a wait:500 expect:game=Gameq select wait:300 up up up a wait:300 b wait:200 start \
+	wait:500 term"
+t "the run" [ $? = 0 ]
+t "the new save came back with it" sh -c "[ -e '$W/data/roms/psx/Game.cue' ] && \
+	[ \"\$(cat '$W/data/saves/psx/'*)\" = NEW ]"
+sed -i 's/^extensions = cue/extensions = cue, m3u/' "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
+rm -f "$W/data/roms/psx/"* "$W/data/saves/psx/"*
+mkdir -p "$W/data/roms/psx/other" "$W/data/roms/psx/discs"
+printf 'discs/Gameq.cue\n' > "$W/data/roms/psx/Game.m3u"
+printf 'x' > "$W/data/roms/psx/discs/Gameq.cue"
+printf 'x' > "$W/data/roms/psx/other/Game - Final.cue"
+printf 'FINAL' > "$W/data/saves/psx/Game - Final_save.adf"
+run "wait:300 right wait:500 a wait:500 expect:game=Game $RENAME"
+t "the run" [ $? = 0 ]
+t "the save disk of a game in another folder stays" sh -c "[ -e '$W/data/roms/psx/Gameq.m3u' ] && \
+	[ -e '$W/data/saves/psx/Game - Final_save.adf' ]"
+mv "$W/data/roms/psx/Gameq.m3u" "$W/data/roms/psx/Game.m3u"
+printf 'x' > "$W/data/roms/psx/Gameq.cue"
+run "wait:300 right wait:500 a wait:500 expect:game=Game select wait:300 up up up a wait:300 a wait:200 start \
+	wait:500 expect:dialog:Another_game_already_has_this_name term"
+t "the run" [ $? = 0 ]
+t "discs/Gameq.cue of the list is not the game Gameq.cue: refused" [ -e "$W/data/roms/psx/Game.m3u" ]
+rm -rf "$W/data/roms/psx" "$W/data/saves/psx" "$W/usr/share/rsos/cores/pcsx_rearmed.ini"
+
 echo "b2-frontend: review: Delete a game whose save name another ROM shares (Echo.zip): the saves are kept"
 printf 'NES\032Echo' > "$W/data/roms/nes/Echo.nes"
 # (Echo.zip is listed too, as a second "Echo": the list orders games of the
