@@ -7,22 +7,26 @@
 # fail, FAKE_BT_FAIL=pin makes it fail as a pad that needs a PIN or a cable
 # does, FAKE_BT_FAIL=gone the same, with the device off the list meanwhile
 # (rsos-bt forgets headphones before it looks for them over classic Bluetooth).
-# FAKE_BT_SCAN_S: the seconds "scan on" takes.
+# FAKE_BT_SCAN_S: the seconds "scan on" takes. FAKE_BT_OFF_S: the seconds before
+# "scan off" does (and logs) anything, as on a busy machine.
 # Headphones carry audio=headphones in the extras ("sink" says whether
 # one is connected). A device that gets connected reports battery=70 and a key the frontend
 # does not know (it must ignore it); the Wireless Controller has an unknown key too.
 D=${FAKE_BT_DIR:?FAKE_BT_DIR is not set}
+[ "$1 ${2:-}" != "scan off" ] || sleep "${FAKE_BT_OFF_S:-0}"
 mkdir -p "$D"
 DEV=$D/devices
 T=$(printf '\t')
 if [ ! -f "$DEV" ]; then
-	printf '%s\t%s\t%s\n' \
-		"E4:17:D8:00:00:01" paired "8BitDo SN30 Pro" \
-		"F0:13:C3:00:00:02" found "Stadia5RHM-1a2b" \
-		"A0:5A:5D:00:00:03" found "Wireless Controller" > "$DEV"
-	sed "/^A0:5A:5D:00:00:03/s/\$/${T}future=1/" "$DEV" > "$DEV.tmp" && mv "$DEV.tmp" "$DEV"
-	# headphones: the extras carry audio=headphones
-	printf '%s\t%s\t%s\t%s\n' "00:1B:66:00:00:07" found "WH-1000XM3" audio=headphones >> "$DEV"
+	# the first "scan on" and "list" run at the same time: each writes its own
+	# complete file, the first one stays (ln fails when there is one)
+	printf '%s\t%s\t%s%s\n' \
+		"E4:17:D8:00:00:01" paired "8BitDo SN30 Pro" "" \
+		"F0:13:C3:00:00:02" found "Stadia5RHM-1a2b" "" \
+		"A0:5A:5D:00:00:03" found "Wireless Controller" "${T}future=1" \
+		"00:1B:66:00:00:07" found "WH-1000XM3" "${T}audio=headphones" > "$DEV.$$"
+	ln "$DEV.$$" "$DEV" 2> /dev/null
+	rm -f "$DEV.$$"
 fi
 echo "$*" >> "$D/calls.log"
 
