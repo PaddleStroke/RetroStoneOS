@@ -1033,6 +1033,35 @@ static int dl_data(const void *data, size_t n, void *user)
 	return 0;
 }
 
+/* Packages of other versions in our download folder (a download stopped or
+ * replaced by a newer release, an install that never followed): about 90 MB
+ * each, and nothing else would ever delete them. */
+static void remove_other_downloads(const char *dir, const char *name)
+{
+	static const char *const ends[] = { ".rsu", ".rsu.part", ".rsu.part.info" };
+	size_t l = strlen(name);
+	DIR *d = opendir(dir);
+	struct dirent *de;
+
+	if (!d)
+		return;
+	while ((de = readdir(d))) {
+		const char *f = de->d_name;
+		char p[PATH_MAX];
+
+		if (strncmp(f, "retrostoneos-", 13) || (!strncmp(f, name, l) && (!f[l] || f[l] == '.')))
+			continue;
+		for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
+			if (ends_with(f, ends[i])) {
+				snprintf(p, sizeof(p), "%s/%s", dir, f);
+				if (unlink(p) == 0)
+					upd_logf("removed %s (another version)", p);
+				break;
+			}
+	}
+	closedir(d);
+}
+
 static enum rsu_err download(struct upd_ctx *c, const char *url, const char *name, uint64_t size,
 			     char *path_out, size_t n);
 
@@ -1078,6 +1107,7 @@ static enum rsu_err download(struct upd_ctx *c, const char *url, const char *nam
 	snprintf(part, sizeof(part), "%s.part", fin);
 	snprintf(info, sizeof(info), "%s.part.info", fin);
 	cpy(path_out, fin, n);
+	remove_other_downloads(dir, name);
 	if (stat(fin, &st) == 0 && (uint64_t)st.st_size == size) {
 		/* (checked by upd_apply_file, which deletes it if it is damaged) */
 		upd_logf("%s is already downloaded", fin);
@@ -1797,15 +1827,20 @@ static void state_value(const char *t, const char *key, char *out, size_t n)
 		}
 }
 
-/* a downloaded package is only removed from our own download folder */
-static void remove_download(struct upd_ctx *c, const char *file)
+bool upd_is_download(struct upd_ctx *c, const char *file)
 {
 	char dir[PATH_MAX];
 	size_t l;
 
 	snprintf(dir, sizeof(dir), "%s/rsos/update/", c->data_dir);
 	l = strlen(dir);
-	if (!file[0] || strncmp(file, dir, l) || strchr(file + l, '/') || strstr(file, ".."))
+	return !strncmp(file, dir, l) && file[l] && !strchr(file + l, '/') && !strstr(file, "..");
+}
+
+/* a downloaded package is only removed from our own download folder */
+static void remove_download(struct upd_ctx *c, const char *file)
+{
+	if (!upd_is_download(c, file))
 		return;
 	if (unlink(file) == 0)
 		upd_logf("removed %s", file);

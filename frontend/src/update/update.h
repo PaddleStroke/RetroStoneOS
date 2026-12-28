@@ -125,7 +125,8 @@ enum rsu_err upd_lock(struct upd_ctx *c);
 void upd_unlock(struct upd_ctx *c);
 
 /* Downloads url (size bytes) to <data>/rsos/update/<name>, resuming a
- * previous partial download; path_out gets the file. A complete file there
+ * previous partial download; path_out gets the file. Packages of other
+ * versions left in that folder are deleted first. A complete file there
  * is taken as it is: upd_apply_file checks it, and deletes it when it is
  * damaged (so the next attempt downloads it again). */
 enum rsu_err upd_download(struct upd_ctx *c, const char *url, const char *name, uint64_t size,
@@ -137,6 +138,11 @@ enum rsu_err upd_download(struct upd_ctx *c, const char *url, const char *name, 
  * payload hash); a user's file is never deleted. *h gets the package
  * header. */
 enum rsu_err upd_apply_file(struct upd_ctx *c, const char *path, bool downloaded, struct rsu_header *h);
+
+/* file is in our own download folder (<data>/rsos/update): a complete
+ * download whose install was stopped or cut is found there by the next
+ * upd_scan_local, and is still ours. */
+bool upd_is_download(struct upd_ctx *c, const char *file);
 
 /* Checks a package without installing it: signature (any version), payload
  * hash, and with full the decompressed image's size and hash. */
