@@ -197,6 +197,63 @@ static void menu_plug(const char *system, enum input_hotkey hk, const char *what
 	CHECK(I.rumble, "and allowed again in the game");
 }
 
+#define ANALOG_SUB(n) RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_ANALOG, n)
+
+/* The controller types the shipped cores list, in their order, and the one a
+ * pad with a stick must get. A pad without one is always a RetroPad. */
+static const struct {
+	const char *core;
+	struct { const char *desc; unsigned id; } t[8];
+	unsigned want;
+} lists[] = {
+	{ "gearsystem", { { "Joypad Auto", RETRO_DEVICE_JOYPAD }, { "Joypad Port Empty", RETRO_DEVICE_NONE },
+		{ "Master System / Game Gear Pad", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0) },
+		{ "Sports Pad", ANALOG_SUB(1) } }, RETRO_DEVICE_JOYPAD },
+	{ "smsplus", { { "Joypad Auto", RETRO_DEVICE_JOYPAD }, { "Joypad Port Empty", RETRO_DEVICE_NONE },
+		{ "MS Joypad 2 Button", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0) },
+		{ "MS Paddle Control", ANALOG_SUB(0) } }, RETRO_DEVICE_JOYPAD },
+	{ "puae2021", { { "Automatic", RETRO_DEVICE_JOYPAD },
+		{ "RetroPad", RETRO_DEVICE_SUBCLASS(RETRO_DEVICE_JOYPAD, 0) }, { "CD32 Pad", ANALOG_SUB(1) },
+		{ "Analog Joystick", ANALOG_SUB(2) }, { "Joystick", ANALOG_SUB(0) } }, RETRO_DEVICE_JOYPAD },
+	{ "pcsx_rearmed", { { "standard", RETRO_DEVICE_JOYPAD }, { "dualshock", ANALOG_SUB(1) },
+		{ "analog", ANALOG_SUB(0) }, { "negcon", ANALOG_SUB(2) } }, ANALOG_SUB(1) },
+	{ "fbneo", { { "Classic", RETRO_DEVICE_ANALOG }, { "Modern", ANALOG_SUB(1) },
+		{ "6-Button Panel", ANALOG_SUB(0) }, { "Mouse (ball only)", ANALOG_SUB(2) } }, RETRO_DEVICE_ANALOG },
+	{ "parallel_n64", { { "Controller", RETRO_DEVICE_JOYPAD }, { "Mouse", RETRO_DEVICE_MOUSE },
+		{ "RetroPad", RETRO_DEVICE_JOYPAD }, { "Analog", RETRO_DEVICE_ANALOG } }, RETRO_DEVICE_ANALOG },
+	{ "prboom", { { "Doom Gamepad Modern (OG Xbox Doom 3)", ANALOG_SUB(2) },
+		{ "Doom Gamepad Classic (PS1)", RETRO_DEVICE_JOYPAD },
+		{ "Doom RetroKeyboard/Mouse", RETRO_DEVICE_KEYBOARD } }, ANALOG_SUB(2) },
+	{ "a core without a list", { { NULL, 0 } }, RETRO_DEVICE_JOYPAD },
+};
+
+/* The stick is no reason to plug a paddle or a Sports Pad in: those ignore
+ * the d-pad (issue #60). */
+static void port_devices(void)
+{
+	char l[128];
+
+	puts("the controller type a port gets");
+	for (size_t i = 0; i < sizeof(lists) / sizeof(lists[0]); i++) {
+		start("mastersystem");
+		for (int p = 0; p < HOST_MAX_PORTS; p++) {
+			H.nctrl[p] = 0;
+			for (int t = 0; t < 8 && lists[i].t[t].desc; t++) {
+				H.ctrl[p][t].id = lists[i].t[t].id;
+				hstrlcpy(H.ctrl[p][t].desc, lists[i].t[t].desc, sizeof(H.ctrl[p][t].desc));
+				H.nctrl[p]++;
+			}
+		}
+		pad_on(0, true);
+		pad_on(1, false);
+		update_ports(true);
+		snprintf(l, sizeof(l), "%s: with a stick 0x%x (want 0x%x)", lists[i].core, core_dev[0], lists[i].want);
+		CHECK(core_dev[0] == lists[i].want, l);
+		snprintf(l, sizeof(l), "%s: without one 0x%x, a RetroPad", lists[i].core, core_dev[1]);
+		CHECK(core_dev[1] == RETRO_DEVICE_JOYPAD, l);
+	}
+}
+
 int main(void)
 {
 	char dir[] = "/tmp/rsos-pads-XXXXXX", path[128];
@@ -262,6 +319,7 @@ int main(void)
 	CHECK(!I.rumble, "stays off after the menu");
 	saves_shutdown();
 	rmdir(dir);
+	port_devices();
 	printf("%s\n", failures ? "FAILED" : "ALL OK");
 	return failures ? 1 : 0;
 }

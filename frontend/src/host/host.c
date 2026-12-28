@@ -751,6 +751,11 @@ static void on_audio(enum display_audio_phase phase, const struct display_output
 
 /* --------------------------------------------------------------- input */
 
+/* The controller for a pad with a stick: the core's DualShock, else its plain
+ * analog pad, else an analog type it calls a gamepad (prboom's "Gamepad
+ * Modern"). Any other analog sub-type is a special controller (gearsystem's
+ * Sports Pad, smsplus' paddle, puae's CD32 pad): a stick does not ask for
+ * one, and the first two ignore the d-pad. */
 static unsigned pick_port_device(int port, bool analog)
 {
 	if (analog) {
@@ -758,7 +763,11 @@ static unsigned pick_port_device(int port, bool analog)
 			if (strcasestr(H.ctrl[port][i].desc, "dualshock"))
 				return H.ctrl[port][i].id;
 		for (int i = 0; i < H.nctrl[port]; i++)
-			if ((H.ctrl[port][i].id & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG)
+			if (H.ctrl[port][i].id == RETRO_DEVICE_ANALOG)
+				return H.ctrl[port][i].id;
+		for (int i = 0; i < H.nctrl[port]; i++)
+			if ((H.ctrl[port][i].id & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG &&
+			    strcasestr(H.ctrl[port][i].desc, "gamepad"))
 				return H.ctrl[port][i].id;
 	}
 	return RETRO_DEVICE_JOYPAD;
