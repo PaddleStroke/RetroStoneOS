@@ -110,6 +110,9 @@ struct host {
 	const void *last_frame;    /* core's buffer (RetroArch caches the pointer too) */
 	unsigned last_w, last_h;
 	size_t last_pitch;
+	unsigned rotation;         /* SET_ROTATION: quarter turns counter-clockwise */
+	void *rot_frame;           /* the turned frame (last_frame then) */
+	size_t rot_size;
 	void *shadow;              /* overlay composition buffer */
 	size_t shadow_size;
 	void *headless_frame;      /* copy of the last frame (headless) */

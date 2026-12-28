@@ -73,6 +73,13 @@ int frame_text_height(int scale);
 void frame_text_8x8(void *px, int pitch, int w, int h, uint32_t fmt, int x, int y,
 		    const char *s, int scale, uint32_t fg, uint32_t bg);
 
+/*
+ * The w x h frame turned counter-clockwise by turns * 90 degrees (1-3, the
+ * libretro SET_ROTATION values) into dst, packed (dst pitch = its width * bpp;
+ * the width is h for 1 and 3). dst must hold w * h * bpp bytes.
+ */
+void frame_rotate(void *dst, const void *src, int w, int h, int pitch, int bpp, unsigned turns);
+
 /* RGB24 thumbnail, box-filtered down to at most max_w wide (malloc). */
 uint8_t *frame_thumbnail(const void *src, int w, int h, int pitch, uint32_t fmt,
 			 int max_w, int *tw, int *th);

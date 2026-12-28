@@ -357,11 +357,26 @@ bool core_environment(unsigned cmd, void *data)
 	case RETRO_ENVIRONMENT_GET_CAN_DUPE:
 		*(bool *)data = true;
 		return true;
-	case RETRO_ENVIRONMENT_SET_ROTATION:
-		/* The A20 planes cannot rotate: the core rotates itself. */
-		hlog_once("rotation", "core asked for rotation %u: refused (core rotates in software)",
-			  *(const unsigned *)data);
-		return false;
+	case RETRO_ENVIRONMENT_SET_ROTATION: {
+		/*
+		 * The display planes cannot rotate: host_video_refresh() turns the
+		 * frame. FBNeo needs it (issue #21): it never looks at the answer and
+		 * sends vertical games lying on their side. MAME 2003-Plus and Beetle
+		 * WonderSwan first try 0 and rotate by themselves, as before, when that
+		 * is refused: so 0 is noted but answered with false.
+		 */
+		unsigned r = *(const unsigned *)data & 3, old = H.rotation;
+
+		if (H.hw_requested)
+			return false;
+		H.rotation = r;
+		if (r != old) {
+			hlog(HLOG_INFO, "rotation: %u degrees counter-clockwise", r * 90);
+			if (H.game_loaded && ((r ^ old) & 1))
+				host_video_setup();
+		}
+		return r != 0;
+	}
 	case RETRO_ENVIRONMENT_GET_TARGET_REFRESH_RATE:
 		*(float *)data = (float)host_run_hz();
 		return true;
