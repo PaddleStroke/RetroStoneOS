@@ -1,0 +1,254 @@
+From: RetroStoneOS <noreply@8bcraft.com>
+Subject: [PATCH] lima: share one buffer for the vertex output of a job
+
+Every draw got a buffer of its own for the vertex shader output. A game with
+200 draws a frame therefore asked the kernel 200 times whether an old buffer is
+idle, searched a list of 200 buffers several times per draw, and handed the
+kernel 200 buffers to lock per job.
+
+Hand the output out from 64 kB buffers instead, each used by one job only (the
+GP of a later job would otherwise wait for the PP of an earlier one). And look
+for a buffer where it was last time before searching the whole list.
+
+Tried on a RetroStone2 Pro: same pictures, Star Fox 64 at 95 instead of 70 % of
+full speed. docs/graphics-driver.md in RetroStoneOS.
+Licence: MIT, as Mesa. For Mesa 26.0.1.
+---
+--- a/src/gallium/drivers/lima/lima_bo.h
++++ b/src/gallium/drivers/lima/lima_bo.h
+@@ -46,6 +46,10 @@
+ 
+    void *map;
+    uint32_t va;
++
++   /* Where lima_job_add_bo() last put this BO in a job's list, per pipe.
++    * Only a hint: it is checked against the list before use. */
++   uint32_t job_idx[2];
+ };
+ 
+ bool lima_bo_table_init(struct lima_screen *screen);
+--- a/src/gallium/drivers/lima/lima_context.c
++++ b/src/gallium/drivers/lima/lima_context.c
+@@ -167,9 +167,6 @@
+    if (ctx->plb_gp_stream)
+       lima_bo_unreference(ctx->plb_gp_stream);
+ 
+-   if (ctx->gp_output)
+-      lima_bo_unreference(ctx->gp_output);
+-
+    _mesa_hash_table_destroy(ctx->plb_pp_stream,
+                             plb_pp_stream_delete_fn);
+ 
+--- a/src/gallium/drivers/lima/lima_context.h
++++ b/src/gallium/drivers/lima/lima_context.h
+@@ -248,7 +248,7 @@
+    struct lima_bo *gp_tile_heap[LIMA_CTX_PLB_MAX_NUM];
+    uint32_t gp_tile_heap_size;
+    struct lima_bo *plb_gp_stream;
+-   struct lima_bo *gp_output;
++   uint32_t gp_output_va; /* of the current draw */
+    uint32_t gp_output_varyings_offt;
+    uint32_t gp_output_point_size_offt;
+ 
+--- a/src/gallium/drivers/lima/lima_draw.c
++++ b/src/gallium/drivers/lima/lima_draw.c
+@@ -374,7 +374,7 @@
+ 
+    PLBU_CMD_RSW_VERTEX_ARRAY(
+       lima_ctx_buff_va(ctx, lima_ctx_buff_pp_plb_rsw),
+-      ctx->gp_output->va);
++      ctx->gp_output_va);
+ 
+    /* TODO
+     * - we should set it only for the first draw that enabled the scissor and for
+@@ -401,9 +401,9 @@
+    }
+ 
+    if (info->index_size) {
+-      PLBU_CMD_INDEXED_DEST(ctx->gp_output->va);
++      PLBU_CMD_INDEXED_DEST(ctx->gp_output_va);
+       if (vs->state.point_size_idx != -1)
+-         PLBU_CMD_INDEXED_PT_SIZE(ctx->gp_output->va + ctx->gp_output_point_size_offt);
++         PLBU_CMD_INDEXED_PT_SIZE(ctx->gp_output_va + ctx->gp_output_point_size_offt);
+ 
+       PLBU_CMD_INDICES(ctx->index_res->bo->va + draw->start * info->index_size + ctx->index_offset);
+    }
+@@ -779,7 +779,7 @@
+          state.frag_color_1_register = fs->state.frag_color1_reg;
+ 
+       if (ctx->vs->state.num_varyings) {
+-         state.varyings_address = ctx->gp_output->va +
++         state.varyings_address = ctx->gp_output_va +
+                                   ctx->gp_output_varyings_offt;
+ 
+          uint32_t* varyings[] = {&state.varying_type_0, &state.varying_type_1,
+@@ -947,7 +947,6 @@
+                     const struct pipe_draw_start_count_bias *draw)
+ {
+    struct lima_job *job = lima_job_get(ctx);
+-   struct lima_screen *screen = lima_screen(ctx->base.screen);
+    struct lima_vs_compiled_shader *vs = ctx->vs;
+    uint32_t gp_output_size;
+    unsigned num = info->index_size ? (ctx->max_index - ctx->min_index + 1) : draw->count;
+@@ -993,28 +992,23 @@
+       gp_output_size += 4 * num;
+    }
+ 
+-   /* gp_output can be too large for the suballocator, so create a
+-    * separate bo for it. The bo cache should prevent performance hit.
+-    */
+-   ctx->gp_output = lima_bo_create(screen, gp_output_size, 0);
+-   assert(ctx->gp_output);
+-   lima_job_add_bo(job, LIMA_PIPE_GP, ctx->gp_output, LIMA_SUBMIT_BO_WRITE);
+-   lima_job_add_bo(job, LIMA_PIPE_PP, ctx->gp_output, LIMA_SUBMIT_BO_READ);
++   ctx->gp_output_va = lima_job_alloc_gp_output(job, gp_output_size);
++   assert(ctx->gp_output_va);
+ 
+    for (int i = 0; i < vs->state.num_outputs; i++) {
+       struct lima_varying_info *v = vs->state.varying + i;
+ 
+       if (i == vs->state.gl_pos_idx) {
+          /* gl_Position */
+-         varying[n++] = ctx->gp_output->va;
++         varying[n++] = ctx->gp_output_va;
+          varying[n++] = 0x8020;
+       } else if (i == vs->state.point_size_idx) {
+          /* gl_PointSize */
+-         varying[n++] = ctx->gp_output->va + ctx->gp_output_point_size_offt;
++         varying[n++] = ctx->gp_output_va + ctx->gp_output_point_size_offt;
+          varying[n++] = 0x2021;
+       } else {
+          /* Varying */
+-         varying[n++] = ctx->gp_output->va + ctx->gp_output_varyings_offt +
++         varying[n++] = ctx->gp_output_va + ctx->gp_output_varyings_offt +
+                         v->offset;
+          varying[n++] = (vs->state.varying_stride << 11) | (v->components - 1) |
+             (v->component_size == 2 ? 0x0C : 0);
+@@ -1073,11 +1067,6 @@
+    lima_pack_render_state(ctx, info);
+    lima_pack_plbu_cmd(ctx, info, draw);
+ 
+-   if (ctx->gp_output) {
+-      lima_bo_unreference(ctx->gp_output); /* held by job */
+-      ctx->gp_output = NULL;
+-   }
+-
+    ctx->dirty = 0;
+ }
+ 
+--- a/src/gallium/drivers/lima/lima_job.c
++++ b/src/gallium/drivers/lima/lima_job.c
+@@ -218,12 +218,27 @@
+ bool lima_job_add_bo(struct lima_job *job, int pipe,
+                      struct lima_bo *bo, uint32_t flags)
+ {
+-   util_dynarray_foreach(job->gem_bos + pipe, struct drm_lima_gem_submit_bo, gem_bo) {
+-      if (bo->handle == gem_bo->handle) {
+-         gem_bo->flags |= flags;
++   unsigned num = util_dynarray_num_elements(job->gem_bos + pipe,
++                                             struct drm_lima_gem_submit_bo);
++   struct drm_lima_gem_submit_bo *gem_bos = util_dynarray_begin(job->gem_bos + pipe);
++
++   /* Nearly every BO is added again and again, draw after draw: look where it
++    * was last time first. The kernel refuses a BO that is listed twice, so
++    * the whole list has to be searched if it is not there. */
++   unsigned idx = p_atomic_read_relaxed(&bo->job_idx[pipe]);
++   if (idx < num && gem_bos[idx].handle == bo->handle) {
++      gem_bos[idx].flags |= flags;
++      return true;
++   }
++
++   for (idx = 0; idx < num; idx++) {
++      if (gem_bos[idx].handle == bo->handle) {
++         gem_bos[idx].flags |= flags;
++         p_atomic_set(&bo->job_idx[pipe], idx);
+          return true;
+       }
+    }
++   p_atomic_set(&bo->job_idx[pipe], num);
+ 
+    struct drm_lima_gem_submit_bo *job_bo =
+       util_dynarray_grow(job->gem_bos + pipe, struct drm_lima_gem_submit_bo, 1);
+@@ -239,6 +254,33 @@
+    return true;
+ }
+ 
++/* Reserves room for the vertex shader output of one draw and returns its GPU
++ * address, or 0 if there is no memory. */
++uint32_t
++lima_job_alloc_gp_output(struct lima_job *job, uint32_t size)
++{
++   size = align(size, 0x40);
++
++   if (!job->gp_output || size > job->gp_output->size - job->gp_output_used) {
++      struct lima_screen *screen = lima_screen(job->ctx->base.screen);
++      struct lima_bo *bo =
++         lima_bo_create(screen, MAX2(size, LIMA_GP_OUTPUT_CHUNK_SIZE), 0);
++      if (!bo)
++         return 0;
++
++      lima_job_add_bo(job, LIMA_PIPE_GP, bo, LIMA_SUBMIT_BO_WRITE);
++      lima_job_add_bo(job, LIMA_PIPE_PP, bo, LIMA_SUBMIT_BO_READ);
++      lima_bo_unreference(bo); /* held by the job's lists */
++
++      job->gp_output = bo;
++      job->gp_output_used = 0;
++   }
++
++   uint32_t va = job->gp_output->va + job->gp_output_used;
++   job->gp_output_used += size;
++   return va;
++}
++
+ static bool
+ lima_job_start(struct lima_job *job, int pipe, void *frame, uint32_t size)
+ {
+@@ -928,11 +970,11 @@
+ 
+    if (job->dump) {
+       if (lima_job_wait(job, LIMA_PIPE_GP, OS_TIMEOUT_INFINITE)) {
+-         if (ctx->gp_output) {
+-            float *pos = lima_bo_map(ctx->gp_output);
++         if (job->gp_output) {
++            float *pos = lima_bo_map(job->gp_output);
+             lima_dump_command_stream_print(
+                job->dump, pos, 4 * 4 * 16, true, "gl_pos dump at va %x\n",
+-               ctx->gp_output->va);
++               job->gp_output->va);
+          }
+ 
+          uint32_t *plb = lima_bo_map(ctx->plb[ctx->plb_index]);
+--- a/src/gallium/drivers/lima/lima_job.h
++++ b/src/gallium/drivers/lima/lima_job.h
+@@ -34,6 +34,9 @@
+ 
+ #define MAX_DRAWS_PER_JOB 2500
+ 
++/* Vertex shader output is handed out from BOs of (at least) this size */
++#define LIMA_GP_OUTPUT_CHUNK_SIZE 0x10000
++
+ struct lima_context;
+ struct lima_bo;
+ struct lima_dump;
+@@ -88,6 +91,13 @@
+ 
+    int draws;
+ 
++   /* Vertex shader output (positions, varyings, point sizes) of this job's
++    * draws, suballocated. Never shared between jobs: the GP of the next job
++    * would have to wait until the PP is done with this one. The reference is
++    * held by the job's BO lists. */
++   struct lima_bo *gp_output;
++   uint32_t gp_output_used;
++
+    /* for dump command stream */
+    struct lima_dump *dump;
+ };
+@@ -105,6 +115,7 @@
+ 
+ bool lima_job_add_bo(struct lima_job *job, int pipe,
+                      struct lima_bo *bo, uint32_t flags);
++uint32_t lima_job_alloc_gp_output(struct lima_job *job, uint32_t size);
+ void *lima_job_create_stream_bo(struct lima_job *job, int pipe,
+                                 unsigned size, uint32_t *va);
+ 

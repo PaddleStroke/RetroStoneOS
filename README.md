@@ -156,7 +156,7 @@ program also builds and tests on a PC: `cd frontend && make check`. Details: [do
 | [homebrew.md](docs/homebrew.md) | The bundled games and their licences |
 | [vc-games.md](docs/vc-games.md) | The RetroStone system: 8BCraft's own games (RetroStone VC) |
 | [ci.md](docs/ci.md) | CI, releases and the repository secrets |
-| [hardware-pinmap.md](docs/hardware-pinmap.md) · [kernel-patches.md](docs/kernel-patches.md) | RetroStone2 hardware and kernel patches |
+| [hardware-pinmap.md](docs/hardware-pinmap.md) · [kernel-patches.md](docs/kernel-patches.md) · [graphics-driver.md](docs/graphics-driver.md) | RetroStone2 hardware, kernel and graphics driver patches |
 | [bringup.md](docs/bringup.md) | Hardware test script ([bring-up logs](docs/bringup-logs/)) |
 | [hardware/](hardware/) | RetroStone2 schematic, PCB and Gerber files; RetroStone1 schematic and PCB |
 | [CONVENTIONS.md](docs/CONVENTIONS.md) · [requirements.md](docs/requirements.md) · [review/](docs/review/) | Project conventions, requirements and reviews |
