@@ -195,6 +195,7 @@ tag's run usually fits.
 **The 6 h limit.** The build step stops after 300 minutes and the job after 360. Plan, in order:
 
 1. **Re-run the failed job.** The ccache is saved even after a timeout, so the second run compiles far less.
+   (Not before v0.1.7: the compilers were still running while the ccache was packed, and it was not saved.)
 2. `RSOS_CI_PER_PACKAGE=1` (an `env:` of the build job): `BR2_PER_PACKAGE_DIRECTORIES=y` and a top-level
    `make -j<cores>`, so that packages build side by side (the single-threaded configure steps overlap). Test it by
    hand first: every package of the external tree must be per-package-safe.
