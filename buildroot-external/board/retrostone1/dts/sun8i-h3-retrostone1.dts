@@ -312,8 +312,15 @@
 		simple-audio-card,mclk-fs = <128>;
 		simple-audio-card,frame-inversion;
 
+		/*
+		 * playback-only: the HDMI codec also offers capture, but I2S2 has
+		 * only a "tx" DMA channel, so the whole card was refused ("Missing
+		 * dma channel for stream: 1", -22; issue #17). It has to be in this
+		 * node: Linux 6.18 keeps only the value of the last node it reads.
+		 */
 		simple-audio-card,codec {
 			sound-dai = <&hdmi>;
+			playback-only;
 		};
 
 		simple-audio-card,cpu {
