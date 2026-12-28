@@ -368,6 +368,9 @@ static enum rsu_err tls_start(struct conn *c, const char *host, const char *ca_f
 		}
 		mbedtls_strerror(r, vb, sizeof(vb));
 		seterr(err, errlen, "TLS handshake with %s failed: %s (-0x%04x)", host, vb, -r);
+		/* the connection went away (WiFi, a proxy): worth another try */
+		if (r == MBEDTLS_ERR_SSL_CONN_EOF || r == MBEDTLS_ERR_NET_RECV_FAILED || r == MBEDTLS_ERR_NET_SEND_FAILED)
+			return RSU_E_NETWORK;
 		return RSU_E_TLS;
 	}
 	return RSU_OK;
