@@ -233,7 +233,7 @@ of the first batch, including parallel-n64. The second-batch cores use a subset 
 | `SET_CORE_OPTIONS`, `_INTL`, `_V2`, `_V2_INTL` | all | parsed (English `us` set; v2 categories kept for the menu) |
 | `SET_CORE_OPTIONS_DISPLAY`, `SET_CORE_OPTIONS_UPDATE_DISPLAY_CALLBACK` | fceumm, gambatte, pcsx, fbneo, n64 | hidden options are not listed; the callback runs when the options page opens and after each change |
 | `SET_INPUT_DESCRIPTORS` | all | stored, shown on the Controls page |
-| `SET_CONTROLLER_INFO` | fceumm, snes9x2010, pcsx, mame, fbneo, n64, atari800 | stored; a port with an analog source gets the core's DualShock/analog device, else `RETRO_DEVICE_JOYPAD`; never set when the core .ini has `rsos-port-device = core` (atari800 keeps its own Atari/5200 controller choice) |
+| `SET_CONTROLLER_INFO` | fceumm, snes9x2010, pcsx, mame, fbneo, n64, atari800 | stored; a port with an analog source gets the core's DualShock, its plain analog pad (`RETRO_DEVICE_ANALOG`) or an analog sub-type named "gamepad", else `RETRO_DEVICE_JOYPAD` (never a paddle or a Sports Pad, which ignore the d-pad); never set when the core .ini has `rsos-port-device = core` (atari800 keeps its own Atari/5200 controller choice) |
 | `GET_INPUT_BITMASKS` | all | true (`JOYPAD_MASK` answered from the input layer's bitmask) |
 | `GET_INPUT_DEVICE_CAPABILITIES`, `GET_INPUT_MAX_USERS` | - | joypad + analog, 4 |
 | `GET_RUMBLE_INTERFACE` | gambatte, gpsp, pcsx, n64 | given; forwarded to `hin_rumble()` (no-op until input.h exposes FF) |
