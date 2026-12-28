@@ -599,7 +599,8 @@ static bool wiz_update(struct ui *ui, struct screen *scr)
 	char elem[16];
 	bool redraw = false;
 
-	if (!ui->cfg.input) {
+	/* unplugged: nothing could end the steps (its toast says so) */
+	if (!ui->cfg.input || !input_capture_active(ui->cfg.input)) {
 		ui_pop(ui);
 		return true;
 	}
@@ -639,12 +640,19 @@ static void wiz_button(struct ui *ui, struct screen *scr, enum input_btn b, enum
 	(void)scr;
 }
 
+static void wiz_destroy(struct ui *ui, struct screen *s)
+{
+	if (ui->cfg.input)
+		input_capture_end(ui->cfg.input);
+	free(s);
+}
+
 static const struct screen_ops wiz_ops = {
 	.button = wiz_button,
 	.update = wiz_update,
 	.render = wiz_render,
 	.relayout = bt_relayout,
-	.destroy = bt_destroy,
+	.destroy = wiz_destroy,
 	.timeout = wiz_timeout,
 	.opaque = false,
 };
@@ -693,6 +701,8 @@ static void open_padcfg(struct ui *ui)
 				 di.source == IN_MAP_GCDB ? _("known pad") :
 				 di.source == IN_MAP_GAMEPAD_SPEC ? _("standard") :
 				 di.source == IN_MAP_KEYBOARD ? _("keyboard") : _("not configured"));
+			/* its keys are fixed: a mapping would be saved and never used */
+			it->disabled = di.source == IN_MAP_KEYBOARD;
 			n++;
 		}
 	}
