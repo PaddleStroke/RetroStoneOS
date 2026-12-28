@@ -149,6 +149,8 @@ check-update-ui: $(UI_BUILD)/rsos-uipreview
 	printf 'version=0.2.0\nslot=b\nannounced=0\n' > $(UPD_UI_DIR)/data/rsos/update-state.ini
 	FAKE_UPDATE_BOOT=updated $(UPD_PREVIEW) --keys "wait:500 expect:dialog:Updated_to_RetroStoneOS_0.2.0. a"
 	FAKE_UPDATE_BOOT=none $(UPD_PREVIEW) --keys "wait:500 expect:carousel"
+	@echo "check-update-ui: after a fallback: the previous version was restored"
+	FAKE_UPDATE_BOOT=failed $(UPD_PREVIEW) --keys "wait:500 expect:dialog:The_last_update_didn't_start a"
 	@echo "check-update-ui: a USB drive with a package: \"Install system update\" in its dialog"
 	rm -rf /tmp/rsos-upd-stick && mkdir -p /tmp/rsos-upd-stick/RetroStoneOS
 	printf 'x' > /tmp/rsos-upd-stick/RetroStoneOS/retrostoneos-0.2.0-retrostone2.rsu
