@@ -44,7 +44,7 @@ defaults:
 env:
   # The RetroStone VC ref the images are built from: "main", or a tag or
   # commit to pin a release to.
-  RETROSTONE_VC_REF: c900b9839c15bfc7c75c05fe91ffb6e86c57b89e
+  RETROSTONE_VC_REF: e926c661856546b869dee81b02bebb2f164280a9
 
 jobs:
   boards:

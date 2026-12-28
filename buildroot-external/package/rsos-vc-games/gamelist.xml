@@ -418,4 +418,279 @@
 		<genre>Action, Shooter</genre>
 		<players>1</players>
 	</game>
+	<game>
+		<path>./Sheepdog Dash.sheepdogdash</path>
+		<name>Sheepdog Dash</name>
+		<desc>You are the dog. Run at the sheep and they run away from you, together: push the flock through the gate before the bell rings, and on to the next field. Watch the pond, the tractor, the fox and one black sheep with ideas of its own. A bark sends them all off at once, for better or worse.</desc>
+		<image>./media/images/Sheepdog Dash.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Walrus Volley.walrusvolley</path>
+		<name>Walrus Volley</name>
+		<desc>Beach volleyball with very round walruses, in the far north. Run, jump, and let your belly do the rest: where the ball hits you decides where it goes. Eight rivals, each better than the one before, then an endless rally against the King. Or a match with friends.</desc>
+		<image>./media/images/Walrus Volley.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Sports</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Toucan Tempo.toucantempo</path>
+		<name>Toucan Tempo</name>
+		<desc>A jaguar in a bow tie drums a phrase on two hollow logs, and you, the toucan, drum it back. Every phrase without a mistake brings one more animal and its instrument to the band. The song speeds up, and the first phrase you break ends the concert.</desc>
+		<image>./media/images/Toucan Tempo.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Music</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Firefly Lasso.fireflylasso</path>
+		<name>Firefly Lasso</name>
+		<desc>A little firefly with a cowboy's hat never stops flying, and its light leaves a trail: close the loop, and everything inside is yours. The more fireflies in one loop, the more each is worth. Beware of the wasps, the moth and the toad, and keep catching: your light fades.</desc>
+		<image>./media/images/Firefly Lasso.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-2</players>
+	</game>
+	<game>
+		<path>./Panda Plates.pandaplates</path>
+		<name>Panda Plates</name>
+		<desc>A little panda in a red pillbox hat keeps a stage full of plates spinning on bamboo poles. A plate that slows down wobbles: run to its pole and shake it before it falls. Saving it late pays more, but the first plate that breaks brings the curtain down.</desc>
+		<image>./media/images/Panda Plates.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Meerkat Freeze.meerkatfreeze</path>
+		<name>Meerkat Freeze</name>
+		<desc>Musical statues against birds of prey. Hold to dash through a row of beetles, let go to freeze when the bird wakes up. The longer the dash, the more each beetle pays, and nothing is yours until you have stopped. Who moves while the bird looks is carried off.</desc>
+		<image>./media/images/Meerkat Freeze.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Tortoise Shells.tortoiseshells</path>
+		<name>Tortoise Shells</name>
+		<desc>A stubborn little tortoise with a colander for a helmet, in kitchen gardens where peas fly. Pull your head in just as a pea arrives and it flies back, faster, at whoever sent it. They can send it back again, and one pea ends the run.</desc>
+		<image>./media/images/Tortoise Shells.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Stork Softly.storkexpress</path>
+		<name>Stork Softly</name>
+		<desc>A postman stork carries babies on a rope, with one button for its wings. Every climb and every dive swings the bundle, and the wind plays with it too. Set the baby down in its nest: right in the middle and softly is a star. Fly into something, and the round is over.</desc>
+		<image>./media/images/Stork Softly.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Weasel, Again.weaselagain</path>
+		<name>Weasel, Again</name>
+		<desc>One weasel is not enough to steal a guarded sandwich, but you have seven, and they are all you. Stand on the plate that opens the gate, press "again", and the tape goes back: your earlier self walks to the plate once more, and you go through the gate.</desc>
+		<image>./media/images/Weasel, Again.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Puzzle, Action</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Moose Curling.moosecurling</path>
+		<name>Moose Curling</name>
+		<desc>Curling on a frozen lake, by moose. Point at the spot, hold for the power, let go, then rub the ice in front of the stone: it runs further and straighter. Eight rivals on eight lakes, with the King at the top, or two to four friends taking turns.</desc>
+		<image>./media/images/Moose Curling.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Sports</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Capybara Ferry.capybaraferry</path>
+		<name>Capybara Ferry</name>
+		<desc>A calm capybara with a red scarf is the ballast of a raft that drifts up a river. Animals jump on and off at the piers and the raft leans under them: walk to the high side before they slide into the water. The first animal in the water ends the trip.</desc>
+		<image>./media/images/Capybara Ferry.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-2</players>
+	</game>
+	<game>
+		<path>./Magpie Heist.magpieheist</path>
+		<name>Magpie Heist</name>
+		<desc>A museum at night, one magpie, and everything that shines. Hop from dark tile to dark tile while the watchmen's torches sweep the floor, take the jewel and leave by the window. Step into the light and you have ten seconds to get out, with a net behind you.</desc>
+		<image>./media/images/Magpie Heist.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action, Stealth</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Moonlit Squeak.moonlitsqueak</path>
+		<name>Moonlit Squeak</name>
+		<desc>A little bat flies through a dark cave and sees only what its squeak has just touched: a ring of light runs over the rock, and fades. But owls sleep in there, and a squeak is loud. The longer you keep silent, the more each moth is worth. When do you squeak?</desc>
+		<image>./media/images/Moonlit Squeak.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Kangaroo Rounds.kangaroorounds</path>
+		<name>Kangaroo Rounds</name>
+		<desc>A boxing match at a country fair, with two buttons and very soft gloves: hop back, or boop. Every rival shows what it is about to do, each in its own way, and each has a trick to find. When you do not know a move, the joey in your pouch holds up a sign.</desc>
+		<image>./media/images/Kangaroo Rounds.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Sports, Fighting</genre>
+		<players>1-2</players>
+	</game>
+	<game>
+		<path>./Hippo Hose.hippohose</path>
+		<name>Hippo Hose</name>
+		<desc>A round little hippo is the town's fire brigade. It drinks at the hydrant, sprays from its snout, and when somebody jumps from a window its belly is the softest landing in town. A fire left alone grows and spreads. One person missed, and the night is over.</desc>
+		<image>./media/images/Hippo Hose.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Pinball Pond.pinballpond</path>
+		<name>Pinball Pond</name>
+		<desc>A pinball table that is a pond. The ball is Pip, a pill bug that rolls itself up; the bumpers are frogs, and at the bottom a carp waits with its mouth open. Open the six water lilies, wake the heron, and play three balls at once while the day turns to night.</desc>
+		<image>./media/images/Pinball Pond.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Pinball</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Crumb Parade.antparade</path>
+		<name>Crumb Parade</name>
+		<desc>Ants pour out of the nest and walk straight on, whatever is there. Draw a line of scent and they follow it, round the puddle, over the ruler, to the picnic. The line fades behind you, and the ants never stop coming. The first that falls into the water ends the run.</desc>
+		<image>./media/images/Crumb Parade.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Puzzle, Action</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Elephant Breeze.elephantbreeze</path>
+		<name>Elephant Breeze</name>
+		<desc>An elephant in a straw hat walks beside a soap bubble and blows it through gardens with its trunk. Butterflies, ladybirds and snails want a lift to the gate; each one makes the bubble bigger, heavier and worth more. One thorn, and it pops.</desc>
+		<image>./media/images/Elephant Breeze.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-2</players>
+	</game>
+	<game>
+		<path>./Ibex Ski Jump.ibexjump</path>
+		<name>Ibex Ski Jump</name>
+		<desc>An ibex, two skis and one button. Hold it and the ibex lies down on the air; let go and it leans back. Lie just right and the wind begins to sing, and the jump goes on and on. Six hills, each with its own weather and its own rival, and friends jump in turn.</desc>
+		<image>./media/images/Ibex Ski Jump.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Sports</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Hermit Swap.hermitswap</path>
+		<name>Hermit Swap</name>
+		<desc>The tide is coming in and a hermit crab runs along the beach ahead of it. What it wears decides how it moves: a wheel, a cork, a bell, or nothing. It wears one shell and holds the next one in its claw; two boards show what the beach brings.</desc>
+		<image>./media/images/Hermit Swap.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Tapir Trail.tapirtrail</path>
+		<name>Tapir Trail</name>
+		<desc>A land has dried out. A tapir trots through it and the ground turns green under its feet. On its back it carries one seed, which grows at once in soft earth: a stalk that lifts it up, or a blossom that throws it high. Plant here, or carry it on? Five worlds of five levels and a boss each.</desc>
+		<image>./media/images/Tapir Trail.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action, Platform</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Wingcase.wingcase</path>
+		<name>Wingcase</name>
+		<desc>Tansy spends July at her aunt's field station, and the mayor wants to mow the hay meadow into a car park. To save it, find real insects, watch them, rear their young and show them at the village's friendly stump shows. A long adventure; nobody is hurt, and every guest goes home after the show.</desc>
+		<image>./media/images/Wingcase.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Role-playing</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Bunny Bedlam.mazeherd</path>
+		<name>Bunny Bedlam</name>
+		<desc>Four bunnies in pyjamas want to stay up until dawn; the nanny bears want them in bed. Run, pick up the stars that fall, and build with them: a pillow in a gap sends a bear the long way round. One hug, and the night is over. Still up at sunrise: won.</desc>
+		<image>./media/images/Bunny Bedlam.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Action</genre>
+		<players>1-4</players>
+	</game>
+	<game>
+		<path>./Gibbon Gongs.towertoss</path>
+		<name>Gibbon Gongs</name>
+		<desc>A golden gibbon hangs from its bough and throws fruit at buildings in which gongs sleep. A knock wakes a gong, and when the last one rings it is morning. Pull back, let go, and watch the tower come down.</desc>
+		<image>./media/images/Gibbon Gongs.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Puzzle</genre>
+		<players>1</players>
+	</game>
+	<game>
+		<path>./Badger Junction.badgerjunction</path>
+		<name>Badger Junction</name>
+		<desc>A badger in a signal cap runs a small junction. Trains roll out of four tunnels, each with a big sign on its roof, and want the shed with the same sign. Throw the switches in time: trains never stop, and the first crash or wrong shed ends the run.</desc>
+		<image>./media/images/Badger Junction.png</image>
+		<releasedate>20261228T000000</releasedate>
+		<developer>8BCraft</developer>
+		<publisher>8BCraft</publisher>
+		<genre>Puzzle, Action</genre>
+		<players>1</players>
+	</game>
 </gameList>

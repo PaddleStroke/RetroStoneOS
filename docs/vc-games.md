@@ -44,6 +44,31 @@ of the menu's carousel:
 | **Lemur Leap** | 1 | `lemurleap_libretro.so` | `/usr/share/rsos/games/retrostone/Lemur Leap.lemurleap` |
 | **Prickle Patch** | 1 | `pricklepatch_libretro.so` | `/usr/share/rsos/games/retrostone/Prickle Patch.pricklepatch` |
 | **Puffin Plunge** | 1 | `puffinplunge_libretro.so` | `/usr/share/rsos/games/retrostone/Puffin Plunge.puffinplunge` |
+| **Sheepdog Dash** | 1-4 | `sheepdogdash_libretro.so` | `/usr/share/rsos/games/retrostone/Sheepdog Dash.sheepdogdash` |
+| **Walrus Volley** | 1-4 | `walrusvolley_libretro.so` | `/usr/share/rsos/games/retrostone/Walrus Volley.walrusvolley` |
+| **Toucan Tempo** | 1-4 | `toucantempo_libretro.so` | `/usr/share/rsos/games/retrostone/Toucan Tempo.toucantempo` |
+| **Firefly Lasso** | 1-2 | `fireflylasso_libretro.so` | `/usr/share/rsos/games/retrostone/Firefly Lasso.fireflylasso` |
+| **Panda Plates** | 1-4 | `pandaplates_libretro.so` | `/usr/share/rsos/games/retrostone/Panda Plates.pandaplates` |
+| **Meerkat Freeze** | 1-4 | `meerkatfreeze_libretro.so` | `/usr/share/rsos/games/retrostone/Meerkat Freeze.meerkatfreeze` |
+| **Tortoise Shells** | 1-4 | `tortoiseshells_libretro.so` | `/usr/share/rsos/games/retrostone/Tortoise Shells.tortoiseshells` |
+| **Stork Softly** | 1-4 | `storkexpress_libretro.so` | `/usr/share/rsos/games/retrostone/Stork Softly.storkexpress` |
+| **Weasel, Again** | 1 | `weaselagain_libretro.so` | `/usr/share/rsos/games/retrostone/Weasel, Again.weaselagain` |
+| **Moose Curling** | 1-4 | `moosecurling_libretro.so` | `/usr/share/rsos/games/retrostone/Moose Curling.moosecurling` |
+| **Capybara Ferry** | 1-2 | `capybaraferry_libretro.so` | `/usr/share/rsos/games/retrostone/Capybara Ferry.capybaraferry` |
+| **Magpie Heist** | 1 | `magpieheist_libretro.so` | `/usr/share/rsos/games/retrostone/Magpie Heist.magpieheist` |
+| **Moonlit Squeak** | 1 | `moonlitsqueak_libretro.so` | `/usr/share/rsos/games/retrostone/Moonlit Squeak.moonlitsqueak` |
+| **Kangaroo Rounds** | 1-2 | `kangaroorounds_libretro.so` | `/usr/share/rsos/games/retrostone/Kangaroo Rounds.kangaroorounds` |
+| **Hippo Hose** | 1-4 | `hippohose_libretro.so` | `/usr/share/rsos/games/retrostone/Hippo Hose.hippohose` |
+| **Pinball Pond** | 1-4 | `pinballpond_libretro.so` | `/usr/share/rsos/games/retrostone/Pinball Pond.pinballpond` |
+| **Crumb Parade** | 1 | `antparade_libretro.so` | `/usr/share/rsos/games/retrostone/Crumb Parade.antparade` |
+| **Elephant Breeze** | 1-2 | `elephantbreeze_libretro.so` | `/usr/share/rsos/games/retrostone/Elephant Breeze.elephantbreeze` |
+| **Ibex Ski Jump** | 1-4 | `ibexjump_libretro.so` | `/usr/share/rsos/games/retrostone/Ibex Ski Jump.ibexjump` |
+| **Hermit Swap** | 1 | `hermitswap_libretro.so` | `/usr/share/rsos/games/retrostone/Hermit Swap.hermitswap` |
+| **Tapir Trail** | 1 | `tapirtrail_libretro.so` | `/usr/share/rsos/games/retrostone/Tapir Trail.tapirtrail` |
+| **Wingcase** | 1 | `wingcase_libretro.so` | `/usr/share/rsos/games/retrostone/Wingcase.wingcase` |
+| **Bunny Bedlam** | 1-4 | `mazeherd_libretro.so` | `/usr/share/rsos/games/retrostone/Bunny Bedlam.mazeherd` |
+| **Gibbon Gongs** | 1 | `towertoss_libretro.so` | `/usr/share/rsos/games/retrostone/Gibbon Gongs.towertoss` |
+| **Badger Junction** | 1 | `badgerjunction_libretro.so` | `/usr/share/rsos/games/retrostone/Badger Junction.badgerjunction` |
 
 Each game is a libretro core with the game built in: there is no ROM file to copy, the games are part of the system
 (and of its updates).
@@ -72,7 +97,7 @@ Each game is a libretro core with the game built in: there is no ROM file to cop
 |---|---|---|
 | `BR2_PACKAGE_RSOS_VC_GAMES` | `y` in every defconfig | `scripts/ci/build-board.sh` turns it off when there is no checkout (`RSOS_CI_VC_GAMES=auto`) |
 | `BR2_PACKAGE_RSOS_VC_GAMES_SOURCE_DIR` | `$(BR2_EXTERNAL_RETROSTONE_PATH)/../../RetroStoneVC` | the checkout (Buildroot's `local` site method) |
-| `BR2_PACKAGE_RSOS_VC_GAMES_<GAME>` (`..._BOMBERMOLE`, `..._LEADYSQUID`, ... `..._PUFFINPLUNGE`: the 38 games of the table) | `y` | one core per game |
+| `BR2_PACKAGE_RSOS_VC_GAMES_<GAME>` (`..._BOMBERMOLE`, `..._LEADYSQUID`, ... `..._BADGERJUNCTION`: the 63 games of the table) | `y` | one core per game |
 
 - **Build.** The RetroStone VC `Makefile`'s cross target, once per game:
   `make GAME=<game> ARM_CC=$(TARGET_CC) ARM_AR=$(TARGET_AR) ARM_FLAGS="$(TARGET_CFLAGS)" build/armhf/<game>_libretro.so`.
@@ -221,7 +246,19 @@ Select+L/R the save-state slots...). A plain Select reaches the game, and the ho
 - `scripts/ci/check-defconfigs.sh`: `BR2_PACKAGE_RSOS_VC_GAMES=y` (with its source path) and `=n` both survive
   `olddefconfig` for every board.
 
-## Source pin (2026-10-21, RetroStoneOS 0.1.3)
+## Source pin (2026-12-28, RetroStoneOS 0.1.7)
+
+- CI builds the games from RetroStone VC `e926c661856546b869dee81b02bebb2f164280a9` (`RETROSTONE_VC_REF`): 25 new games
+  join the 38, all playable with the D-pad and the buttons alone. Not every folder name is the game's name:
+  `storkexpress` is Stork Softly, `antparade` Crumb Parade, `mazeherd` Bunny Bedlam and `towertoss` Gibbon Gongs.
+  Nine of the new games are for one player and four for two (`check-vc-games.py` knows them).
+- The battery saves of the 38 older games are unchanged; only four of them changed at all (Beaver Rush, Ladybug Laps,
+  Nutty Branch and Spider Swing: a panel of the upright phone screen). Checked with the armhf cores of 0.1.6 and of this
+  pin: a battery save and a saved state of 0.1.6 load in all 38, with the same picture.
+- The menu with 63 games, on a PC: every game with its picture and text, the start as fast as with 38. The new games
+  on the device are a hardware check (TODO(hw)).
+
+## Source pin (2026-10-21, RetroStoneOS 0.1.3, previous)
 
 - CI builds the games from RetroStone VC `c900b9839c15bfc7c75c05fe91ffb6e86c57b89e` (`RETROSTONE_VC_REF`): the 38
   games (Goat Gorge, Lemur Leap, Prickle Patch and Puffin Plunge join the 34), every game of `games/`. The four new

@@ -18,8 +18,10 @@ RSOS_VC_GAMES_SITE_METHOD = local
 RSOS_VC_GAMES_LICENSE = \
 	MIT (RetroStone VC SDK, tools and game code), \
 	CC-BY-NC-SA-4.0 (RetroStone VC games: art, music, sound, levels, design), \
-	MIT (libxmp-lite), MIT or Public Domain (stb), MIT (libretro.h)
+	MIT (libxmp-lite), MIT or Public Domain (stb), MIT (libretro.h), \
+	OFL-1.1 (GNU Unifont glyphs)
 RSOS_VC_GAMES_LICENSE_FILES = LICENSE-MIT LICENSE-CC-BY-NC-SA-4.0.txt THIRD_PARTY.md \
+	games/common/fonts/LICENSE-unifont-OFL.txt \
 	games/bombermole/LICENSE games/leadysquid/LICENSE \
 	games/duckparade/LICENSE \
 	games/blueberrytumble/LICENSE \
@@ -56,7 +58,32 @@ RSOS_VC_GAMES_LICENSE_FILES = LICENSE-MIT LICENSE-CC-BY-NC-SA-4.0.txt THIRD_PART
 	games/goatgorge/LICENSE \
 	games/lemurleap/LICENSE \
 	games/pricklepatch/LICENSE \
-	games/puffinplunge/LICENSE
+	games/puffinplunge/LICENSE \
+	games/sheepdogdash/LICENSE \
+	games/walrusvolley/LICENSE \
+	games/toucantempo/LICENSE \
+	games/fireflylasso/LICENSE \
+	games/pandaplates/LICENSE \
+	games/meerkatfreeze/LICENSE \
+	games/tortoiseshells/LICENSE \
+	games/storkexpress/LICENSE \
+	games/weaselagain/LICENSE \
+	games/moosecurling/LICENSE \
+	games/capybaraferry/LICENSE \
+	games/magpieheist/LICENSE \
+	games/moonlitsqueak/LICENSE \
+	games/kangaroorounds/LICENSE \
+	games/hippohose/LICENSE \
+	games/pinballpond/LICENSE \
+	games/antparade/LICENSE \
+	games/elephantbreeze/LICENSE \
+	games/ibexjump/LICENSE \
+	games/hermitswap/LICENSE \
+	games/tapirtrail/LICENSE \
+	games/wingcase/LICENSE \
+	games/mazeherd/LICENSE \
+	games/towertoss/LICENSE \
+	games/badgerjunction/LICENSE
 # Not copied into the build directory: the developer's own builds, the
 # deliverables, the image agent's art inbox (tens of MB, not used by the
 # build: the games build with their committed art sets, e.g. Bomber Mole's
@@ -121,7 +148,32 @@ RSOS_VC_GAMES_LIST = \
 	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_GOATGORGE),goatgorge) \
 	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_LEMURLEAP),lemurleap) \
 	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_PRICKLEPATCH),pricklepatch) \
-	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_PUFFINPLUNGE),puffinplunge)
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_PUFFINPLUNGE),puffinplunge) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_SHEEPDOGDASH),sheepdogdash) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_WALRUSVOLLEY),walrusvolley) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_TOUCANTEMPO),toucantempo) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_FIREFLYLASSO),fireflylasso) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_PANDAPLATES),pandaplates) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_MEERKATFREEZE),meerkatfreeze) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_TORTOISESHELLS),tortoiseshells) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_STORKEXPRESS),storkexpress) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_WEASELAGAIN),weaselagain) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_MOOSECURLING),moosecurling) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_CAPYBARAFERRY),capybaraferry) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_MAGPIEHEIST),magpieheist) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_MOONLITSQUEAK),moonlitsqueak) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_KANGAROOROUNDS),kangaroorounds) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_HIPPOHOSE),hippohose) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_PINBALLPOND),pinballpond) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_ANTPARADE),antparade) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_ELEPHANTBREEZE),elephantbreeze) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_IBEXJUMP),ibexjump) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_HERMITSWAP),hermitswap) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_TAPIRTRAIL),tapirtrail) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_WINGCASE),wingcase) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_MAZEHERD),mazeherd) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_TOWERTOSS),towertoss) \
+	$(if $(BR2_PACKAGE_RSOS_VC_GAMES_BADGERJUNCTION),badgerjunction)
 # The menu entry name (the game's name: the saves are named after it) and
 # the picture of the game list (the title screen, 640x480).
 RSOS_VC_GAMES_NAME_bombermole = Bomber Mole
@@ -200,6 +252,56 @@ RSOS_VC_GAMES_NAME_pricklepatch = Prickle Patch
 RSOS_VC_GAMES_SHOT_pricklepatch = games/pricklepatch/docs/screenshots/title.png
 RSOS_VC_GAMES_NAME_puffinplunge = Puffin Plunge
 RSOS_VC_GAMES_SHOT_puffinplunge = games/puffinplunge/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_sheepdogdash = Sheepdog Dash
+RSOS_VC_GAMES_SHOT_sheepdogdash = games/sheepdogdash/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_walrusvolley = Walrus Volley
+RSOS_VC_GAMES_SHOT_walrusvolley = games/walrusvolley/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_toucantempo = Toucan Tempo
+RSOS_VC_GAMES_SHOT_toucantempo = games/toucantempo/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_fireflylasso = Firefly Lasso
+RSOS_VC_GAMES_SHOT_fireflylasso = games/fireflylasso/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_pandaplates = Panda Plates
+RSOS_VC_GAMES_SHOT_pandaplates = games/pandaplates/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_meerkatfreeze = Meerkat Freeze
+RSOS_VC_GAMES_SHOT_meerkatfreeze = games/meerkatfreeze/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_tortoiseshells = Tortoise Shells
+RSOS_VC_GAMES_SHOT_tortoiseshells = games/tortoiseshells/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_storkexpress = Stork Softly
+RSOS_VC_GAMES_SHOT_storkexpress = games/storkexpress/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_weaselagain = Weasel, Again
+RSOS_VC_GAMES_SHOT_weaselagain = games/weaselagain/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_moosecurling = Moose Curling
+RSOS_VC_GAMES_SHOT_moosecurling = games/moosecurling/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_capybaraferry = Capybara Ferry
+RSOS_VC_GAMES_SHOT_capybaraferry = games/capybaraferry/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_magpieheist = Magpie Heist
+RSOS_VC_GAMES_SHOT_magpieheist = games/magpieheist/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_moonlitsqueak = Moonlit Squeak
+RSOS_VC_GAMES_SHOT_moonlitsqueak = games/moonlitsqueak/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_kangaroorounds = Kangaroo Rounds
+RSOS_VC_GAMES_SHOT_kangaroorounds = games/kangaroorounds/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_hippohose = Hippo Hose
+RSOS_VC_GAMES_SHOT_hippohose = games/hippohose/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_pinballpond = Pinball Pond
+RSOS_VC_GAMES_SHOT_pinballpond = games/pinballpond/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_antparade = Crumb Parade
+RSOS_VC_GAMES_SHOT_antparade = games/antparade/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_elephantbreeze = Elephant Breeze
+RSOS_VC_GAMES_SHOT_elephantbreeze = games/elephantbreeze/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_ibexjump = Ibex Ski Jump
+RSOS_VC_GAMES_SHOT_ibexjump = games/ibexjump/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_hermitswap = Hermit Swap
+RSOS_VC_GAMES_SHOT_hermitswap = games/hermitswap/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_tapirtrail = Tapir Trail
+RSOS_VC_GAMES_SHOT_tapirtrail = games/tapirtrail/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_wingcase = Wingcase
+RSOS_VC_GAMES_SHOT_wingcase = games/wingcase/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_mazeherd = Bunny Bedlam
+RSOS_VC_GAMES_SHOT_mazeherd = games/mazeherd/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_towertoss = Gibbon Gongs
+RSOS_VC_GAMES_SHOT_towertoss = games/towertoss/docs/screenshots/title.png
+RSOS_VC_GAMES_NAME_badgerjunction = Badger Junction
+RSOS_VC_GAMES_SHOT_badgerjunction = games/badgerjunction/docs/screenshots/title.png
 
 # The asset step (games/<game>/tools/build_assets.py) needs Pillow and NumPy,
 # which Buildroot has no host package for: the build host's own python3
@@ -267,7 +369,7 @@ define RSOS_VC_GAMES_INSTALL_TARGET_CMDS
 	$(INSTALL) -m 0644 $(RSOS_VC_GAMES_PKGDIR)/gamelist.xml $(RSOS_VC_GAMES_TARGET_GAMES)/gamelist.xml
 	$(foreach g,$(RSOS_VC_GAMES_LIST),$(call RSOS_VC_GAMES_INSTALL_GAME,$(g))$(sep))
 	$(INSTALL) -m 0644 $(@D)/LICENSE-MIT $(@D)/LICENSE-CC-BY-NC-SA-4.0.txt $(@D)/THIRD_PARTY.md \
-		$(RSOS_VC_GAMES_TARGET_LICENSES)/
+		$(@D)/games/common/fonts/LICENSE-unifont-OFL.txt $(RSOS_VC_GAMES_TARGET_LICENSES)/
 	cp $(@D)/.rsos-vc-commit $(RSOS_VC_GAMES_TARGET_LICENSES)/COMMIT
 endef
 

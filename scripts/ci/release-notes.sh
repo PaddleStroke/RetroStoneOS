@@ -75,7 +75,7 @@ fi
 vc_yes=$(grep -c '^y ' "$T/vc" || true)
 vc_no=$(grep -c '^n ' "$T/vc" || true)
 if [ "$vc_no" = 0 ]; then
-	echo "- **RetroStone**, first in the menu: the built-in 8BCraft games listed above." >> "$T/HOMEBREW"
+	echo "- **RetroStone**, first in the menu: 63 built-in games by 8BCraft." >> "$T/HOMEBREW"
 elif [ "$vc_yes" != 0 ]; then
 	printf -- '- The RetroStone games are only in some images: %s.\n' \
 		"$(sed 's/^y \(.*\)/\1: yes/; s/^n \(.*\)/\1: no/' "$T/vc" | paste -sd ';' - | sed 's/;/; /g')" >> "$T/HOMEBREW"
