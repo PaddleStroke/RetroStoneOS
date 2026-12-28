@@ -32,6 +32,10 @@ int tr_snprintf(char *dst, size_t n, const char *fmt, ...)
  */
 int tr_open_dir_chain(int dirfd, const char *rel, bool create);
 
+/* One file name with its NUL: exFAT has 255 UTF-16 units, up to 3 bytes each
+ * in UTF-8 (a 256-byte buffer cut Japanese names at 85 characters). */
+#define TR_NAME_SIZE (255 * 3 + 1)
+
 /* Splits "a/b/c.sfc" into dir "a/b" and base "c.sfc" (dir "" if none). */
 void tr_split_path(const char *rel, char *dir, size_t dn, char *base, size_t bn);
 
@@ -52,7 +56,7 @@ uint64_t tr_free_bytes_fd(int fd);
 struct tr_sink {
 	int dirfd;          /* borrowed */
 	int fd;
-	char name[256];
+	char name[TR_NAME_SIZE];
 	char tmp[300];
 	uint64_t written;
 	uint64_t wb_started, wb_done;   /* write-behind: started up to, finished up to */

@@ -129,13 +129,13 @@ int content_prepare(char *err, size_t n)
 		 * saves, states and resume are named after the entry, as for a
 		 * ROM ("Bomber Mole.bombermole" -> "Bomber Mole.srm"). */
 		H.content_path[0] = 0;
-		hpath_stem(H.rom_path, H.game, sizeof(H.game));
+		hsave_name(H.rom_path, H.game, sizeof(H.game));
 		hlog(HLOG_INFO, "content: none (%s is a menu entry: the game is built into the core)",
 		     hpath_base(H.rom_path));
 		return 0;
 	}
 	hstrlcpy(H.content_path, H.rom_path, sizeof(H.content_path));
-	hpath_stem(H.rom_path, H.game, sizeof(H.game));
+	hsave_name(H.rom_path, H.game, sizeof(H.game));
 	hpath_ext(H.rom_path, ext, sizeof(ext));
 	if ((!strcmp(ext, "zip") || !strcmp(ext, "7z")) && !H.info.block_extract &&
 	    (H.info.force_extract || !hlist_has(valid_exts(), ext))) {
@@ -149,7 +149,7 @@ int content_prepare(char *err, size_t n)
 		if (ret)
 			return ret;
 		/* RetroArch names saves after the file inside the archive. */
-		hpath_stem(H.content_path, H.game, sizeof(H.game));
+		hsave_name(H.content_path, H.game, sizeof(H.game));
 	}
 	return 0;
 }
@@ -224,7 +224,7 @@ void host_game_name(const char *core_path, const char *rom_path, char *name, siz
 	struct core_info ci;
 	mz_zip_archive za;
 
-	hpath_stem(rom_path, name, n);
+	hsave_name(rom_path, name, n);
 	hpath_ext(rom_path, ext, sizeof(ext));
 	if (strcmp(ext, "zip") != 0)
 		return;
@@ -245,13 +245,13 @@ void host_game_name(const char *core_path, const char *rom_path, char *name, siz
 				only = st;
 				hpath_ext(st.m_filename, e, sizeof(e));
 				if (hlist_has(ci.extensions, e)) {
-					hpath_stem(st.m_filename, name, n);
+					hsave_name(st.m_filename, name, n);
 					files = 0;
 					break;
 				}
 			}
 			if (files == 1)
-				hpath_stem(only.m_filename, name, n);
+				hsave_name(only.m_filename, name, n);
 			mz_zip_reader_end(&za);
 		}
 	}

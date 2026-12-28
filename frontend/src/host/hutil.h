@@ -51,6 +51,10 @@ bool hpath(char *dst, size_t n, const char *fmt, ...) __attribute__((format(prin
 
 /* "/a/b/game.v1.nes" -> "game.v1" */
 void hpath_stem(const char *path, char *out, size_t n);
+/* The name of the game's saves and states: the stem. One no file could be
+ * written under (".srm.tmp" added it is over exFAT's 255 characters, or n cuts
+ * it inside a character) is shortened: its start, "~" and a hash of all of it. */
+void hsave_name(const char *path, char *out, size_t n);
 /* "/a/b/game.NES" -> "nes" (lowercase, no dot; "" if none) */
 void hpath_ext(const char *path, char *out, size_t n);
 /* "/a/b/game.nes" -> "/a/b" ("." if no slash) */

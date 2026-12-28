@@ -208,7 +208,7 @@ static int walk(struct transfer_plan *p, const char *src_dir, const char *dst_pr
 	if (!d)
 		return 0;
 	while ((de = readdir(d)) && r == 0) {
-		char src[TRANSFER_PATH_MAX], name[256], nrel[TRANSFER_PATH_MAX], dst[TRANSFER_PATH_MAX];
+		char src[TRANSFER_PATH_MAX], name[TR_NAME_SIZE], nrel[TRANSFER_PATH_MAX], dst[TRANSFER_PATH_MAX];
 		struct stat st;
 
 		if (tr_is_junk(de->d_name))
@@ -1142,7 +1142,7 @@ static int decide(struct run *r, const struct transfer_item *it, const struct st
  */
 static int copy_item(int rootfd, struct transfer_item *it, struct run *r, volatile int *cancel)
 {
-	char dir[TRANSFER_PATH_MAX], base[256];
+	char dir[TRANSFER_PATH_MAX], base[TR_NAME_SIZE];
 	struct tr_sink sink;
 	struct stat st, dst;
 	bool have_dst = false;

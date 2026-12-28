@@ -198,6 +198,11 @@ static void test_names(void)
 	      !strcmp(out, "_t_.nes"));
 	CHECK(transfer_name_sanitize("name. . ", out, sizeof(out)) == 0 && !strcmp(out, "name"));
 	CHECK(transfer_name_sanitize("..", out, sizeof(out)) < 0);
+	/* never cut: the extension went, and the game was not in the list */
+	memset(longname, 'a', 255);
+	memcpy(longname + 251, ".sfc", 5);
+	CHECK(transfer_name_sanitize(longname, out, 256) == 0 && !strcmp(out, longname));
+	CHECK(transfer_name_sanitize(longname, out, 255) == -ENAMETOOLONG);
 	CHECK(transfer_name_sanitize("CON", out, sizeof(out)) < 0);
 
 	strcpy(out, "a%20b+c%2Fd");
