@@ -157,11 +157,12 @@ void input_set_p1_policy(struct input *in, enum input_p1_policy p);
  * "builtin" (the merged built-in pad) or "<evdev path>|<SDL guid>", "" if
  * none yet; the UI passes it to the game process (--p1-device).
  * input_set_p1_device(): with the auto policy, that device gets port 1,
- * then the built-in pad (if it is not P1), then the other pads in
- * connection order; an id that matches no device (unplugged meanwhile)
+ * then the other pads in connection order, then the built-in pad (if it is
+ * not P1); an id that matches no device (unplugged meanwhile)
  * falls back to the policy (docked: external first). "" clears it.
  * During a game, hot-plugged pads take the next free port and never take
- * P1 from a pad that is still connected.
+ * P1 from a pad that is still connected; a built-in pad that has not been
+ * used in the game gives its port to them.
  */
 const char *input_last_source_id(const struct input *in);
 void input_set_p1_device(struct input *in, const char *id);
@@ -176,7 +177,7 @@ struct input_port_dev {
 /* The slot `id` designates: slot, -1 built-in, -3 none. */
 int input_ports_resolve_id(const char *id, const struct input_port_dev *devs, int n, bool builtin_present);
 /* ports[INPUT_MAX_PORTS]: -2 none, -1 built-in, else slot. forced: -3 none. */
-void input_ports_assign(int *ports, bool incremental, bool builtin_present,
+void input_ports_assign(int *ports, bool incremental, bool builtin_present, bool builtin_idle,
 			const struct input_port_dev *ext, int n_ext, int forced, bool ext_first);
 
 /* -------------------------------------------------------- libretro host */

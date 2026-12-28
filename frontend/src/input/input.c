@@ -114,6 +114,7 @@ struct input {
 	struct dev *devs[INPUT_MAX_DEVICES];
 	struct pad builtin;
 	bool builtin_present;
+	bool builtin_used;            /* a button or the stick, in the game */
 	bool stick_fitted;
 	int stick_raw[2];
 	int seq;
@@ -721,14 +722,17 @@ int input_ports_resolve_id(const char *id, const struct input_port_dev *devs, in
 /*
  * Player assignment (docs/input-design.md §3). ports[]: -2 none, -1 the
  * built-in pad, else a device slot. Full: `forced` (the launching
- * controller) first, then the built-in pad, then the external pads in
- * connection order; without a forced device the policy decides whether
- * external pads come first (ext_first). Incremental (hot-plug during a
- * game): devices keep their ports, a missing one is removed and the ports
- * above it move down (P1 is never left empty while a pad is connected),
- * and a new device takes the next free port, never P1's.
+ * controller) first, then the external pads in connection order, then the
+ * built-in pad: with two pads plugged in, the second one is player 2 (issue
+ * #17); without a forced device the policy decides whether external pads
+ * come first (ext_first). Incremental (hot-plug during a game): devices keep
+ * their ports, a missing one is removed and the ports above it move down (P1
+ * is never left empty while a pad is connected), and a new device takes the
+ * next free port, never P1's. A new pad also takes the port of a built-in
+ * pad nobody has used in this game (builtin_idle), which moves behind the
+ * others; once used, it keeps its port in a full assignment too.
  */
-void input_ports_assign(int *ports, bool incremental, bool builtin_present,
+void input_ports_assign(int *ports, bool incremental, bool builtin_present, bool builtin_idle,
 			const struct input_port_dev *ext, int n_ext, int forced, bool ext_first)
 {
 	int order[INPUT_MAX_DEVICES], n = 0, p = 0;
@@ -764,29 +768,46 @@ void input_ports_assign(int *ports, bool incremental, bool builtin_present,
 			if (!placed && p < INPUT_MAX_PORTS)
 				out[p++] = -1;
 		}
-		for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++) {
+		for (int k = 0; k < n; k++) {
 			bool placed = false;
 
 			for (int i = 0; i < p; i++)
 				placed |= out[i] == ext[order[k]].slot;
-			if (!placed)
+			if (placed)
+				continue;
+			for (int i = 1; i < p && builtin_idle && !placed; i++)
+				if (out[i] == -1) {
+					out[i] = ext[order[k]].slot;
+					if (p < INPUT_MAX_PORTS)
+						out[p++] = -1;
+					placed = true;
+				}
+			if (!placed && p < INPUT_MAX_PORTS)
 				out[p++] = ext[order[k]].slot;
 		}
 	} else {
+		bool builtin_first = forced == -3 && !ext_first;
+		int keep = INPUT_MAX_PORTS;
+
+		/* somebody plays on the built-in pad: a TV plugged in, or a pad
+		 * plugged in from the in-game menu, does not move that player */
+		for (int i = 1; i < INPUT_MAX_PORTS && forced >= 0 && !builtin_idle; i++)
+			if (ports[i] == -1)
+				keep = i;
 		if (forced != -3)
 			out[p++] = forced;
-		if (forced == -3 && ext_first && n > 0) {
-			for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++)
+		if (builtin_present && builtin_first)
+			out[p++] = -1;
+		for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++) {
+			if (ext[order[k]].slot == forced)
+				continue;
+			if (builtin_present && p == keep)
+				out[p++] = -1;
+			if (p < INPUT_MAX_PORTS)
 				out[p++] = ext[order[k]].slot;
-			if (builtin_present && p < INPUT_MAX_PORTS)
-				out[p++] = -1;
-		} else {
-			if (builtin_present && forced != -1 && p < INPUT_MAX_PORTS)
-				out[p++] = -1;
-			for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++)
-				if (ext[order[k]].slot != forced)
-					out[p++] = ext[order[k]].slot;
 		}
+		if (builtin_present && !builtin_first && forced != -1 && p <= keep && p < INPUT_MAX_PORTS)
+			out[p++] = -1;
 	}
 	memcpy(ports, out, sizeof(out));
 }
@@ -815,7 +836,8 @@ static void assign_ports_mode(struct input *in, bool incremental)
 	if (in->p1 == INPUT_P1_AUTO && in->p1_id[0])
 		forced = input_ports_resolve_id(in->p1_id, ext, n, in->builtin_present);
 	ext_first = n > 0 && (in->p1 == INPUT_P1_EXTERNAL || (in->p1 == INPUT_P1_AUTO && in->docked));
-	input_ports_assign(in->port_dev, incremental, in->builtin_present, ext, n, forced, ext_first);
+	input_ports_assign(in->port_dev, incremental, in->builtin_present, !in->builtin_used, ext, n, forced,
+			   ext_first);
 	for (int i = 0; i < INPUT_MAX_DEVICES; i++)
 		if (in->devs[i])
 			in->devs[i]->port = -1;
@@ -2041,6 +2063,11 @@ int input_poll(struct input *in)
 			in->cfg.on_power_off(in->cfg.user);
 		push_hk(in, IN_HK_POWER_OFF);
 	}
+	/* (not a hotkey, Select and a button, nor the button that closed the
+	 * in-game menu, while it is still held) */
+	if (in->mode == INPUT_MODE_GAME && in->builtin_present && !(pad_buttons(&in->builtin) & BTN_MASK(IN_SELECT)) &&
+	    (nav_bits(&in->builtin) & ~in->builtin.suppress))
+		in->builtin_used = true;
 	/* the device of the last new button press (the UI passes it to the
 	 * game it launches: that controller becomes player 1) */
 	{

@@ -1104,7 +1104,7 @@ static void test_input_ports(void)
 		{ 3, 5, "/dev/input/event5", "030000005e0400008e02000014010000" },
 		{ 4, 6, "/dev/input/event6", "03000000c82d00000031000011010000" },
 	};
-	int ports[INPUT_MAX_PORTS];
+	int ports[INPUT_MAX_PORTS] = { -2, -2, -2, -2 };
 
 	printf("player assignment (the launching controller is player 1)\n");
 	CHECK(input_ports_resolve_id("/dev/input/event6|03000000c82d00000031000011010000", ext, 2, true) == 4,
@@ -1115,28 +1115,61 @@ static void test_input_ports(void)
 	      input_ports_resolve_id("builtin", ext, 2, false) == -3, "built-in pad");
 	CHECK(input_ports_resolve_id("/dev/input/event7|ffff", ext, 2, true) == -3 &&
 	      input_ports_resolve_id("", ext, 2, true) == -3, "unknown or no id: none");
-	input_ports_assign(ports, false, true, ext, 2, 4, false);
-	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3 && ports[3] == -2,
-	      "launched by the second pad: P1 pad, P2 built-in, P3 first pad (%d %d %d %d)", ports[0], ports[1],
+	input_ports_assign(ports, false, true, false, ext, 2, 4, false);
+	CHECK(ports[0] == 4 && ports[1] == 3 && ports[2] == -1 && ports[3] == -2,
+	      "launched by the second pad: P1 that pad, P2 the first pad, P3 built-in (%d %d %d %d)", ports[0], ports[1],
 	      ports[2], ports[3]);
-	input_ports_assign(ports, false, true, ext, 2, -1, true);
+	input_ports_assign(ports, false, true, false, ext, 1, 3, false);
+	CHECK(ports[0] == 3 && ports[1] == -1 && ports[2] == -2, "launched by the only pad: the built-in pad is P2");
+	input_ports_assign(ports, false, true, false, ext, 2, -1, true);
 	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 4, "launched with the built-in pad on HDMI: built-in P1");
-	input_ports_assign(ports, false, true, ext, 2, -3, false);
+	input_ports_assign(ports, false, true, false, ext, 2, -3, false);
 	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 4, "id missing, LCD: policy (built-in first)");
-	input_ports_assign(ports, false, true, ext, 2, -3, true);
+	input_ports_assign(ports, false, true, false, ext, 2, -3, true);
 	CHECK(ports[0] == 3 && ports[1] == 4 && ports[2] == -1, "id missing, docked: policy (pads first)");
-	/* hot-plug during the game */
-	input_ports_assign(ports, false, true, ext, 2, 4, false);   /* 4, builtin, 3 */
+	/* hot-plug during the game: a second pad after a start with one (issue #17) */
+	input_ports_assign(ports, false, true, true, ext, 1, 3, false);   /* 3, builtin */
+	input_ports_assign(ports, true, true, true, ext, 2, -3, true);
+	CHECK(ports[0] == 3 && ports[1] == 4 && ports[2] == -1 && ports[3] == -2,
+	      "a new pad takes the port of a built-in pad nobody used (%d %d %d %d)", ports[0], ports[1], ports[2],
+	      ports[3]);
+	input_ports_assign(ports, false, true, true, ext, 1, -1, false);  /* builtin, 3 */
+	input_ports_assign(ports, true, true, true, ext, 2, -3, true);
+	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 4, "but never P1's");
+	ports[0] = 4;
+	ports[1] = -1;
+	ports[2] = ports[3] = -2;
+	input_ports_assign(ports, true, true, false, ext, 2, -3, true);
+	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3, "a built-in pad in use keeps P2");
+	input_ports_assign(ports, false, true, false, ext, 2, 4, true);
+	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3 && ports[3] == -2,
+	      "... also when the TV is plugged in (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
+	{
+		struct input_port_dev four[4] = {
+			{ 3, 1, "a", "a" }, { 4, 2, "b", "b" }, { 5, 3, "c", "c" }, { 6, 4, "d", "d" } };
+		int q[INPUT_MAX_PORTS] = { -2, -2, -2, -2 };
+
+		input_ports_assign(q, false, true, true, four, 3, 3, false);
+		CHECK(q[0] == 3 && q[1] == 4 && q[2] == 5 && q[3] == -1, "three pads: the built-in pad is P4");
+		input_ports_assign(q, true, true, true, four, 4, -3, true);
+		CHECK(q[3] == 6, "the fourth pad takes P4 from an unused built-in pad (%d)", q[3]);
+		q[0] = 3; q[1] = 4; q[2] = -1; q[3] = -2;          /* the built-in pad plays as P3 */
+		input_ports_assign(q, false, true, false, four, 4, 3, true);
+		CHECK(q[0] == 3 && q[1] == 4 && q[2] == -1 && q[3] == 5, "P3 on the built-in pad stays P3");
+		q[0] = 3; q[1] = -1; q[2] = q[3] = -2;
+		input_ports_assign(q, false, true, false, four, 1, 3, true);
+		CHECK(q[0] == 3 && q[1] == -1 && q[2] == -2, "one pad and the built-in one: once each");
+	}
 	ext[2] = (struct input_port_dev){ 5, 7, "/dev/input/event7", "0300000054060000" };
-	input_ports_assign(ports, true, true, ext, 3, -3, true);
+	input_ports_assign(ports, true, true, false, ext, 3, -3, true);
 	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3 && ports[3] == 5,
 	      "a new pad takes the next free port, P1 kept (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
 	ext[1] = ext[2]; /* slot 4 (P1) unplugged */
-	input_ports_assign(ports, true, true, ext, 2, -3, true);
+	input_ports_assign(ports, true, true, false, ext, 2, -3, true);
 	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 5 && ports[3] == -2,
 	      "P1 unplugged: the others move up, P1 never empty (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
 	ext[2] = (struct input_port_dev){ 4, 8, "/dev/input/event6", "03000000c82d00000031000011010000" };
-	input_ports_assign(ports, true, true, ext, 3, -3, true);
+	input_ports_assign(ports, true, true, false, ext, 3, -3, true);
 	CHECK(ports[0] == -1 && ports[3] == 4, "plugged back: next free port, does not steal P1");
 }
 #endif
