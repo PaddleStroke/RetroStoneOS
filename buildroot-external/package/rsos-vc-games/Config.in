@@ -319,6 +319,181 @@ config BR2_PACKAGE_RSOS_VC_GAMES_PUFFINPLUNGE
 	  the critters below with bubbles fired straight down.
 	  1 player.
 
+config BR2_PACKAGE_RSOS_VC_GAMES_SHEEPDOGDASH
+	bool "Sheepdog Dash"
+	default y
+	help
+	  A dog drives a flock of sheep through the gate of field after
+	  field before the bell. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_WALRUSVOLLEY
+	bool "Walrus Volley"
+	default y
+	help
+	  Beach volleyball with very round walruses: eight rivals, then
+	  the King. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_TOUCANTEMPO
+	bool "Toucan Tempo"
+	default y
+	help
+	  A toucan drums back what the jaguar drums, and the band grows
+	  with every phrase. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_FIREFLYLASSO
+	bool "Firefly Lasso"
+	default y
+	help
+	  A firefly draws loops of light round the others, away from
+	  wasps and a toad. 1-2 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_PANDAPLATES
+	bool "Panda Plates"
+	default y
+	help
+	  A panda keeps a stage full of plates spinning on bamboo poles.
+	  1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_MEERKATFREEZE
+	bool "Meerkat Freeze"
+	default y
+	help
+	  Musical statues against birds of prey: dash for beetles,
+	  freeze when the bird looks. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_TORTOISESHELLS
+	bool "Tortoise Shells"
+	default y
+	help
+	  A tortoise pulls its head in at the right moment and sends
+	  flying peas back. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_STORKEXPRESS
+	bool "Stork Softly"
+	default y
+	help
+	  A stork sets babies down softly in their nests, on a rope that
+	  swings. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_WEASELAGAIN
+	bool "Weasel, Again"
+	default y
+	help
+	  A weasel steals sandwiches with the help of its earlier
+	  selves. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_MOOSECURLING
+	bool "Moose Curling"
+	default y
+	help
+	  Curling on a frozen lake, by moose: eight rivals, or friends
+	  taking turns. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_CAPYBARAFERRY
+	bool "Capybara Ferry"
+	default y
+	help
+	  A capybara keeps a raft full of animals level by walking to
+	  the high side. 1-2 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_MAGPIEHEIST
+	bool "Magpie Heist"
+	default y
+	help
+	  A magpie hops through a museum at night, out of the watchmen's
+	  light. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_MOONLITSQUEAK
+	bool "Moonlit Squeak"
+	default y
+	help
+	  A bat in a dark cave sees only what its squeak touches, and
+	  owls sleep there. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_KANGAROOROUNDS
+	bool "Kangaroo Rounds"
+	default y
+	help
+	  Boxing at a country fair with very soft gloves: hop back, or
+	  boop. 1-2 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_HIPPOHOSE
+	bool "Hippo Hose"
+	default y
+	help
+	  A hippo is the town's fire brigade, and the softest landing in
+	  town. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_PINBALLPOND
+	bool "Pinball Pond"
+	default y
+	help
+	  A pinball table that is a pond, with a pill bug for a ball.
+	  1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_ANTPARADE
+	bool "Crumb Parade"
+	default y
+	help
+	  A line of scent leads the ants round the puddles to the
+	  picnic. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_ELEPHANTBREEZE
+	bool "Elephant Breeze"
+	default y
+	help
+	  An elephant blows a soap bubble and its passengers past the
+	  thorns. 1-2 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_IBEXJUMP
+	bool "Ibex Ski Jump"
+	default y
+	help
+	  Ski jumping with one button, on six hills with their own
+	  weather. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_HERMITSWAP
+	bool "Hermit Swap"
+	default y
+	help
+	  A hermit crab runs from the tide and changes shells to get
+	  past the beach. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_TAPIRTRAIL
+	bool "Tapir Trail"
+	default y
+	help
+	  A tapir turns a dry land green with one seed at a time: five
+	  worlds of levels. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_WINGCASE
+	bool "Wingcase"
+	default y
+	help
+	  Tansy finds, rears and shows insects to save a hay meadow: a
+	  long adventure. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_MAZEHERD
+	bool "Bunny Bedlam"
+	default y
+	help
+	  Bunnies in pyjamas run from the nanny bears through a maze of
+	  pillows. 1-4 players.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_TOWERTOSS
+	bool "Gibbon Gongs"
+	default y
+	help
+	  A gibbon throws fruit at tumbling towers to wake the gongs
+	  inside. 1 player.
+
+config BR2_PACKAGE_RSOS_VC_GAMES_BADGERJUNCTION
+	bool "Badger Junction"
+	default y
+	help
+	  A badger throws the switches so that every train finds its
+	  shed. 1 player.
+
 endif
 
 comment "rsos-vc-games needs a toolchain w/ dynamic library"
