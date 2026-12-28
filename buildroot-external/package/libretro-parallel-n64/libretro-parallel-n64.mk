@@ -71,11 +71,32 @@ LIBRETRO_PARALLEL_N64_ARCH_OPTS = \
 	NASM=$(HOST_DIR)/bin/nasm
 endif
 
+# Cortex-A7 (the RetroStone2, where it was measured; also the RetroStone1, the
+# H3 boards and the Pi 2): compiled as one program (LTO), in compact code
+# outside the CPU core (n64-cc.sh), and arranged by what real games use most
+# (docs/cores.md, "The trained build"). profile.tar.gz holds the records:
+# counters per function, written by a recording build while games ran; no part
+# of any game. They fit this version and these patches only: a function that
+# changed since is compiled as without a record, so make new ones for a new
+# version. To go back to the plain build, remove this block.
+ifeq ($(BR2_arm)$(BR2_cortex_a7),yy)
+LIBRETRO_PARALLEL_N64_MAKE_ENV += \
+	N64_CC_ALL="-fvisibility=hidden -fno-semantic-interposition -flto=$(PARALLEL_JOBS) -fno-fat-lto-objects -fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-error=coverage-mismatch" \
+	N64_CC_REST="-mthumb" \
+	N64_CXX_ALL="-fvisibility-inlines-hidden"
+LIBRETRO_PARALLEL_N64_CC_LAST = $(LIBRETRO_PARALLEL_N64_PKGDIR)/n64-cc.sh
+
+define LIBRETRO_PARALLEL_N64_EXTRACT_PROFILE
+	$(TAR) xzf $(LIBRETRO_PARALLEL_N64_PKGDIR)/profile.tar.gz -C $(@D)
+endef
+LIBRETRO_PARALLEL_N64_POST_PATCH_HOOKS += LIBRETRO_PARALLEL_N64_EXTRACT_PROFILE
+endif
+
 LIBRETRO_PARALLEL_N64_MAKE_OPTS = \
 	platform=unix \
 	$(LIBRETRO_PARALLEL_N64_ARCH_OPTS) \
-	CC="$(TARGET_CC)" \
-	CXX="$(TARGET_CXX)" \
+	CC="$(strip $(LIBRETRO_PARALLEL_N64_CC_LAST) $(TARGET_CC))" \
+	CXX="$(strip $(LIBRETRO_PARALLEL_N64_CC_LAST) $(TARGET_CXX))" \
 	AR="$(TARGET_AR)"
 
 define LIBRETRO_PARALLEL_N64_BUILD_CMDS
