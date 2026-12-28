@@ -481,9 +481,11 @@ and the driver copies it with the state when a power-off makes the start state t
   back: the `.bak` keeps it.
 
 **Any state load** (numbered slots from the menu or the hotkeys, the auto state): the **first** SRAM/RTC write after
-it keeps the file as `<file>.bak` (`hwrite_atomic(..., backup)`, `first write since a state was loaded: the file is
-kept as .bak`), so loading an old slot on purpose can always be undone by hand. "Start fresh" setting the old auto
-state aside is the menu's part (batch B2).
+it keeps the file as `<file>.bak` (`hwrite_atomic(..., backup)`, `first write since a state was loaded, or over a
+larger file: the file is kept as .bak`), so loading an old slot on purpose can always be undone by hand. The same goes
+for the first write over a file larger than the core's memory (another core's or device's save, of which only the
+start was loaded). A write that failed leaves the `.bak` to the next one. "Start fresh" setting the old auto state
+aside is the menu's part (batch B2).
 
 Tests (`rsos-launch-test`, the test core's `RSOS_TESTCORE_SRAM=state`: the state carries the SRAM): session 1 writes
 the auto state with save `A`; the card gets a newer save `B`; the resume keeps `B` (and `B` as `.bak`), the next

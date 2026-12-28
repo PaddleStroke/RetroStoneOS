@@ -117,6 +117,19 @@ static int do_job(struct job *j)
 			hpath(ref, sizeof(ref), "%s%s", j->path, STATE_SAVES_REF_EXT);
 	int ret;
 
+	if (j->kind == JOB_SRAM) {
+		struct region *r = &S.reg[j->mem == RETRO_MEMORY_RTC ? 1 : 0];
+
+		/* asked for here, not when the job was queued: after a write that
+		 * failed (finish_job), the next one keeps the file */
+		pthread_mutex_lock(&S.mu);
+		j->bak = r->bak_next;
+		r->bak_next = false;
+		pthread_mutex_unlock(&S.mu);
+		if (j->bak)
+			hlog(HLOG_INFO, "%s: first write since a state was loaded, or over a larger file: the file "
+			     "is kept as .bak", j->path);
+	}
 	/* The auto state's saves reference: gone while the state is replaced
 	 * (a power cut in between leaves no reference, never a wrong one). */
 	if (auto_ref)
@@ -150,6 +163,7 @@ static void finish_job(struct job *j, int ret)
 			int64_t wait = (int64_t)SRAM_CHECK_MS * 2 << shift;
 
 			r->written = 0;
+			r->bak_next |= j->bak;     /* nothing was replaced: still to be kept */
 			r->failures++;
 			r->retry_at = hnow_ms() + (wait > 300000 ? 300000 : wait);
 			if (ret != r->last_err) {
@@ -353,6 +367,10 @@ static void region_load(struct region *r, bool late)
 	}
 	if ((long long)got != (long long)size || hfile_size(path) != (long long)size)
 		hlog(HLOG_WARN, "%s: file %lld bytes, core %zu bytes", path, hfile_size(path), size);
+	/* Larger than the core's memory (another core's or device's save): the
+	 * next write keeps only what was loaded, so the whole file stays as .bak. */
+	if (hfile_size(path) > (long long)size)
+		r->bak_next = true;
 	h = hhash64(mem, size);
 	pthread_mutex_lock(&S.mu);
 	r->written = r->seen = h;
@@ -396,12 +414,6 @@ static int flush_region(struct region *r, bool sync, bool force_now)
 	j.kind = JOB_SRAM;
 	j.mem = (int)r->id;
 	j.hash = h;
-	/* the first write after a state load keeps the file as .bak */
-	j.bak = r->bak_next;
-	if (j.bak)
-		hlog(HLOG_INFO, "%s.%s: first write since a state was loaded: the file is kept as .bak", S.game,
-		     r->ext);
-	r->bak_next = false;
 	region_path(r, j.path, sizeof(j.path));
 	j.data = malloc(size);
 	if (!j.data)
