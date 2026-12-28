@@ -281,6 +281,9 @@ sources and in the known setups for weak ARM + GLES2 devices:
   host key `rsos-glthread = true`: the host exports `mesa_glthread=true` before the EGL context exists; Mesa 26
   disables glthread by default on machines with fewer than four CPUs, `src/gallium/frontends/dri/dri_context.c`,
   but honours the variable for any GL API, GLES2 included), and mupen64plus-next's threaded GLideN64 (above).
+- **The graphics driver.** lima made a buffer of its own for the vertex output of every draw call, which takes a lot of
+  processor time in games with many small draws. A Mesa patch lets the draws of a job share buffers (*Star Fox 64*:
+  70 -> 95 % of full speed): docs/graphics-driver.md.
 - Unchanged: accuracy `low` (only glide64 reads it), HLE RSP (LLE `cxd4` is far too slow), ari64 dynarec,
   `virefresh = auto` (1500/2200 give the game *more* cycles per VI: slower here).
 
