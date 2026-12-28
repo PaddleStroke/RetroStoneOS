@@ -113,9 +113,10 @@ var EXT = {nes:"nes",unf:"nes",unif:"nes",fds:"fds",smc:"snes",sfc:"snes",fig:"s
   md:"megadrive",gen:"megadrive",smd:"megadrive","32x":"sega32x",gg:"gamegear",pbp:"psx",pce:"pcengine",a26:"atari2600",
   a78:"atari7800",lnx:"atarilynx",ngp:"ngp",ngc:"ngpc",npc:"ngpc",ws:"wonderswan",wsc:"wonderswancolor",pc2:"wonderswan",
   col:"coleco",sgx:"supergrafx",min:"pokemini",a52:"atari5200",atr:"atari800",xfd:"atari800",atx:"atari800",
-  dcm:"atari800",xex:"atari800",car:"atari800"};
+  dcm:"atari800",xex:"atari800",car:"atari800",adf:"amiga",adz:"amiga",dms:"amiga",fdi:"amiga",hdf:"amiga",hdz:"amiga"};
 var BIOS = [/^scph\d+[a-z]?\.bin$/i, /^gba_bios\.bin$/i, /^gbc?_bios\.bin$/i, /^disksys\.rom$/i,
-  /^bios_cd_[uej]\.bin$/i, /^syscard\d?\.pce$/i, /^psxonpsp660\.bin$/i, /^ps1_rom\.bin$/i];
+  /^bios_cd_[uej]\.bin$/i, /^syscard\d?\.pce$/i, /^psxonpsp660\.bin$/i, /^ps1_rom\.bin$/i,
+  /^kick\d{5}\.\w+$/i,/^amiga-os-\d+.*\.rom$/i];
 var SAVE = /\.(srm|sav|rtc|eep|sra|fla|mpk|mcr)$/i;
 var STATE = /\.state(\d+|\.auto)?(\.png)?$/i;
 

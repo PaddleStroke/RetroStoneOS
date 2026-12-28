@@ -83,7 +83,7 @@ layer cake, and every setting lives in one menu.
 | NEC | PC Engine/TurboGrafx-16, PC Engine CD, SuperGrafx |
 | SNK | Neo Geo, Neo Geo CD, Neo Geo Pocket (Color) |
 | Arcade | MAME 2003-Plus, FinalBurn Neo |
-| Computers | MS-DOS (DOSBox Pure), Commodore 64, ZX Spectrum, Amstrad CPC, MSX, Atari 400/800/XL/XE |
+| Computers | MS-DOS (DOSBox Pure), Commodore 64, ZX Spectrum, Amstrad CPC, MSX, Atari 400/800/XL/XE, Amiga (experimental) |
 | Game engines and ports | ScummVM, Doom (Freedoom included), Cave Story, PICO-8 (fake-08) |
 | Others | Atari 2600/5200/7800/Lynx, WonderSwan (Color), ColecoVision |
 

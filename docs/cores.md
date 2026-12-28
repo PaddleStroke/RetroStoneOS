@@ -101,6 +101,7 @@ Recommended layout: `/data/roms/<folder>`. The frontend maps a folder to a syste
 | `zxspectrum` | ZX Spectrum | fuse | |
 | `amstradcpc` | Amstrad CPC / 6128+ | cap32 | |
 | `c64` | Commodore 64 | vice_x64 | |
+| `amiga` (or `amiga500`) | Commodore Amiga (`.adf`/`.dms`/`.m3u`/`.hdf`...) | puae2021 (experimental, [Amiga](#amiga-puae2021)) | |
 | `dos` | MS-DOS (one `.zip` per game) | dosbox_pure | |
 | `scummvm` | ScummVM games (one folder per game with a `.scummvm` file) | scummvm | |
 | `pico8` | PICO-8 carts (`.p8`, `.p8.png`) | fake08 | |
@@ -130,7 +131,7 @@ We suggest `/data/bios/`. Arcade BIOS zips stay in the ROM folder.
 | mame2003_plus, fbneo | software | no |
 | mednafen_pce_fast, stella2014, prosystem, handy, mednafen_ngp, mednafen_wswan, gearsystem, smsplus, gearboy, gearcoleco, bluemsx | software | no |
 | mednafen_supafaust (PPU on a second thread), clownmdemu, geolith (experimental) | software | no |
-| prboom, fake08, dosbox_pure, scummvm, nxengine, mednafen_supergrafx, fuse, cap32, pokemini, vice_x64, atari800 | software (scummvm built without OpenGL) | no |
+| prboom, fake08, dosbox_pure, scummvm, nxengine, mednafen_supergrafx, fuse, cap32, pokemini, vice_x64, atari800, puae2021 | software (scummvm built without OpenGL) | no |
 | parallel_n64, mupen64plus_next | GLES2 through `RETRO_ENVIRONMENT_SET_HW_RENDER` (`RETRO_HW_CONTEXT_OPENGLES2`) | **yes** |
 
 Only the two N64 cores use HW rendering. For everything else the frontend never creates an EGL/GLES context and scans
@@ -437,6 +438,11 @@ BIOS checksums listed:
 | `ATARIOSB.ROM` | `4177f386a3bac989a981d3fe3388cb6c` | atari800 | optional (AltirraOS built in) |
 | `ATARIOSA.ROM` | `eb1f32f5d9f382db1bbfb8d7f9cb343a` | atari800 | optional |
 | `ATARIBAS.ROM` | `0bac0c6a50104045d902df4503a4c30b` | atari800 | optional (Altirra BASIC built in) |
+| `kick34005.A500` | `82a21c1890cae844b3df741f2762d48d` | puae2021 | Kickstart 1.3: optional (AROS built in), but many games need it |
+| `kick33180.A500` | `85ad74194e87c08904327de1a9443b7a` | puae2021 | optional (Kickstart 1.2) |
+| `kick37175.A500` | `dc10d7bdd1b6f450773dfb558477c230` | puae2021 | optional (Kickstart 2.04, A500+) |
+| `kick40063.A600` | `e40a5dfb3d017ba8779faba30cbd1c8e` | puae2021 | optional (Kickstart 3.1, A600) |
+| `kick40068.A1200` | `646773759326fbac3b2311fd8c8793ee` | puae2021 | AGA games, hard drive images (Kickstart 3.1, A1200) |
 
 ## Architectures (porting)
 
@@ -474,7 +480,7 @@ Two facts shape the choices:
 | beetle-supergrafx, fuse | `rpi2` | `rpi4_64` | `rpi3_64` | `unix` | `unix` | none |
 | pokemini | `rpi2` | `rpi4` (its 64-bit A72 branch) | `rpi3_64` | `unix` | `unix` | none |
 | cap32 | `rpi2` | `unix` | `unix` | `unix` | `unix` | its rpi3 branch is 32-bit only |
-| prboom, fake08, nxengine, vice (`EMUTYPE=x64`), atari800 | `unix` | `unix` | `unix` | `unix` | `unix` | none (prboom: NEON drawers from `__ARM_NEON`) |
+| prboom, fake08, nxengine, vice (`EMUTYPE=x64`), atari800, puae2021 | `unix` | `unix` | `unix` | `unix` | `unix` | none (prboom: NEON drawers from `__ARM_NEON`) |
 | dosbox-pure | no platform (`MAKE_CPUFLAGS` empty) | `MAKE_CPUFLAGS=-DPAGESIZE=4096` | same | same | empty | DOSBox dynrec: ARMV7LE / ARMV8LE backends, `dynamic_x86` on x86_64, chosen by `include/config.h` |
 | scummvm | `unix HAVE_NEON=1 BUILD_64BIT=0` | `unix HAVE_NEON=1 BUILD_64BIT=1` | same | same | `unix HAVE_NEON=0 BUILD_64BIT=1` | NEON blitters (`SCUMMVM_NEON`); software rendering everywhere |
 
@@ -1193,6 +1199,70 @@ Not verified: running it. TODO(hw): on the RetroStone2, a 5200 `.a52` and a 5200
 folder (5200 mode, keypad on the on-screen keyboard with R2, both fire buttons), an `.atr` and a `.xex` from
 `atari800` (boot with the built-in AltirraOS, Space/Return/OPTION, the on-screen keyboard), a zipped game, a save
 state, and the frame time.
+
+## Amiga (puae2021)
+
+Asked for in issue #9. **Experimental: nobody has run it on a console yet.**
+
+| System (folder) | Core (package) | Upstream commit | Build flags | Expected on A20 (2x A7 @ 960 MHz) | BIOS | Known issues |
+|---|---|---|---|---|---|---|
+| Commodore Amiga (`amiga`) | puae2021 (`libretro-puae2021`), PUAE 2.6.1 | [`7cb57ad`](https://github.com/libretro/libretro-uae/commit/7cb57adb4b83f7d00c02c34f84a400afd4d0613e) 2026-12-14 (branch `2.6.1`) | `platform=unix GIT_VERSION=` everywhere (-O3, plain C, CPU flags from the wrapper); patch 0001 | A500: plausible at full speed with skipped drawing in busy games, **not measured**. A1200 (AGA): too slow. See "Speed". | Kickstart ROMs, not included; AROS built in | No WHDLoad, IPF, CD32 or CDTV |
+
+**Speed.** Three cores were compared on 2026-12-23 by counting instructions (QEMU `-icount`, one core), with our own
+test disk on the built-in AROS: 4 bitplanes, copper colours, 8 sprites, 24 masked blits per frame, 4 sound channels
+and a 68000 that never idles. The A20 has 19.2 million clock cycles per 50 Hz frame.
+
+| Core | Million instructions per frame (average / 95 % of frames under) |
+|---|---|
+| puae2021, A500 | 11.0 / 13.2; a frame that is emulated but not drawn: about 5; two of three skipped: 7.3 on average |
+| puae2021, A1200 | 19.1 (lighter disk) |
+| puae (master, 5.3) | 19.6 to 21.3 / 25 to 27 |
+| uae4arm | 5.3 / 6.0 |
+
+An instruction count is not a time: the A7 has to reach about 0.6 instructions per cycle for puae2021 to hold 50 fps
+without skipping, about 0.4 with two frames of three skipped, and the A20's slow memory works against it. That can
+only be measured on the console. For comparison, Onion ships this core on the Miyoo Mini (dual A7 at 1.2 GHz), while
+other users of small handhelds report stutter in some games. The Raspberry Pi 2 and the H3 boards are in the same
+class as the A20; the Pi 3, 4, 5 and the Orange Pi 5 are faster and should do better (not measured
+either).
+
+- **Why puae2021 and not uae4arm**, which needs half the instructions: uae4arm has no disk swapping (many games come
+  on 2 to 4 disks), a poorer keyboard, no licence file in its repository, and its context switch overwrites
+  floating-point registers of the program that calls it. It remains the fallback if the RetroStone2 turns out too
+  slow. puae (master) costs twice as much for accuracy the small boards cannot use.
+- **Automatic frame skip** (patch 0001, `puae_gfx_framerate = auto`, our default): when the sound buffer is under
+  40 %, the next frame is emulated but not drawn, at most two in a row. Emulation and sound are unchanged as long as
+  nothing is skipped. While skipping, sprite collisions detected by the Amiga hardware are missed on the hidden
+  frames, and the blitter timing differs slightly (both are upstream's behaviour with a fixed frame skip).
+- **Content.** Floppies `.adf .adz .dms .fdi`; several disks: an `.m3u`, or all of them in one `.zip`/`.7z`; swap in
+  the in-game menu. Hard drives `.hdf .hdz`. The machine is an A500 (1 MB, Kickstart 1.3) for floppies and an A1200
+  (Kickstart 3.1) for hard drives; a tag in the file name picks another one, e.g. `Game (A1200).adf`, `(A600)`.
+- **Kickstart.** The original ROMs are still sold (Amiga Forever) and are never shipped. Without one, the core starts
+  AROS, a free replacement that runs only part of the games. The user copies his own to `/data/bios`
+  (`kick34005.A500` first; the names of Amiga Forever, such as `amiga-os-130.rom`, work too).
+- **Controls.** B = fire, A = second fire, Y = up (jump), X = Space, Start = Return, L2/R2 = left/right mouse button,
+  the stick = the mouse, **L switches the D-pad between joystick and mouse** (the stick is optional), **R = on-screen
+  keyboard** (not Select, the core's default: it acts on release, so every Select hotkey would open it). All of them
+  are core options (`puae_mapper_*`). USB keyboards and mice do not reach cores yet
+  ([input-design.md](input-design.md)).
+- **Saves.** A game that writes to its floppy writes to `<game> - <disk>_save.adf` in the saves folder
+  (`puae_floppy_write_redirect = enabled`; the game's name in front is patch 0001), so floppy images never change and
+  zipped ones can save. A hard drive image is written in place; a zipped one runs from a temporary copy and **loses its
+  saves**, so `.hdf` files must be unpacked.
+- **Licences.** The core is GPL-2.0, the AROS ROM is under the AROS Public License. Two things are left out because
+  RetroStoneOS is sold on consoles: the **WHDLoad** files upstream compiles into the core (all rights reserved, no
+  commercial use without permission: [whdload.de](https://www.whdload.de/docs/en/copy.html)), so no `.lha`; and the
+  SPS library `capsimg` (non-commercial licence), so no `.ipf`.
+
+**Verification** (2026-12-23). Buildroot 2026.02.3, `retrostone2_defconfig` in a fresh output directory: source and `COPYING`
+hashes and `legal-info` OK. `puae2021_libretro.so`: 7.7 MB (3.0 MB compressed), ARMv7 VFPv4/NEON, `GNU_STACK RW`, no
+TEXTREL, NEEDED libm/libc/ld-linux-armhf only. In QEMU, that build started our test disk on AROS and drew it
+correctly; with a frontend that reports a nearly empty sound buffer it drew one frame of three, always with one
+frame of sound per call; two zipped games with the same `Disk1.adf` each wrote to a save disk of their own.
+
+Not verified: anything on a console. TODO(hw): on the RetroStone2, the frame time and the sound of a few A500 games
+with Kickstart 1.3 (a calm one and a busy one), the same with AROS, a two-disk `.m3u` (swap in the in-game menu), the
+keyboard on R, L with a mouse game, a save state.
 
 ## RetroStone (the RetroStone VC games)
 
