@@ -220,6 +220,28 @@ run_dp; rc=$?
 check "then finished: files restored" "[ $rc -eq 0 ] && full_exfat && seed_ok && [ -z \"\$(marker)\" ]"
 cleanup
 
+# The host's udev re-reads the table after the MBR write: p1 goes and comes
+# back, and mkfs.exfat can meet the gap (seen on the CI runners).
+echo "== R3: mkfs.exfat finds no node the first time: formatted at the second try =="
+make_card $BIG
+seed_files
+REAL_MKFS=$(readlink "$W/bin/mkfs.exfat")
+rm "$W/bin/mkfs.exfat"
+cat > "$W/bin/mkfs.exfat" << EOF
+#!/bin/busybox sh
+echo x >> "$W/mkfs-calls"
+if [ \$(wc -l < "$W/mkfs-calls") -eq 1 ]; then
+	exec "$REAL_MKFS" -L RETROSTONE "${LOOP}p9"   # a node that is not there
+fi
+exec "$REAL_MKFS" "\$@"
+EOF
+chmod +x "$W/bin/mkfs.exfat"
+run_dp; rc=$?
+check "formatted at the second try, in the same boot, files kept" \
+	"[ $rc -eq 0 ] && said 'mkfs.exfat failed, trying once more: open failed' && [ \$(wc -l < $W/mkfs-calls) -eq 2 ] && full_exfat && seed_ok && [ -z \"\$(marker)\" ]"
+ln -sf "$REAL_MKFS" "$W/bin/mkfs.exfat"
+cleanup
+
 echo "== D: small card with 100 MiB of files: too small, keep FAT32 =="
 make_card $SMALL
 head -c 100M /dev/urandom > "$W/huge.bin"

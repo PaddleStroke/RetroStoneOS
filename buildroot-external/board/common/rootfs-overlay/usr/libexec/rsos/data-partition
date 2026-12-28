@@ -692,11 +692,22 @@ keep_fat32() {
 	echo ',+,c' | sfdisk --quiet --no-reread -N "$PART_NR" "$DISK" > /dev/null 2>&1
 }
 
-# A new, full-size exFAT on the (already grown) entry.
+# A new, full-size exFAT on the (already grown) entry. Tried twice: a
+# partition table re-read (see wait_part) can take the node away just as
+# mkfs.exfat opens it.
 format_fs() {
 	msg "formatting $PART as exFAT ($LABEL)"
 	[ "$RSOS_TEST_FAIL" != mkfs ] || return 1
-	mkfs.exfat -L "$LABEL" "$PART" > /dev/null 2>&1
+	wait_part
+	_err=$(mkfs.exfat -L "$LABEL" "$PART" 2>&1 > /dev/null) && return 0
+	# shellcheck disable=SC2086 # its lines on one line
+	msg "mkfs.exfat failed, trying once more:" $_err
+	usleep 500000 2> /dev/null || sleep 1
+	wait_part && ! needs_growing || return 1
+	_err=$(mkfs.exfat -L "$LABEL" "$PART" 2>&1 > /dev/null) && return 0
+	# shellcheck disable=SC2086
+	msg "mkfs.exfat failed again:" $_err
+	return 1
 }
 
 # Verified backup -> the new exFAT on $MNT.
