@@ -374,15 +374,25 @@ sends the same drawing commands with all three renderers; with gln64 one value d
 Super Smash Bros., Turok: Dinosaur Hunter and Yoshi's Story with rice, and of Super Mario 64 and Paper Mario with
 glide64. They are counters only and hold nothing of a game.
 
-**A new version of the emulator, or a changed patch, needs new records.** A function that has changed is compiled as
-without a record, so an old file does no harm, but the gain shrinks. To make new ones:
+**The records fit one emulator version, its patches, the compiler options and GCC 14.3.0.** An old record is not
+harmless, so the package stops instead of using one:
+
+- **Changed source** (a new version, a changed patch): GCC stops with `coverage-mismatch` and names the function. This
+  is its default; do not turn it off.
+- **Another GCC**: it would ignore the records with only a warning. The package compares the version with
+  `LIBRETRO_PARALLEL_N64_PROFILE_GCC` before it compiles anything.
+- **Other compiler options** are not checked. Without `-D_FORTIFY_SOURCE=2` (`BR2_FORTIFY_SOURCE_2`), GCC 14.3.0 itself
+  crashes on `gles2rice/src/Combiner.cpp` ("internal compiler error").
+
+To make new records:
 
 1. Build with `N64_CC_ALL="-fvisibility=hidden -fno-semantic-interposition -fprofile-generate -fprofile-update=single"`
    and an empty `N64_CC_REST`, without unpacking `profile.tar.gz`.
 2. On the console, run the games with `GCOV_PREFIX=/run/<folder>` and `GCOV_PREFIX_STRIP=<number>`, the number of
    folders in the full path of the source folder on the PC (`/home/me/build/n64` = 4). Let every game end by itself
    (`rsos-frontend --run ... --frames 900`): the counters are written at a normal exit and add up from game to game.
-3. Pack the `.gcda` files, with their folders, as `profile.tar.gz`.
+3. Pack the `.gcda` files, with their folders, as `profile.tar.gz`, and write the version of the compiler into
+   `LIBRETRO_PARALLEL_N64_PROFILE_GCC`.
 
 **Other boards.** The RetroStone1, the H3 boards and the Pi 2 are Cortex-A7 too and get this build. It was not run on
 them.

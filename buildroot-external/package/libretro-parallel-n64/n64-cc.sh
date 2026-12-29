@@ -7,7 +7,7 @@
 # $N64_CC_REST is the compact (Thumb-2) code. mupen64plus-core/ must stay
 # normal ARM code: the game code that the recompiler writes at run time calls
 # into it with a plain "bl", which cannot switch between the two.
-# libretro-parallel-n64.mk; docs/cores.md, "The trained build".
+# libretro-parallel-n64.mk; docs/cores.md, "The trained N64 build".
 cc=$1
 shift
 rest=$N64_CC_REST

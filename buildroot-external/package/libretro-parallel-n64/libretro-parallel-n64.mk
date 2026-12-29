@@ -74,14 +74,18 @@ endif
 # Cortex-A7 (the RetroStone2, where it was measured; also the RetroStone1, the
 # H3 boards and the Pi 2): compiled as one program (LTO), in compact code
 # outside the CPU core (n64-cc.sh), and arranged by what real games use most
-# (docs/cores.md, "The trained build"). profile.tar.gz holds the records:
-# counters per function, written by a recording build while games ran; no part
-# of any game. They fit this version and these patches only: a function that
-# changed since is compiled as without a record, so make new ones for a new
-# version. To go back to the plain build, remove this block.
+# (docs/cores.md, "The trained N64 build"). profile.tar.gz holds the
+# records: counters per function, written by a recording build while games ran;
+# no part of any game. They fit this version, these patches, these compiler
+# options and this GCC only. A changed source file stops the build
+# (-Werror=coverage-mismatch is GCC's default: leave it on), and so does
+# another GCC, which would ignore the records with just a warning. Then make
+# new records and set the GCC version below, or remove this block for the
+# plain build.
 ifeq ($(BR2_arm)$(BR2_cortex_a7),yy)
+LIBRETRO_PARALLEL_N64_PROFILE_GCC = 14.3.0
 LIBRETRO_PARALLEL_N64_MAKE_ENV += \
-	N64_CC_ALL="-fvisibility=hidden -fno-semantic-interposition -flto=$(PARALLEL_JOBS) -fno-fat-lto-objects -fprofile-use -fprofile-partial-training -Wno-missing-profile -Wno-error=coverage-mismatch" \
+	N64_CC_ALL="-fvisibility=hidden -fno-semantic-interposition -flto=$(PARALLEL_JOBS) -fno-fat-lto-objects -fprofile-use -fprofile-partial-training -Wno-missing-profile" \
 	N64_CC_REST="-mthumb" \
 	N64_CXX_ALL="-fvisibility-inlines-hidden"
 LIBRETRO_PARALLEL_N64_CC_LAST = $(LIBRETRO_PARALLEL_N64_PKGDIR)/n64-cc.sh
@@ -90,6 +94,17 @@ define LIBRETRO_PARALLEL_N64_EXTRACT_PROFILE
 	$(TAR) xzf $(LIBRETRO_PARALLEL_N64_PKGDIR)/profile.tar.gz -C $(@D)
 endef
 LIBRETRO_PARALLEL_N64_POST_PATCH_HOOKS += LIBRETRO_PARALLEL_N64_EXTRACT_PROFILE
+
+define LIBRETRO_PARALLEL_N64_CHECK_PROFILE_GCC
+	@gcc=`$(TARGET_CC) -dumpfullversion`; \
+	if [ "$$gcc" != "$(LIBRETRO_PARALLEL_N64_PROFILE_GCC)" ]; then \
+		echo "libretro-parallel-n64: profile.tar.gz was recorded with GCC $(LIBRETRO_PARALLEL_N64_PROFILE_GCC), this is GCC $$gcc." >&2; \
+		echo "Make new records (docs/cores.md, \"The trained N64 build\") and set LIBRETRO_PARALLEL_N64_PROFILE_GCC," >&2; \
+		echo "or remove the Cortex-A7 block in libretro-parallel-n64.mk for the plain build." >&2; \
+		exit 1; \
+	fi
+endef
+LIBRETRO_PARALLEL_N64_PRE_CONFIGURE_HOOKS += LIBRETRO_PARALLEL_N64_CHECK_PROFILE_GCC
 endif
 
 LIBRETRO_PARALLEL_N64_MAKE_OPTS = \
