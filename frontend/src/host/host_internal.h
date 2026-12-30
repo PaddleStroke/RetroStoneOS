@@ -110,6 +110,9 @@ struct host {
 	const void *last_frame;    /* core's buffer (RetroArch caches the pointer too) */
 	unsigned last_w, last_h;
 	size_t last_pitch;
+	unsigned rotation;         /* SET_ROTATION: quarter turns counter-clockwise */
+	void *rot_frame;           /* the turned frame (last_frame then) */
+	size_t rot_size;
 	void *shadow;              /* overlay composition buffer */
 	size_t shadow_size;
 	void *headless_frame;      /* copy of the last frame (headless) */
@@ -143,6 +146,7 @@ struct host {
 	int exit_code;
 	bool poweroff;
 	bool paused_disconnect;
+	bool ports_changed;        /* pads plugged in or out in the in-game menu or asleep */
 	int slot;
 	uint64_t frame;
 	/* Read by the watchdog thread: only through host_heartbeat() and
@@ -249,9 +253,11 @@ void osd_clear(void);
 void osd_untoast(const char *msg);
 
 /* host.c: fast-forward (0 = off, else runs per displayed frame), play time
- * pauses (in-game menu, switcher), per-game settings to the menu UI. */
+ * pauses (in-game menu, switcher), the input events of those two screens,
+ * per-game settings to the menu UI. */
 void host_set_ff(int speed);
 void host_play_pause(bool pause);
+bool host_menu_hotkeys(void);
 void host_setting_changed(const char *key, const char *value);
 
 /* switcher.c: the game switcher (Select+Y). Blocks until closed; returns the

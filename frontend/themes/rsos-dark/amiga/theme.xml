@@ -1,0 +1,10 @@
+<!-- RetroStoneOS rsos-dark: amiga sets its accent color, icon (_art/icon-amiga.svg, RetroStoneOS original art) and tagline. -->
+<theme>
+	<formatVersion>7</formatVersion>
+	<variables>
+		<accent>d2483c</accent>
+		<icon>icon-amiga</icon>
+		<tagline>Commodore · 1985</tagline>
+	</variables>
+	<include>./../theme.xml</include>
+</theme>

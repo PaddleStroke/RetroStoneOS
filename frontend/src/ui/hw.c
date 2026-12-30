@@ -253,7 +253,8 @@ int hw_write_wpa(const char *path, const char *ssid, const char *psk)
 		     "ctrl_interface=/var/run/wpa_supplicant\n"
 		     "update_config=1\n"
 		     "network={\n"
-		     "\tssid=\"%s\"\n", ssid);
+		     "\tssid=\"%s\"\n"
+		     "\tscan_ssid=1\n", ssid);   /* also finds a hidden network */
 	if (psk && *psk)
 		n += snprintf(buf + n, sizeof(buf) - (size_t)n, "\tpsk=\"%s\"\n", psk);
 	else
@@ -423,6 +424,14 @@ bool hw_job_kill(int id, int sig)
 	for (int i = 0; i < HW_MAX_JOBS; i++)
 		if (g_jobs[i].id == id && g_jobs[i].pid > 0)
 			return kill(g_jobs[i].pid, sig) == 0;
+	return false;
+}
+
+bool hw_job_tag_running(int tag)
+{
+	for (int i = 0; i < HW_MAX_JOBS; i++)
+		if (g_jobs[i].id && g_jobs[i].tag == tag)
+			return true;
 	return false;
 }
 

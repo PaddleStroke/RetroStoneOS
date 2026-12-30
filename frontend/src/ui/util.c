@@ -114,6 +114,19 @@ int64_t ui_now_ms(void)
 	return ui_now_us() / 1000;
 }
 
+static __thread void (*t_alive)(void);
+
+void ui_alive_set(void (*fn)(void))
+{
+	t_alive = fn;
+}
+
+void ui_alive(void)
+{
+	if (t_alive)
+		t_alive();
+}
+
 /* ------------------------------------------------------------ work costs */
 static __thread struct ui_cost_scope *t_cost_top;
 static __thread struct ui_cost_sample t_cost;

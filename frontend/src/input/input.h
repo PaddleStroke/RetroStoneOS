@@ -180,16 +180,30 @@ void input_set_p1_policy(struct input *in, enum input_p1_policy p);
 /*
  * Player 1 = the controller that launched the game (docs/input-design.md
  * §3). input_last_source_id(): the device of the last new button press,
- * "builtin" (the merged built-in pad) or "<evdev path>|<SDL guid>", "" if
- * none yet; the UI passes it to the game process (--p1-device).
+ * "builtin" (the merged built-in pad) or "<evdev path>|<SDL guid>", with
+ * "|<address>" after it for a pad that has one, "" if none yet; the UI
+ * passes it to the game process (--p1-device).
  * input_set_p1_device(): with the auto policy, that device gets port 1,
- * then the built-in pad (if it is not P1), then the other pads in
- * connection order; an id that matches no device (unplugged meanwhile)
+ * then the other pads in connection order, then the built-in pad (if it is
+ * not P1); an id that matches no device (unplugged meanwhile)
  * falls back to the policy (docked: external first). "" clears it.
  * During a game, hot-plugged pads take the next free port and never take
- * P1 from a pad that is still connected.
+ * P1 from a pad that is still connected; a built-in pad that has not been
+ * used in the game gives its port to them. A Bluetooth pad that comes back
+ * (same address) takes its old place again, player 1's too.
  */
 const char *input_last_source_id(const struct input *in);
+/* An id in a log line: "%.*s" with this length leaves out the address (the
+ * logs are attached to public bug reports). */
+static inline int input_id_log_len(const char *id)
+{
+	const char *p = id;
+
+	for (int bars = 0; *p; p++)
+		if (*p == '|' && ++bars == 2)
+			break;
+	return (int)(p - id);
+}
 void input_set_p1_device(struct input *in, const char *id);
 
 /* Pure player-assignment helpers (unit-tested in the host tests). */
@@ -198,11 +212,12 @@ struct input_port_dev {
 	int seq;                     /* connection order */
 	const char *path;
 	const char *guid;
+	const char *address;         /* Bluetooth address, "" or NULL = none */
 };
 /* The slot `id` designates: slot, -1 built-in, -3 none. */
 int input_ports_resolve_id(const char *id, const struct input_port_dev *devs, int n, bool builtin_present);
 /* ports[INPUT_MAX_PORTS]: -2 none, -1 built-in, else slot. forced: -3 none. */
-void input_ports_assign(int *ports, bool incremental, bool builtin_present,
+void input_ports_assign(int *ports, bool incremental, bool builtin_present, bool builtin_idle,
 			const struct input_port_dev *ext, int n_ext, int forced, bool ext_first);
 
 /* -------------------------------------------------------- libretro host */
@@ -221,7 +236,8 @@ void input_set_dpad_to_analog(struct input *in, int port, bool on);
  * applied to every port. Loads, in order, the first that exists:
  *   <remap_user_dir>/<system>/<game>.ini, <remap_user_dir>/<system>.ini,
  *   <remap_sys_dir>/<system>.ini. NULL system = identity.
- * Returns the file used (static buffer) or NULL.
+ * Returns the file used (static buffer) or NULL. "dpad_to_analog" in the file
+ * sets the ports without a stick; a file without it leaves the mode as it is.
  */
 const char *input_load_remap(struct input *in, const char *system, const char *game);
 void input_clear_remap(struct input *in);
@@ -268,14 +284,18 @@ int input_brightness_set(struct input *in, int value);
 /*
  * Raw capture for the "Configure controller" screen: while active, the
  * events of `slot` are not mapped; each new button press, hat direction or
- * axis push past a third of its range is reported by input_capture_next() as an SDL
- * mapping element ("b3", "h0.1", "+a2", "-a1").
+ * axis push past half range is reported by input_capture_next() as an SDL
+ * mapping element ("b3", "h0.1", "+a2", "-a1"). What moves while the last
+ * reported control is held (a trigger's axis after its button) is left out.
  */
 void input_capture_begin(struct input *in, int slot);
 bool input_capture_next(struct input *in, char *elem, int n);
 void input_capture_end(struct input *in);
+/* False once the pad is unplugged (or there was none in the slot). */
+bool input_capture_active(const struct input *in);
 /* Saves "<guid>,<name>,a:b0,..." (SDL format, targets in SDL names) to
- * <user_map_dir>/<guid>.cfg and re-resolves the device. */
+ * <user_map_dir>/<guid>.cfg and re-resolves the device, and the other pads
+ * of the same model (same GUID). */
 int input_save_user_mapping(struct input *in, int slot, const char *mapping);
 /* Removes the user mapping of `slot` (back to the automatic one). */
 int input_forget_user_mapping(struct input *in, int slot);

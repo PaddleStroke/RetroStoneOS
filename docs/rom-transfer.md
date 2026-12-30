@@ -121,7 +121,10 @@ metadata at the start of the volume (`mkfs.c`: it zeroes up to the root
 directory cluster; no `--full-format`, no BLKDISCARD), and the Linux exFAT
 allocator fills clusters from the start, so a backup at the far end of the
 card survives the mkfs and the restore as long as the volume is large enough:
-require `restore_size + backup_size + margin < new_volume_size` (below). If it
+require `restore_size + backup_size + margin < new_volume_size` (below), and a
+backup that starts past the end of the seed (else it overwrites the files it
+copies). Only a FAT32 is converted, never a used exFAT (a card copied to a
+larger one). If it
 does not fit (a 1 GB card with a full seed) the FAT32 seed is kept as it is and
 the UI offers "Storage > Expand data partition" later (move files first).
 
@@ -354,7 +357,7 @@ nes, `sg-1000` -> sg1000, `sms`/`ms` -> mastersystem, `gg` -> gamegear,
 `pce`/`tg16` -> pcengine, `pce-cd`/`tg-cd` -> pcenginecd, `mame`/`mame-libretro`/`mame2003`/
 `mame2003-plus` -> arcade, `fba`/`fbalpha` -> fbneo, `wswan`/`wswanc` -> wonderswan/wonderswancolor,
 `lynx` -> atarilynx, `colecovision` -> coleco, `msx2` -> msx, `neogeocd` -> neocd, `Game Boy (GB)` -> gb,
-`a5200`/`FIFTYTWOHUNDRED` -> atari5200, `a800`/`atarixl`/`atarixe`/`atari8bit`/`EIGHTHUNDRED` -> atari800...
+`a5200`/`FIFTYTWOHUNDRED` -> atari5200, `a800`/`atarixl`/`atarixe`/`atari8bit`/`EIGHTHUNDRED` -> atari800, `amiga500`/`PUAE` -> amiga...
 Every system of the carousel has an entry (`make check-transfer` compares `sysmap.c` with
 `src/ui/systems.c`). Folders with no
 match (e.g. `dreamcast`) are listed as "not supported" with their file count.
@@ -491,11 +494,11 @@ time), in the layout the import reads, so any RetroStone2 can import it back
   the previous stick version as `<name>.bak` (one; the next replacement
   rotates it).
 - **Last played game**: the most recent entry of gamedb; its files are
-  `saves/<system>/<stem>.*`, `states/<system>/<stem>.*` and, with settings,
-  `rsos/coreopts/<core>/<stem>.ini` and `rsos/remaps/<system>[-cz]/<stem>.ini`
-  (`<stem>` = the ROM file name without its extension, the host's naming;
-  TODO: a zip whose inner file has another name uses that name). The summary
-  lists what was copied.
+  `saves/<system>/<name>.*`, `states/<system>/<name>.*` and, with settings,
+  `rsos/coreopts/<core>/<name>.ini` and `rsos/remaps/<system>[-cz]/<name>.ini`
+  (`<name>` = the ROM file name without its extension, or the host's name for
+  the game, `host_game_name()`: that of the file in a zip). The summary lists
+  what was copied.
 - **FAT32**: files over 4 GiB - 1 cannot be written; the export screen says
   "N files over 4 GB: FAT32 can't hold them" with their names, skips them,
   and `RetroStone2-backup.txt` lists them. exFAT and NTFS sticks have no limit.
@@ -507,7 +510,12 @@ time), in the layout the import reads, so any RetroStone2 can import it back
 - **Safety**: remount read-write only around the copy (`transfer_usb_remount`),
   read-only again right after (a `sync()` first), then EJECT / OK. Temp name +
   `fsync` + rename + `fsync(dir)` per file (the sink), `syncfs` at the end: a
-  cancel, a full or a pulled stick leaves only complete files.
+  cancel, a full or a pulled stick leaves only complete files. A failure of
+  the last flushes or of the markers ends as "Stopped: Write error", never as
+  done.
+- **A folder of the console that cannot be read** counts as a file to copy
+  that fails ("1 failed."), so the menu does not say "up to date"; the markers
+  say `INCOMPLETE (1 failed)`.
 - **Markers** (rewritten at the end of every copy): `.rsos-backup`
   (`format=1`, `console=rs2-xxxxxxxx` from `/data/rsos/console-id`, made
   once, `created=`, `updated=`, `games_updated=`, `saves_updated=`, `last=`,

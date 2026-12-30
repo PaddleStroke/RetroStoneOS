@@ -43,7 +43,7 @@ defconfig is committed. `scripts/ci/board-info.sh <board>` shows what CI derives
 | Image name | `retrostoneos-<version>-<image>.img.xz`, `<image>` = the defconfig name without `_defconfig` and `_release`, `_` -> `-` (`retrostone2`, `rpi4-64`), plus `-dev` for a development variant |
 | Release or development build | on a tag, `<x>_release_defconfig` and every board without a release defconfig (`VARIANT=default`: the Raspberry Pi and Orange Pi boards) are **release builds** (`BR2_RETROSTONE_RELEASE=y`, set by `build-board.sh configure` for the latter), reporting the tag's version (`0.1.0`); a development variant stays one (`0.1.0-dev`). Manual runs are release builds only for `<x>_release_defconfig`, and report the package version (`RSOS_FRONTEND_VERSION`) |
 | Board name (release notes) | a line `# ci: name=<text>` in the defconfig, else `NAMES` in `scripts/ci/board-info.sh` (the two Orange Pi H3 images, which share one board folder: "Orange Pi PC / PC Plus", "Orange Pi One / Lite"), else `name =` of the board's `rootfs-overlay/etc/rsos/board.ini` |
-| Status (release notes) | "tested on hardware" for the boards listed in `HW_TESTED` in `scripts/ci/board-info.sh` (the RetroStone2), "community-tested" for the others; a line `# ci: status=<text>` in the defconfig overrides it |
+| Status (release notes) | "tested on hardware" (the developers have run RetroStoneOS on the device, not necessarily this version) for the boards listed in `HW_TESTED` in `scripts/ci/board-info.sh` (the RetroStone2), "community-tested" for the others; a line `# ci: status=<text>` in the defconfig overrides it |
 | Heavy | `HEAVY_BOARDS` in `board-info.sh` (the Orange Pi 5) or a line `# ci: heavy`: a cold build longer than the build step's 300 minutes on a standard runner (section 6). The job runs on `IMAGES_RUNNER_HEAVY` when set, always keeps its ccache, and is `continue-on-error`: if it fails, the release goes out without that board (the release job warns) |
 
 ### A build job, step by step
@@ -140,7 +140,7 @@ stops with an error); a leftover draft is completed.
 
 Everything the images contain comes from public sources:
 
-- **The RetroStone system** (38 games; [vc-games.md](vc-games.md)) is built from the public
+- **The RetroStone system** (63 games; [vc-games.md](vc-games.md)) is built from the public
   [PaddleStroke/RetroStoneVC](https://github.com/PaddleStroke/RetroStoneVC). `images.yml` checks it out into
   `.vc-games-src` at the ref of `RETROSTONE_VC_REF` (the workflow's top-level `env`: `main`, or a tag or commit to
   pin a release), and `scripts/ci/build-board.sh` builds it in (`RSOS_CI_VC_GAMES=yes`, `RSOS_CI_VC_GAMES_DIR` ->
@@ -195,6 +195,7 @@ tag's run usually fits.
 **The 6 h limit.** The build step stops after 300 minutes and the job after 360. Plan, in order:
 
 1. **Re-run the failed job.** The ccache is saved even after a timeout, so the second run compiles far less.
+   (Not before v0.1.7: the compilers were still running while the ccache was packed, and it was not saved.)
 2. `RSOS_CI_PER_PACKAGE=1` (an `env:` of the build job): `BR2_PER_PACKAGE_DIRECTORIES=y` and a top-level
    `make -j<cores>`, so that packages build side by side (the single-threaded configure steps overlap). Test it by
    hand first: every package of the external tree must be per-package-safe.

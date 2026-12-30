@@ -386,13 +386,17 @@ static int get_param(const char *query, const char *key, char *out, size_t n)
 		size_t l = amp ? (size_t)(amp - p) : strlen(p);
 
 		if (l > kl && !strncmp(p, key, kl) && p[kl] == '=') {
+			/* percent-encoded, a name can be three times as long */
+			char enc[TRANSFER_PATH_MAX * 3];
 			size_t vl = l - kl - 1;
 
-			if (vl >= n)
+			if (vl >= sizeof(enc))
 				return -ENAMETOOLONG;
-			memcpy(out, p + kl + 1, vl);
-			out[vl] = 0;
-			return tr_url_decode(out);
+			memcpy(enc, p + kl + 1, vl);
+			enc[vl] = 0;
+			if (tr_url_decode(enc) < 0)
+				return -EINVAL;
+			return tr_strlcpy(out, enc, n) >= n ? -ENAMETOOLONG : 0;
 		}
 		p += l;
 		if (*p == '&')
@@ -817,7 +821,7 @@ static void inflight_release(const char *key)
 static void h_upload(struct req *r)
 {
 	char target[16], dir[64], rel[TRANSFER_PATH_MAX], chain[TRANSFER_PATH_MAX + 64];
-	char sub[TRANSFER_PATH_MAX], base[256], tmp[32], key[WS_KEY_MAX];
+	char sub[TRANSFER_PATH_MAX], base[TR_NAME_SIZE], tmp[32], key[WS_KEY_MAX];
 	bool overwrite = false, existed = false, claimed = false;
 	int64_t mtime = -1, t_body;
 	uint64_t done = 0, total;
@@ -857,7 +861,7 @@ static void h_upload(struct req *r)
 	}
 	tr_split_path(rel, sub, sizeof(sub), base, sizeof(base));
 	snprintf(chain, sizeof(chain), "%s%s%s", dir, sub[0] ? "/" : "", sub);
-	snprintf(key, sizeof(key), "%s/%s", chain, base);
+	snprintf(key, sizeof(key), "%s/%s", dir, rel);
 	if (!inflight_claim(key)) {
 		respond_err(r, 409, "busy");
 		goto early;
@@ -975,7 +979,7 @@ early:
 static void h_delete(struct req *r)
 {
 	char target[16], dir[64], rel[TRANSFER_PATH_MAX], chain[TRANSFER_PATH_MAX + 64];
-	char sub[TRANSFER_PATH_MAX], base[256];
+	char sub[TRANSFER_PATH_MAX], base[TR_NAME_SIZE];
 	int si, dfd, e = 0;
 
 	si = req_target(r, target, sizeof(target), dir, sizeof(dir), rel, sizeof(rel), true);

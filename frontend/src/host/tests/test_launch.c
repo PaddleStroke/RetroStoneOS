@@ -379,6 +379,25 @@ static void test_saves_resume(char **argv, const char *const *args, struct host_
 	      "loaded when it appears (frame 5), the .srm never overwritten with fresh memory");
 	unsetenv("RSOS_TESTCORE_SRAM");
 
+	/* a save of another core or device, larger than this core's memory: only
+	 * its start is loaded, and the first write cut the file on the card */
+	printf("a save file larger than the core's memory\n");
+	{
+		char big[4096];
+
+		memset(big, 'G', sizeof(big));
+		hwrite_atomic(srm, big, sizeof(big), false);
+		remove(bak);
+		CHECK(host_launch(argv[2], rom, "test", o, &r) == 0 && r.status == HOST_EXIT_OK &&
+		      hfile_size(srm) == 1024 && file_is(bak, 'G', sizeof(big)),
+		      "the whole file is kept as .bak before the first write (srm %lld, bak %lld bytes)",
+		      hfile_size(srm), hfile_size(bak));
+		CHECK(host_launch(argv[2], rom, "test", o, &r) == 0 && r.status == HOST_EXIT_OK &&
+		      file_is(bak, 'G', sizeof(big)),
+		      "the next session leaves that .bak alone");
+		remove(bak);
+	}
+
 	printf("\"nostate\": a core without save states is reported\n");
 	g_status[0] = 0;
 	o->on_status = collect_status;
@@ -431,6 +450,47 @@ static void test_png_caps(const char *dir)
 		free(big);
 	}
 	remove(p);
+}
+
+/* Issue #21: a core that asks for SET_ROTATION and sends the frame lying on
+ * its side (FBNeo's vertical games): what the player sees is upright. The
+ * test core's frame is 160x120, red top left, green top right. */
+static void test_rotation(char **argv, const char *const *args, struct host_launch_opts *o, const char *rom)
+{
+	static const struct { const char *mode; int w, h, red_x, red_y, green_x, green_y; } t[] = {
+		{ "rot0", 160, 120, 0, 0, 159, 0 }, { "rot1", 120, 160, 0, 159, 0, 0 },
+		{ "rot2", 160, 120, 159, 119, 0, 119 }, { "rot3", 120, 160, 119, 0, 119, 159 },
+	};
+	struct host_launch_result r;
+	const char *a2[64];
+	char png[600];
+
+	printf("SET_ROTATION: the host turns the frame\n");
+	snprintf(png, sizeof(png), "%s/rotation.png", argv[3]);
+	o->extra_args = more_args(args, a2, 64, "--frames", "5", "--dump", png, NULL);
+	for (size_t i = 0; i < sizeof(t) / sizeof(t[0]); i++) {
+		int w = 0, h = 0;
+		uint8_t *px = NULL;
+		bool red, green;
+
+		remove(png);
+		setenv("RSOS_TESTCORE", t[i].mode, 1);
+		CHECK(host_launch(argv[2], rom, "test", o, &r) == 0 && r.status == HOST_EXIT_OK &&
+		      (px = host_png_read_rgb(png, &w, &h)) && w == t[i].w && h == t[i].h,
+		      "%s: the frame is %dx%d", t[i].mode, w, h);
+#define RGB_AT(x, y) (px + ((size_t)(y) * (size_t)w + (size_t)(x)) * 3)
+		red = px && w == t[i].w && h == t[i].h && RGB_AT(t[i].red_x, t[i].red_y)[0] > 200 &&
+		      RGB_AT(t[i].red_x, t[i].red_y)[1] < 50;
+		green = px && w == t[i].w && h == t[i].h && RGB_AT(t[i].green_x, t[i].green_y)[1] > 200 &&
+			RGB_AT(t[i].green_x, t[i].green_y)[0] < 50;
+#undef RGB_AT
+		CHECK(strcmp(t[i].mode, "rot0") ? red && green : !red && !green, "%s: the corners are where they belong",
+		      t[i].mode);
+		host_png_free(px);
+	}
+	unsetenv("RSOS_TESTCORE");
+	remove(png);
+	o->extra_args = args;
 }
 
 /*
@@ -974,6 +1034,7 @@ int main(int argc, char **argv)
 	test_batch2(argv, args, &o);
 	test_saves_resume(argv, args, &o);
 	test_png_caps(argv[3]);
+	test_rotation(argv, args, &o, rom);
 	printf("%s (%d failure%s)\n", failures ? "FAILED" : "ALL OK", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;
 }

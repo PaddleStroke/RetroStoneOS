@@ -312,6 +312,58 @@ void cv_blit_rgb(struct canvas *c, int dx, int dy, int dw, int dh, const uint8_t
 	}
 }
 
+/* Pixel (x, y) of the turned frame comes from s[x * sx + y * sy]. In tiles:
+ * a quarter turn reads a column per line, one cache line for each pixel. */
+#define ROT_TILE 16
+#define ROTATE(type) do { \
+	const type *s = (const type *)(const void *)first; \
+	type *d = dst; \
+	for (int ty = 0; ty < dh; ty += ROT_TILE) \
+		for (int tx = 0; tx < dw; tx += ROT_TILE) \
+			for (int y = ty; y < dh && y < ty + ROT_TILE; y++) { \
+				const type *p = s + tx * sx + y * sy; \
+				type *q = d + (ptrdiff_t)y * dw + tx; \
+				int n = dw - tx < ROT_TILE ? dw - tx : ROT_TILE; \
+				for (int x = 0; x < n; x++, p += sx) \
+					q[x] = *p; \
+			} \
+} while (0)
+
+void frame_rotate(void *dst, const void *src, int w, int h, int pitch, int bpp, unsigned turns)
+{
+	ptrdiff_t line = pitch / bpp, sx, sy;   /* source step for a step right / down */
+	const uint8_t *first = src;             /* the source of the top left pixel */
+	int dw = turns & 1 ? h : w, dh = turns & 1 ? w : h;
+
+	if (w <= 0 || h <= 0)
+		return;
+	switch (turns & 3) {
+	case 1:         /* top right corner first, down the columns */
+		first += (ptrdiff_t)(w - 1) * bpp;
+		sx = line;
+		sy = -1;
+		break;
+	case 2:         /* bottom right */
+		first += (ptrdiff_t)(h - 1) * pitch + (ptrdiff_t)(w - 1) * bpp;
+		sx = -1;
+		sy = -line;
+		break;
+	case 3:         /* bottom left, up the columns */
+		first += (ptrdiff_t)(h - 1) * pitch;
+		sx = -line;
+		sy = 1;
+		break;
+	default:
+		sx = 1;
+		sy = line;
+		break;
+	}
+	if (bpp == 4)
+		ROTATE(uint32_t);
+	else
+		ROTATE(uint16_t);
+}
+
 static inline void put(void *px, int pitch, uint32_t fmt, int x, int y, uint32_t v)
 {
 	uint8_t *line = (uint8_t *)px + (size_t)y * (size_t)pitch;

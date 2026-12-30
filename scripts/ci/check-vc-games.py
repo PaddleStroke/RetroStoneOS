@@ -6,8 +6,15 @@ import sys
 from pathlib import Path
 import xml.etree.ElementTree as ET
 
-# the one-player games (the others are 1-4 players)
-ONE_PLAYER = {'bombermole', 'goatgorge', 'lemurleap', 'pricklepatch', 'puffinplunge'}
+# the other games are 1-4 players
+ONE_PLAYER = {
+    'antparade', 'badgerjunction', 'bombermole', 'goatgorge', 'hermitswap', 'lemurleap', 'magpieheist',
+    'moonlitsqueak', 'pricklepatch', 'puffinplunge', 'tapirtrail', 'towertoss', 'weaselagain',
+    'wingcase',
+}
+TWO_PLAYERS = {
+    'capybaraferry', 'elephantbreeze', 'fireflylasso', 'kangaroorounds',
+}
 
 
 def check(target, config, expected_commit=''):
@@ -22,7 +29,7 @@ def check(target, config, expected_commit=''):
     assert re.fullmatch(r'[0-9a-f]{12,40}', commit), f'Uncommitted or invalid game source: {commit}'
     if expected_commit:
         assert expected_commit.startswith(commit), f'Wrong game source: {commit}, expected {expected_commit}'
-    for filename in ('LICENSE-MIT', 'LICENSE-CC-BY-NC-SA-4.0.txt', 'THIRD_PARTY.md'):
+    for filename in ('LICENSE-MIT', 'LICENSE-CC-BY-NC-SA-4.0.txt', 'THIRD_PARTY.md', 'LICENSE-unifont-OFL.txt'):
         assert (licenses / filename).stat().st_size > 0, filename
     entries = {}
     for entry in ET.parse(folder / 'gamelist.xml').getroot().findall('game'):
@@ -43,7 +50,8 @@ def check(target, config, expected_commit=''):
         assert (folder / entry.findtext('path')).stat().st_size > 0, f'{game}: missing menu entry'
         assert (folder / entry.findtext('image')).read_bytes()[:8] == b'\x89PNG\r\n\x1a\n', f'{game}: missing title PNG'
         assert (licenses / game / 'LICENSE').stat().st_size > 0, f'{game}: missing licence'
-        assert entry.findtext('players') == ('1' if game in ONE_PLAYER else '1-4'), f'{game}: players'
+        players = '1' if game in ONE_PLAYER else '1-2' if game in TWO_PLAYERS else '1-4'
+        assert entry.findtext('players') == players, f'{game}: players'
         print(f'{entry.findtext("name")}: core, metadata, menu, picture, licence OK ({commit})')
     print(f'RetroStone VC: {len(selected)} installed games verified')
 

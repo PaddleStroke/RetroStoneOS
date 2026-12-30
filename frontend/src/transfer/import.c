@@ -208,7 +208,7 @@ static int walk(struct transfer_plan *p, const char *src_dir, const char *dst_pr
 	if (!d)
 		return 0;
 	while ((de = readdir(d)) && r == 0) {
-		char src[TRANSFER_PATH_MAX], name[256], nrel[TRANSFER_PATH_MAX], dst[TRANSFER_PATH_MAX];
+		char src[TRANSFER_PATH_MAX], name[TR_NAME_SIZE], nrel[TRANSFER_PATH_MAX], dst[TRANSFER_PATH_MAX];
 		struct stat st;
 
 		if (tr_is_junk(de->d_name))
@@ -1142,7 +1142,7 @@ static int decide(struct run *r, const struct transfer_item *it, const struct st
  */
 static int copy_item(int rootfd, struct transfer_item *it, struct run *r, volatile int *cancel)
 {
-	char dir[TRANSFER_PATH_MAX], base[256];
+	char dir[TRANSFER_PATH_MAX], base[TR_NAME_SIZE];
 	struct tr_sink sink;
 	struct stat st, dst;
 	bool have_dst = false;
@@ -1396,7 +1396,7 @@ static int run_import(struct transfer_plan *p, const struct transfer_import_opts
 	struct transfer_progress *pr = r->pr;
 	struct move_list mv = { 0 };
 	char a[32];
-	int rootfd, fatal = 0, cpe, kept_before = 0;
+	int rootfd, fatal = 0, cpe, kept_before = 0, flush = 0;
 
 	memset(pr, 0, sizeof(*pr));
 	pr->state = TRANSFER_RUNNING;
@@ -1500,12 +1500,21 @@ static int run_import(struct transfer_plan *p, const struct transfer_import_opts
 	}
 done:
 	if (r->cp.buf) {
+		flush = tr_copier_sync_dir(&r->cp);     /* the last folder's names */
 		tr_group_end(&r->grp, &r->cp);
 		tr_copier_free(&r->cp);
 	}
 	if (rootfd >= 0) {
 		fsync(rootfd);
+		/* before anything is deleted: sync() does not report errors */
+		if (mv.n && !flush && syncfs(rootfd) < 0)
+			flush = -errno;
 		close(rootfd);
+	}
+	if (flush) {
+		tr_log("import: %s could not be flushed: %s", p->dst_root, strerror(-flush));
+		if (!fatal)
+			fatal = flush;
 	}
 	/* move_games: the sources go only now, once every copy is on the disk
 	 * (a power cut before leaves a game on both drives, never on neither),
@@ -1515,7 +1524,6 @@ done:
 	if (mv.n) {
 		struct stat ss, ds;
 
-		sync();
 		if (fatal || pr->failed || pr->kept || mv.broken || (cancel && *cancel)) {
 			pr->move_held = mv.n;
 			tr_log("import: move: nothing deleted from %s (%d failed, %d kept%s)", p->src_root,
@@ -1556,7 +1564,7 @@ done:
 			snprintf(pr->errmsg, sizeof(pr->errmsg), "The SD card is full");
 		else if (fatal == -ENODEV)
 			snprintf(pr->errmsg, sizeof(pr->errmsg), "The USB drive was removed");
-		else if (fatal == -EIO || fatal == -ENXIO)
+		else if (fatal != flush && (fatal == -EIO || fatal == -ENXIO))
 			snprintf(pr->errmsg, sizeof(pr->errmsg),
 				 "Read error: was the USB drive removed?");
 		else if (!pr->errmsg[0])

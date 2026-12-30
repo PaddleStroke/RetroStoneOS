@@ -3,6 +3,7 @@
  * events already copied into input_poll's read buffer. No hardware needed. */
 #include <stdarg.h>
 #include <sys/ioctl.h>
+#include <sys/stat.h>
 
 static int state_ioctl(int fd, unsigned long request, ...);
 #define ioctl state_ioctl
@@ -12,12 +13,19 @@ static int state_ioctl(int fd, unsigned long request, ...);
 static bool kernel_held;
 static int queries, failures;
 
+static int pad_ioctl(int fd, unsigned long request, void *arg);
+
 static int state_ioctl(int fd, unsigned long request, ...)
 {
 	va_list ap;
 	unsigned long *keys;
+	int r;
 
-	(void)fd;
+	va_start(ap, request);
+	r = pad_ioctl(fd, request, va_arg(ap, void *));
+	va_end(ap);
+	if (r != -2)
+		return r;
 	if (request != EVIOCGKEY(sizeof(unsigned long) * NBITS(KEY_CNT))) {
 		errno = ENOTTY;
 		return -1;
@@ -88,6 +96,41 @@ static void overflow(bool held)
 	input_poll(&in);
 	CHECK(!!(input_port_buttons(&in, 0) & BTN_MASK(IN_A)) != held, "fresh input still works after recovery");
 	close(fds[0]); close(fds[1]); close(in.epfd);
+}
+
+/* A device node that is gone before it is opened (a pad plugged in and out
+ * while a game loads), and one that never opens. */
+static void lost_node(void)
+{
+	char dir[] = "/tmp/rsos-input-XXXXXX", node[64];
+	struct input_config cfg;
+	struct input *in;
+	int fd;
+
+	puts("input: a device node that cannot be opened is given up");
+	if (!mkdtemp(dir))
+		exit(2);
+	snprintf(node, sizeof(node), "%s/event7", dir);
+	input_config_defaults(&cfg);
+	cfg.dev_dir = cfg.user_map_dir = cfg.backlight_dir = dir;
+	in = input_open(&cfg);
+	fd = open(node, O_CREAT | O_WRONLY, 0600);
+	close(fd);
+	unlink(node);
+	input_poll(in);
+	CHECK(input_timeout_ms(in) < 0, "gone already: the menu does not wake up for it");
+	if (symlink("/nonexistent", node) < 0)
+		exit(2);
+	input_poll(in);
+	CHECK(input_timeout_ms(in) >= 0, "there but not ready: tried again soon");
+	for (int i = 0; i < 25; i++) {
+		usleep(100000);
+		input_poll(in);
+	}
+	CHECK(input_timeout_ms(in) < 0, "given up after 2 s");
+	unlink(node);
+	input_close(in);
+	rmdir(dir);
 }
 
 /* ------------------------------------------------- issue #10 (held buttons) */
@@ -198,6 +241,21 @@ static void menu_to_game(void)
 	input_set_mode(&r.in, INPUT_MODE_GAME);
 	CHECK(!HELD(&r, 0, IN_A), "the A that closed the menu does not reach the core");
 	CHECK(!HELD(&r, 1, IN_B), "nor a button held on another pad");
+	input_poll(&r.in);
+	CHECK(!r.in.builtin_used, "nor makes the built-in buttons a player's");
+	key(&r, false, BTN_EAST, 0);
+	r.pad.key_map[BTN_SELECT] = IN_SELECT;
+	r.pad.key_map[BTN_NORTH] = IN_X;
+	key(&r, false, BTN_SELECT, 1);
+	key(&r, false, BTN_NORTH, 1);
+	input_poll(&r.in);
+	key(&r, false, BTN_NORTH, 0);
+	key(&r, false, BTN_SELECT, 0);
+	input_poll(&r.in);
+	CHECK(!r.in.builtin_used, "nor does a hotkey (Select and X, the in-game menu)");
+	key(&r, false, BTN_EAST, 1);
+	input_poll(&r.in);
+	CHECK(r.in.builtin_used, "a button on its own does");
 	key(&r, false, BTN_SOUTH, 1);
 	CHECK(HELD(&r, 0, IN_B), "a button pressed in the game counts at once");
 	key(&r, false, BTN_EAST, 0);
@@ -437,7 +495,7 @@ static void set_bits(unsigned long *bits, const int *codes)
 
 /* The pad as the kernel would show it (bus, ids, driver, codes), resolved
  * as input_open() does, into the rig's USB slot */
-static void plug(struct rig *r, uint16_t vendor, uint16_t product, uint16_t version,
+static void plug_known(struct rig *r, uint16_t vendor, uint16_t product, uint16_t version,
 		 const char *driver, const char *name, const int *keys, const int *abs)
 {
 	unsigned long kb[NBITS(KEY_CNT)] = { 0 }, ab[NBITS(ABS_CNT)] = { 0 };
@@ -533,7 +591,7 @@ static void known_pads(void)
 	r.in.cfg.gcdb_path = "third_party/sdl-gamecontrollerdb/gamecontrollerdb.txt";
 
 	/* Nintendo Switch Online N64 (hid-nintendo) */
-	plug(&r, 0x057e, 0x2019, 0x8111, "nintendo", "N64 Controller", nso_n64_keys, stick_hat);
+	plug_known(&r, 0x057e, 0x2019, 0x8111, "nintendo", "N64 Controller", nso_n64_keys, stick_hat);
 	CHECK(r.ext.source == IN_MAP_PROFILE && r.ext.type == IN_PAD_N64, "NSO N64: a built-in N64 profile");
 	input_set_mode(&r.in, INPUT_MODE_GAME);
 	key(&r, true, BTN_SELECT, 1);
@@ -563,7 +621,7 @@ static void known_pads(void)
 	}
 
 	/* Mayflash GameCube adapter, PC mode (hid-generic; the database knows it) */
-	plug(&r, 0x0079, 0x1844, 0x0110, "hid-generic", "Mayflash GC", hid16, six_axes);
+	plug_known(&r, 0x0079, 0x1844, 0x0110, "hid-generic", "Mayflash GC", hid16, six_axes);
 	CHECK(r.ext.source == IN_MAP_GCDB && r.ext.type == IN_PAD_GC, "Mayflash: a GameCube pad from the database");
 	CHECK(game_press(&r, 0x121) == BTN_MASK(IN_B), "GameCube: A is RetroPad B");
 	CHECK(game_press(&r, 0x120) == BTN_MASK(IN_Y), "GameCube: B (left of A) is RetroPad Y");
@@ -582,14 +640,14 @@ static void known_pads(void)
 	      strstr(sdl, "rightshoulder:b7,"), "GameCube: native games get the database's labels");
 
 	/* 8BitDo N64 (hid-generic; the database knows it): C on a real stick */
-	plug(&r, 0x2dc8, 0x2869, 0x0111, "hid-generic", "8BitDo N64", gp15, four_axes_hat);
+	plug_known(&r, 0x2dc8, 0x2869, 0x0111, "hid-generic", "8BitDo N64", gp15, four_axes_hat);
 	CHECK(r.ext.source == IN_MAP_GCDB && r.ext.type == IN_PAD_N64, "8BitDo N64: an N64 pad from the database");
 	CHECK(game_press(&r, 0x131) == BTN_MASK(IN_Y), "8BitDo N64: B is the N64 core's B");
 	CHECK(game_press(&r, 0x138) == BTN_MASK(IN_L2), "8BitDo N64: Z is L2");
 	CHECK(r.ext.ax[ABS_Z].kind == AX_STICK && r.ext.ax[ABS_Z].a == 1, "8BitDo N64: its C stick is the right stick");
 
 	/* Xbox 360 (xpad): the Linux standard */
-	plug(&r, 0x045e, 0x028e, 0x0114, "xpad", "Microsoft X-Box 360 pad", x360_keys, x360_abs);
+	plug_known(&r, 0x045e, 0x028e, 0x0114, "xpad", "Microsoft X-Box 360 pad", x360_keys, x360_abs);
 	CHECK(r.ext.source == IN_MAP_PROFILE && r.ext.type == IN_PAD_MODERN, "Xbox 360: the Linux standard");
 	CHECK(game_press(&r, BTN_SOUTH) == BTN_MASK(IN_B), "Xbox 360: A (bottom) is RetroPad B");
 	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_A), "Xbox 360: B (right) is RetroPad A");
@@ -606,17 +664,17 @@ static void known_pads(void)
 	CHECK(!input_quit_combo_held(&r.in), "and released, it is not");
 
 	/* NSO Genesis: the kernel, not the database line for another layout */
-	plug(&r, 0x057e, 0x201e, 0x8111, "", "Sega Genesis Control Pad", gen_keys, stick_hat);
+	plug_known(&r, 0x057e, 0x201e, 0x8111, "", "Sega Genesis Control Pad", gen_keys, stick_hat);
 	CHECK(r.ext.source == IN_MAP_PROFILE, "NSO Genesis: not the database's line");
 	CHECK(game_press(&r, BTN_WEST) == BTN_MASK(IN_Y), "NSO Genesis: A is RetroPad Y");
 	CHECK(game_press(&r, BTN_SOUTH) == BTN_MASK(IN_B), "NSO Genesis: B is RetroPad B");
 	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_A), "NSO Genesis: C is RetroPad A");
 
 	/* NSO NES (it says it is a Joy-Con) and a real right Joy-Con */
-	plug(&r, 0x057e, 0x2007, 0x8111, "nintendo", "Joy-Con (R)", nes_keys, stick_hat);
+	plug_known(&r, 0x057e, 0x2007, 0x8111, "nintendo", "Joy-Con (R)", nes_keys, stick_hat);
 	CHECK(game_press(&r, BTN_SOUTH) == BTN_MASK(IN_A), "NSO NES: A (the kernel's SOUTH) is RetroPad A");
 	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_B), "NSO NES: B is RetroPad B");
-	plug(&r, 0x057e, 0x2007, 0x8111, "nintendo", "Joy-Con (R)", jcr_keys, stick_hat);
+	plug_known(&r, 0x057e, 0x2007, 0x8111, "nintendo", "Joy-Con (R)", jcr_keys, stick_hat);
 	CHECK(game_press(&r, BTN_SOUTH) == BTN_MASK(IN_B), "a Joy-Con keeps the standard layout");
 
 	/* names in the database */
@@ -643,12 +701,65 @@ static void known_pads(void)
 		exit(2);
 	fputs("03000000790000004418000010010000,Mayflash GC,a:b0,b:b1,start:b9,type:n64,platform:Linux,\n", f);
 	fclose(f);
-	plug(&r, 0x0079, 0x1844, 0x0110, "hid-generic", "Mayflash GC", hid16, six_axes);
+	plug_known(&r, 0x0079, 0x1844, 0x0110, "hid-generic", "Mayflash GC", hid16, six_axes);
 	CHECK(r.ext.source == IN_MAP_USER && r.ext.type == IN_PAD_N64, "a user mapping wins over the database");
 	b = game_press(&r, 0x121);
 	CHECK(b == BTN_MASK(IN_Y), "with its own kind of pad");
 	CHECK(input_forget_user_mapping(&r.in, 1) == 0 && access(path, F_OK) != 0, "forgetting it removes the file");
 	CHECK(r.ext.source != IN_MAP_USER, "and the mapping is automatic again");
+	rmdir(dir);
+	rig_close(&r);
+}
+
+/* The buttons a hotkey or a menu consumed, on the paths that turn them into
+ * axes: the d-pad as the left stick (N64) and the analog triggers. */
+static void consumed_analog(void)
+{
+	struct rig r;
+
+	puts("input: a hotkey's buttons do not move the stick or the triggers");
+	rig_open(&r);
+	kernel_held = true;
+	r.pad.key_map[BTN_SELECT] = IN_SELECT;
+	r.pad.key_map[BTN_DPAD_RIGHT] = IN_RIGHT;
+	r.in.mode = INPUT_MODE_GAME;
+	input_set_dpad_to_analog(&r.in, 0, true);
+	key(&r, false, BTN_DPAD_RIGHT, 1);
+	CHECK(input_port_analog(&r.in, 0, 0, 0) == 0x7fff, "the d-pad drives the stick");
+	key(&r, false, BTN_DPAD_RIGHT, 0);
+	key(&r, false, BTN_SELECT, 1);
+	key(&r, false, BTN_DPAD_RIGHT, 1);
+	CHECK(input_port_analog(&r.in, 0, 0, 0) == 0, "Select+Right (next slot) does not");
+	key(&r, false, BTN_DPAD_RIGHT, 0);
+	r.in.builtin.trig[0] = 0x7000;        /* an analog L2, pushed */
+	r.in.builtin.axis_btns = BTN_MASK(IN_L2);
+	CHECK(input_port_analog_button(&r.in, 0, IN_L2) == 0x7000, "an analog trigger");
+	r.in.builtin.suppress = BTN_MASK(IN_L2);
+	CHECK(input_port_analog_button(&r.in, 0, IN_L2) == 0, "Select+L2 (screenshot) does not reach the core");
+	rig_close(&r);
+}
+
+/* N64 without a stick: the host turns the d-pad mode on, then the player's own
+ * n64.ini is read. */
+static void remap_dpad_mode(void)
+{
+	char dir[] = "/tmp/rsos-input-XXXXXX", file[64];
+	struct rig r;
+
+	puts("input: a remap file and the d-pad as the left stick");
+	if (!mkdtemp(dir))
+		exit(2);
+	snprintf(file, sizeof(file), "%s/n64.ini", dir);
+	rig_open(&r);
+	r.in.cfg.remap_user_dir = dir;
+	input_set_dpad_to_analog(&r.in, 0, true);
+	file_write_atomic(file, "[remap]\na = b\n", 14);
+	CHECK(input_load_remap(&r.in, "n64", "game") && r.in.remap[IN_A] == IN_B, "n64.ini is read");
+	CHECK(r.in.dpad_analog[0], "without dpad_to_analog in it, the mode stays on");
+	file_write_atomic(file, "[options]\ndpad_to_analog = 0\n", 29);
+	input_load_remap(&r.in, "n64", "game");
+	CHECK(!r.in.dpad_analog[0], "dpad_to_analog = 0: off");
+	unlink(file);
 	rmdir(dir);
 	rig_close(&r);
 }
@@ -694,8 +805,359 @@ static void classify(void)
 	}
 }
 
+/* ------------------------------------- a Bluetooth pad that comes back
+ * Pads are named pipes in a folder watched like /dev/input: made and removed
+ * for real (inotify), pad_ioctl() answers for the kernel. */
+struct vpad {
+	char tag;                 /* its letter in players() */
+	const char *name;
+	uint16_t bus;
+	const char *uniq;         /* Bluetooth: the pad's address */
+	char node[96];
+	ino_t ino;
+	int fd;
+	bool present;
+};
+
+enum { VB, VA, V2, VC, VU, VW, VN };
+static struct vpad vp[VN] = {
+	[VB] = { 'b', "RetroStone2 buttons", BUS_HOST, "" },
+	/* two pads of the same model */
+	[VA] = { 'A', "8BitDo SN30", BUS_BLUETOOTH, "e4:17:d8:00:00:01" },
+	[V2] = { 'B', "8BitDo SN30", BUS_BLUETOOTH, "E4:17:D8:00:00:02" },
+	[VC] = { 'C', "Other pad", BUS_BLUETOOTH, "e4:17:d8:00:00:03" },
+	/* two USB pads of one model, with the same serial number */
+	[VU] = { 'U', "USB pad", BUS_USB, "123456" },
+	[VW] = { 'W', "USB pad", BUS_USB, "123456" },
+};
+static char vdir[64];
+static struct input *vin;
+
+static int pad_ioctl(int fd, unsigned long request, void *arg)
+{
+	static const int keys[] = { BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_SELECT, BTN_START };
+	unsigned nr = _IOC_NR(request), size = _IOC_SIZE(request);
+	struct stat st;
+	struct vpad *v = NULL;
+
+	if (fstat(fd, &st) < 0 || !S_ISFIFO(st.st_mode))
+		return -2;
+	for (int i = 0; i < VN; i++)
+		if (vp[i].ino && vp[i].ino == st.st_ino)
+			v = &vp[i];
+	if (!v)
+		return -2;
+	if (request == EVIOCGID) {
+		*(struct input_id *)arg = (struct input_id){ v->bus, 0x2dc8, v->name[0], 1 };
+	} else if (nr == _IOC_NR(EVIOCGNAME(0)) || nr == _IOC_NR(EVIOCGUNIQ(0))) {
+		snprintf(arg, size, "%s", nr == _IOC_NR(EVIOCGNAME(0)) ? v->name : v->uniq);
+	} else if (nr == _IOC_NR(EVIOCGBIT(0, 0))) {
+		*(unsigned long *)arg = 1ul << EV_KEY;
+	} else if (nr == _IOC_NR(EVIOCGBIT(EV_KEY, 0))) {
+		for (size_t i = 0; i < ARRAY_SIZE(keys); i++)
+			((unsigned long *)arg)[keys[i] / BITS_PER_LONG_] |= 1ul << (keys[i] % BITS_PER_LONG_);
+	} else {
+		errno = ENOTTY;
+		return -1;
+	}
+	return 0;
+}
+
+/* The pad appears as the node eventN, or goes away; not polled yet. */
+static void plug(int i, int n)
+{
+	struct stat st;
+
+	snprintf(vp[i].node, sizeof(vp[i].node), "%s/event%d", vdir, n);
+	if (mkfifo(vp[i].node, 0600) < 0 || (vp[i].fd = open(vp[i].node, O_RDWR | O_NONBLOCK | O_CLOEXEC)) < 0 ||
+	    fstat(vp[i].fd, &st) < 0)
+		exit(2);
+	vp[i].ino = st.st_ino;
+	vp[i].present = true;
+}
+
+static void unplug(int i)
+{
+	unlink(vp[i].node);
+	close(vp[i].fd);
+	vp[i].ino = 0;
+	vp[i].present = false;
+}
+
+static void on(int i, int n) { plug(i, n); input_poll(vin); }
+static void off(int i) { unplug(i); input_poll(vin); }
+
+static void press(int i, int code, int value)
+{
+	struct input_event ev[2] = {
+		{ .type = EV_KEY, .code = (uint16_t)code, .value = value },
+		{ .type = EV_SYN, .code = SYN_REPORT },
+	};
+
+	if (write(vp[i].fd, ev, sizeof(ev)) != sizeof(ev)) exit(2);
+	input_poll(vin);
+}
+
+/* The four players, e.g. "ABb-". */
+static const char *players(void)
+{
+	static char s[INPUT_MAX_PORTS + 1];
+
+	for (int p = 0; p < INPUT_MAX_PORTS; p++) {
+		int slot = vin->port_dev[p];
+
+		s[p] = slot == -1 ? 'b' : slot < 0 ? '-' : '?';
+		for (int i = 0; i < VN && slot >= 0; i++)
+			if (vp[i].present && !strcmp(vin->devs[slot]->path, vp[i].node))
+				s[p] = vp[i].tag;
+	}
+	return s;
+}
+
+#define PLAYERS(want, label) do { const char *got_ = players(); bool ok_ = !strcmp(got_, want); \
+	printf("  %s: %s (%s)\n", ok_ ? "ok" : "FAIL", label, got_); if (!ok_) failures++; } while (0)
+
+static void open_layer(void)
+{
+	struct input_config cfg;
+
+	input_config_defaults(&cfg);
+	cfg.dev_dir = cfg.user_map_dir = cfg.remap_sys_dir = cfg.remap_user_dir = cfg.backlight_dir = vdir;
+	cfg.gcdb_path = "/nonexistent";
+	vin = input_open(&cfg);
+}
+
+/* A game launched by pad `p1` in the menu, with the given pads (in this
+ * connection order, from event1) and the built-in buttons. */
+static void game(const char *pads, int p1)
+{
+	char id[112];
+	int n = 1;
+
+	if (vin)
+		input_close(vin);
+	for (int i = 0; i < VN; i++)
+		if (vp[i].present)
+			unplug(i);
+	open_layer();
+	on(VB, 0);
+	for (; *pads; pads++)
+		for (int i = 0; i < VN; i++)
+			if (vp[i].tag == *pads)
+				on(i, n++);
+	press(p1, BTN_SOUTH, 1);
+	press(p1, BTN_SOUTH, 0);
+	strlcpy_(id, input_last_source_id(vin), sizeof(id));
+	input_set_mode(vin, INPUT_MODE_GAME);
+	input_set_p1_device(vin, id);
+	while (next_hk(vin, IN_HK_EXIT))
+		;
+}
+
+static void pad_comes_back(void)
+{
+	bool seen;
+	char id[112];
+
+	strcpy(vdir, "/tmp/rsos-pads-XXXXXX");
+	if (!mkdtemp(vdir))
+		exit(2);
+	kernel_held = false;
+
+	puts("input: a Bluetooth pad that comes back has its place again");
+	game("AB", VA);
+	PLAYERS("ABb-", "at the start");
+	off(VA);
+	PLAYERS("Bb--", "player 1 gone: the others move up");
+	next_hk(vin, IN_HK_EXIT);
+	on(VA, 1);
+	PLAYERS("ABb-", "back during the game");
+	seen = next_hk(vin, IN_HK_PORTS_CHANGED);
+	CHECK(seen, "and the host is told");
+	press(VA, BTN_SELECT, 1);
+	press(VA, BTN_START, 1);
+	seen = next_hk(vin, IN_HK_EXIT);
+	CHECK(seen, "with the hotkeys");
+	off(V2);
+	on(V2, 7);
+	PLAYERS("ABb-", "player 2 too");
+
+	game("AB", VA);
+	off(VA);
+	off(V2);
+	on(VC, 1);
+	PLAYERS("bC--", "another pad is not taken for it");
+	off(VC);
+	on(V2, 1);                       /* on the node player 1 had */
+	PLAYERS("Bb--", "both gone, player 2 back first");
+	on(VA, 2);
+	PLAYERS("ABb-", "... then player 1");
+	off(V2);
+	off(VA);
+	on(VA, 1);
+	on(V2, 2);
+	PLAYERS("ABb-", "both gone, player 1 back first");
+	off(VA);
+	on(VC, 1);
+	PLAYERS("BCb-", "a new pad while player 1 is away");
+	on(VA, 3);
+	PLAYERS("ABCb", "it moves back one place");
+
+	puts("input: ... whatever the others hold");
+	game("AB", VA);
+	off(VA);
+	press(V2, BTN_SELECT, 1);
+	press(V2, BTN_EAST, 1);
+	next_hk(vin, IN_HK_EXIT);
+	on(VA, 1);
+	CHECK(!input_port_buttons(vin, 0), "no button of the other pad stays on player 1");
+	CHECK(input_port_buttons(vin, 1) == (BTN_MASK(IN_SELECT) | BTN_MASK(IN_A)), "they are player 2's");
+	press(V2, BTN_START, 1);
+	seen = next_hk(vin, IN_HK_EXIT);
+	CHECK(!seen, "who has no hotkeys any more");
+	press(V2, BTN_SELECT, 0);
+	press(V2, BTN_EAST, 0);
+	press(V2, BTN_START, 0);
+	CHECK(!input_port_buttons(vin, 0) && !input_port_buttons(vin, 1), "nothing sticks");
+
+	puts("input: ... with somebody on the built-in buttons");
+	game("A", VA);
+	press(VB, BTN_SOUTH, 1);
+	press(VB, BTN_SOUTH, 0);
+	on(V2, 2);
+	PLAYERS("AbB-", "the built-in buttons are player 2");
+	off(VA);
+	PLAYERS("bB--", "player 1 gone");
+	on(VA, 1);
+	PLAYERS("AbB-", "and back");
+	game("A", VA);
+	off(VA);
+	on(VC, 2);
+	on(VA, 1);
+	PLAYERS("ACb-", "nobody used them: behind the pads");
+	game("AB", VB);
+	off(VA);
+	on(VA, 1);
+	PLAYERS("bAB-", "the game was launched with them: they stay player 1");
+
+	puts("input: ... in the in-game menu, after sleep, with a TV");
+	game("AB", VA);
+	input_set_mode(vin, INPUT_MODE_UI);
+	off(VA);
+	on(VA, 5);
+	PLAYERS("ABb-", "gone and back in the in-game menu");
+	off(V2);
+	on(V2, 6);
+	PLAYERS("ABb-", "player 2 too");
+	off(VA);
+	input_set_mode(vin, INPUT_MODE_GAME);
+	on(VA, 1);
+	PLAYERS("ABb-", "gone in the menu, back in the game");
+	unplug(VA);                      /* all of it read at the wake */
+	unplug(V2);
+	plug(V2, 1);
+	plug(VA, 2);
+	input_poll(vin);
+	PLAYERS("ABb-", "gone and back while the console slept");
+	off(VA);
+	input_set_docked(vin, true);
+	on(VA, 9);
+	PLAYERS("ABb-", "TV plugged in while it was away");
+	input_set_docked(vin, false);
+	PLAYERS("ABb-", "TV unplugged");
+	game("ABC", VA);
+	off(VA);
+	off(V2);
+	input_set_docked(vin, true);
+	input_set_docked(vin, false);
+	on(VA, 1);
+	on(V2, 2);
+	PLAYERS("ABCb", "both gone, a TV plugged in and out");
+	off(V2);
+	on(V2, 9);
+	input_set_docked(vin, true);
+	PLAYERS("ABCb", "player 2 back, then a TV");
+	game("A", VA);
+	input_set_docked(vin, true);
+	off(VA);
+	press(VB, BTN_NORTH, 1);
+	press(VB, BTN_NORTH, 0);
+	input_set_mode(vin, INPUT_MODE_UI);
+	on(VC, 2);
+	PLAYERS("Cb--", "player 1's battery is empty, another pad turned on in the in-game menu");
+	input_set_mode(vin, INPUT_MODE_GAME);
+	on(VA, 1);
+	PLAYERS("ACb-", "... player 1 is back after all");
+	game("ABC", VB);
+	input_set_p1_policy(vin, INPUT_P1_EXTERNAL);
+	PLAYERS("ABCb", "Player 1 = External");
+	off(VA);
+	on(VA, 8);
+	PLAYERS("ABCb", "... it comes back as player 1");
+	input_set_p1_policy(vin, INPUT_P1_BUILTIN);
+	off(VA);
+	on(VA, 1);
+	PLAYERS("bABC", "Player 1 = Built-in: as player 2");
+
+	puts("input: ... in the main menu and in the next game");
+	game("AB", VA);
+	input_set_mode(vin, INPUT_MODE_UI);
+	input_set_p1_device(vin, "");
+	input_set_p1_policy(vin, INPUT_P1_EXTERNAL);
+	off(VA);
+	PLAYERS("Bb--", "gone in the menu");
+	on(VA, 1);
+	PLAYERS("ABb-", "back in the menu");
+	press(VA, BTN_SOUTH, 1);
+	press(VA, BTN_SOUTH, 0);
+	strlcpy_(id, input_last_source_id(vin), sizeof(id));
+	input_close(vin);
+	vin = NULL;
+	unplug(VA);                      /* the nodes change hands before the game starts */
+	unplug(V2);
+	plug(V2, 1);
+	plug(VA, 2);
+	open_layer();
+	input_set_mode(vin, INPUT_MODE_GAME);
+	input_set_p1_device(vin, id);
+	PLAYERS("ABb-", "the pad that launched, not its twin on its old node");
+	input_close(vin);
+	unplug(VA);
+	open_layer();
+	input_set_mode(vin, INPUT_MODE_GAME);
+	input_set_docked(vin, true);
+	input_set_p1_device(vin, id);
+	PLAYERS("Bb--", "away when the game starts");
+	on(VA, 2);
+	PLAYERS("ABb-", "player 1 once it is there");
+	input_set_docked(vin, false);
+	off(VA);
+	input_set_docked(vin, false);
+	PLAYERS("Bb--", "gone again: the others keep their order too");
+	on(VA, 2);
+	PLAYERS("ABb-", "... and back");
+	CHECK(strstr(id, "|e4:17:d8:00:00:01") && id[input_id_log_len(id)] == '|' &&
+	      !strcmp(id + input_id_log_len(id), "|e4:17:d8:00:00:01"), "a log line leaves the address out");
+	CHECK(input_id_log_len("builtin") == 7 && input_id_log_len("/dev/input/event5|05") == 20,
+	      "... and shows an id without one whole");
+
+	puts("input: a USB pad (its number may be the same on every unit)");
+	game("UW", VU);
+	PLAYERS("UWb-", "two of one model");
+	off(VU);
+	on(VU, 1);
+	PLAYERS("WUb-", "plugged in again: the next free place, as before");
+	for (int i = 0; i < VN; i++)
+		if (vp[i].present)
+			unplug(i);
+	input_close(vin);
+	vin = NULL;
+	rmdir(vdir);
+}
+
 int main(void)
 {
+	lost_node();
 	puts("input: overflow recovery with stale events in the read buffer");
 	overflow(false);
 	overflow(true);
@@ -705,6 +1167,9 @@ int main(void)
 	keyboard_in_game();
 	n64_pad();
 	known_pads();
+	consumed_analog();
+	remap_dpad_mode();
 	classify();
+	pad_comes_back();
 	return failures ? 1 : 0;
 }

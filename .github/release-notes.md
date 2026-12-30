@@ -3,60 +3,57 @@
 RetroStoneOS {{VERSION}}: a fast-booting firmware for the **RetroStone2** handheld (8BCraft), plus community ports
 to other boards. One SD card image per board.
 
-38 built-in RetroStone games: Bomber Mole, Beaver Rush, Biscuit Bandit, Blueberry Tumble, Caterpillar Crawl,
-Cosmo Corgi, Crab Coconut, Duck Parade, Fishy Feast, Frog Reach, Gecko Golf, Goat Gorge, Gopher Dig, Hamster Havoc,
-Hedgehog Hills, Jelly Jam, Kitty Kibble, Ladybug Laps, Leady Squid, Lemur Leap, Llama Drama, Mole Marbles,
-Moth Around, Mouse Espresso, Nutty Branch, Otter Rapids, Pancake Tower, Penguin Slalom, Pogo Mamie, Prickle Patch,
-Puffin Plunge, Raccoon Recycler, Radish Rascals, Seal Shove, Snail Switch, Snowball Siege, Spider Swing and
-Unicorn Hop. Bomber Mole, Goat Gorge, Lemur Leap, Prickle Patch and Puffin Plunge are one-player games; the 33 others
-support up to four players.
+## New in {{VERSION}}
 
-**New in RetroStoneOS 0.1.5**: **Bluetooth controllers**: Settings > Network > **Bluetooth devices** (with
-Bluetooth on) pairs, connects and forgets pads; paired pads reconnect by themselves (issue #13). **Buttons stuck
-held down on the RetroStone2** (issue #10): the face buttons and the D-pad are now read every 5 ms like the
-shoulder buttons; with interrupts, a release could be lost in the kernel, leaving the button held until its next
-press. **Adafruit PiGRRL 2** (issue #6): up/down, L/Select and R/Start were swapped, and the boot logo now fits the
-320x240 screen. **Bluetooth extras** (contributed by KurdtNervanna): a connected pad shows its battery level
-("connected, 85%"), and a pad that needs a PIN or a USB cable to pair (a PlayStation 3 pad, for example) now says
-so. A Bluetooth or USB **keyboard** works in the menus and for the in-game hotkeys; a mouse or trackpad no longer
-takes a player port as if it were a gamepad. **Bluetooth headphones (experimental, RetroStone2)**: headphones
-can be paired in the same screen and the game sound goes to them; this is untested on real headphones, the sound
-arrives a little late (A2DP), and the volume wheel does not change their volume yet. `audio_bluetooth = false` in
-the settings keeps the sound on the speaker.
+- **25 new RetroStone games**, built in, 63 in all. Two are long adventures: **Tapir Trail** (a platform game in five
+  worlds) and **Wingcase** (find, rear and show insects to save a meadow). The others are arcade and puzzle games:
+  Badger Junction, Bunny Bedlam, Capybara Ferry, Crumb Parade, Elephant Breeze, Firefly Lasso, Gibbon Gongs,
+  Hermit Swap, Hippo Hose, Ibex Ski Jump, Kangaroo Rounds, Magpie Heist, Meerkat Freeze, Moonlit Squeak,
+  Moose Curling, Panda Plates, Pinball Pond, Sheepdog Dash, Stork Softly, Tortoise Shells, Toucan Tempo,
+  Walrus Volley and Weasel, Again. Twelve of them are for up to four players, four for two.
+- **Faster Nintendo 64 games on the RetroStone2**, by KurdtNervanna: in the games they measured on their RetroStone2
+  Pro, none is slower and some run clearly faster (Star Fox 64 went from 70 % to 94 % of full speed).
+- **Amiga (experimental)**: folder `amiga`, floppy images (`.adf`, zipped or not, `.m3u` for several disks). A500
+  games may skip some drawing on the RetroStone2; A1200 games are for the faster boards. Many games need the original
+  Kickstart 1.3 ROM, which is not included: put it in `bios` as `kick34005.A500`. R opens the on-screen keyboard.
+- **Master System**: the D-pad works again on a console with an analog stick, or with a USB pad that has sticks.
+- **Sound on HDMI** on the RetroStone1 and the Orange Pi H3 boards.
+- **Upright arcade games** (FinalBurn Neo) are turned the right way up.
+- **Controllers**: two USB pads are players 1 and 2; a Bluetooth pad that comes back is player 1 again; pads can be
+  plugged in while the in-game menu is open; the set-up screen knows sticks and pads with double triggers. On the
+  **PiGRRL 2**, the four side buttons are L2, R2, L3 and R3.
+- **Updates and saves are safer**: many small repairs for a full card, a cut connection or a power cut. From this
+  version on, the console also tells you when an update did not start.
+- **WiFi, uploads and game lists**: hidden networks work, long file names keep their end, and lists take more than
+  256 folders.
 
-**In RetroStoneOS 0.1.4**: Import from USB and the network upload page recognise every system's folder: the
-WonderSwan, Neo Geo Pocket, Atari 7800, Lynx, ColecoVision, MSX, PC Engine CD and Neo Geo CD folders were reported
-as "not supported", and imported PC Engine CD games went to the HuCard list where they never showed. The Batocera
-folder names `wswan` and `wswanc` work on the card too. **Settings > Game lists > Refresh game lists** now rescans
-every folder whatever the caches say. **Raspberry Pi**: the HDMI I2C driver the display waits for is built in,
-so HDMI should work with the normal `config.txt` (a Pi 3 needed `vc4-fkms-v3d`; the Pi 2, 4 and 5 had the same
-bug), and the **Adafruit PiGRRL 2** is supported, untested, through a block at the end of `config.txt`. On a
-**keyboard**, Esc in a game opens the in-game menu and Tab+Space leaves the game. **New systems: Atari 800 and
-Atari 5200** (the Atari800 core; folders `atari800` and `atari5200`, no BIOS needed, untested on the device yet).
-R2 opens the core's on-screen keyboard (the Atari keys, or the 5200 keypad). **Buttons that seemed held down**
-(RetroStone2 and RetroStone1): the buttons' internal pull-ups are on again, closing the in-game menu with A, B or
-Start no longer sends that button to the game, a RetroStone2 without the analog stick no longer takes floating
-inputs for a held stick, and a lost button release is corrected (and logged) within a second.
+**After the update**
 
-**RetroStone2 Pro storage** (contributed by KurdtNervanna): **Settings > Storage** turns on the Pro's 16 GB internal
-eMMC and an M.2 SATA SSD (both stay off by default, so every RetroStone2 starts as fast as before), copies
-RetroStoneOS to the eMMC (the microSD then stays in the slot as a small "starter card": the A20 cannot start this
-eMMC by itself), prepares a drive for games and moves games between drives; the games of every drive show in the
-lists. **It needs a card freshly flashed with 0.1.4**: an update over the air keeps the old boot loader, which
-cannot start the eMMC. Settings > Storage and System information show the model (RetroStone2 or RetroStone2 Pro).
-Also new: **Settings > Game lists > Download game covers** (box art from the libretro thumbnail server, WiFi needed)
-and **Group multi-disc games** (one entry per multi-disc game, for the systems whose emulator takes `.m3u`
-playlists); **Rename this game** in a game's options; **Settings > Power > Memory speed** (RetroStone2,
-**experimental**): a faster memory clock (+12 % or +25 %), tried at the next start and kept only after a memory
-test passes; a start that fails goes back to the normal speed by itself.
+- Your games, saves, saved states and settings stay.
+- A Master System game resumed from an old saved state may keep the dead D-pad: start it fresh once.
+- For a hidden WiFi network, enter the password once more.
+- If the console still shows 0.1.6 after the update, the update did not start. Please tell us.
 
-Game source: [RetroStone VC c900b9839c15](https://github.com/PaddleStroke/RetroStoneVC/tree/c900b9839c15bfc7c75c05fe91ffb6e86c57b89e).
+**What has not been tried on a console**: this exact version, the new games, the Amiga, the Master System repair,
+upright arcade games, the controller changes, the PiGRRL 2 buttons, hidden WiFi networks, HDMI sound on the Orange Pi
+boards and the update from 0.1.6. They were tested on a PC, the update with a copy of a real 0.1.6 card,
+power cuts and the way back included. Tried on consoles: the N64 change by its author on a RetroStone2 Pro, and the
+HDMI sound by a user on a RetroStone1. If something does not work, please open an
+[issue]({{REPO_URL}}/issues): we will repair it.
+
+Earlier versions: [all releases]({{REPO_URL}}/releases). Two things from them still matter: starting from the internal
+storage of a **RetroStone2 Pro** (Settings > Storage) needs a card that was freshly flashed with 0.1.4 or later, not
+one updated from an older version; and WiFi and Bluetooth share one antenna on the RetroStone2, so WiFi can get weaker
+during a Bluetooth search.
+
+Game source: [RetroStone VC e926c6618565](https://github.com/PaddleStroke/RetroStoneVC/tree/e926c661856546b869dee81b02bebb2f164280a9).
 
 ## Downloads
 
 {{BOARDS_TABLE}}
 
-- **tested on hardware**: the RetroStoneOS developers ran this image on the device.
+- **tested on hardware**: the RetroStoneOS developers have run RetroStoneOS on this device, but not necessarily this
+  exact version.
 - **community-tested**: the image builds, but the developers have not run it on that hardware. Reports and fixes are
   welcome in the issues ([porting guide]({{REPO_URL}}/blob/{{TAG}}/docs/porting.md)).
 
@@ -114,7 +111,7 @@ SD card or a kit). Sharing them for free, unchanged, is fine.
 - The other emulator cores keep their own licences (GPL, zlib, BSD and others).
 - The pre-installed games: µCity (GPL-3.0+ code, BSD-2-Clause GBT Player, CC BY-SA 4.0 graphics and music) and
   Freedoom (BSD-3-Clause); their source is in the legal-info archives.
-- The RetroStone system (38 games, [RetroStone VC](https://github.com/PaddleStroke/RetroStoneVC)):
+- The RetroStone system (63 games, [RetroStone VC](https://github.com/PaddleStroke/RetroStoneVC)):
   code under MIT, art, music, sound and levels under CC BY-NC-SA 4.0. The names and logos are not licensed.
 - Per-package licences: `legal-info/manifest.csv` in the archives below.
 

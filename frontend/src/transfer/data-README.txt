@@ -13,8 +13,8 @@ Where things go
       sg1000  mastersystem  megadrive  segacd  sega32x  pico  gamegear
       psx  pcengine  pcenginecd  supergrafx  ngp  ngpc
       wonderswan  wonderswancolor  atari2600  atari5200  atari7800
-      atarilynx  coleco  atari800  msx  c64  zxspectrum  amstradcpc
-      dos  scummvm
+      atarilynx  coleco  atari800  msx  c64  amiga  zxspectrum
+      amstradcpc  dos  scummvm
       pico8  doom  cavestory  neocd
       arcade   (MAME 2003-Plus = MAME 0.78 romsets, .zip)
       fbneo    (FinalBurn Neo romsets, .zip)

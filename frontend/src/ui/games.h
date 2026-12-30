@@ -53,6 +53,7 @@ struct gamelist {
 	char glpath[1024];
 	int64_t gl_mtime, gl_size;
 	bool cache_written;      /* games_load() wrote the scan cache (sync it later) */
+	bool incomplete;         /* some folder could not be read: not kept in any cache */
 };
 
 /* True if a scanned folder or the gamelist.xml changed since the list was

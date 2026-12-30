@@ -113,9 +113,10 @@ var EXT = {nes:"nes",unf:"nes",unif:"nes",fds:"fds",smc:"snes",sfc:"snes",fig:"s
   md:"megadrive",gen:"megadrive",smd:"megadrive","32x":"sega32x",gg:"gamegear",pbp:"psx",pce:"pcengine",a26:"atari2600",
   a78:"atari7800",lnx:"atarilynx",ngp:"ngp",ngc:"ngpc",npc:"ngpc",ws:"wonderswan",wsc:"wonderswancolor",pc2:"wonderswan",
   col:"coleco",sgx:"supergrafx",min:"pokemini",a52:"atari5200",atr:"atari800",xfd:"atari800",atx:"atari800",
-  dcm:"atari800",xex:"atari800",car:"atari800"};
+  dcm:"atari800",xex:"atari800",car:"atari800",adf:"amiga",adz:"amiga",dms:"amiga",fdi:"amiga",hdf:"amiga",hdz:"amiga"};
 var BIOS = [/^scph\d+[a-z]?\.bin$/i, /^gba_bios\.bin$/i, /^gbc?_bios\.bin$/i, /^disksys\.rom$/i,
-  /^bios_cd_[uej]\.bin$/i, /^syscard\d?\.pce$/i, /^psxonpsp660\.bin$/i, /^ps1_rom\.bin$/i];
+  /^bios_cd_[uej]\.bin$/i, /^syscard\d?\.pce$/i, /^psxonpsp660\.bin$/i, /^ps1_rom\.bin$/i,
+  /^kick\d{5}\.\w+$/i,/^amiga-os-\d+.*\.rom$/i];
 var SAVE = /\.(srm|sav|rtc|eep|sra|fla|mpk|mcr)$/i;
 var STATE = /\.state(\d+|\.auto)?(\.png)?$/i;
 
@@ -235,7 +236,7 @@ $("filter").oninput = renderList;
 function autoTarget(name, kind) {
   var base = name.split("/").pop();
   if (kind !== "roms") return null;
-  for (var i = 0; i < BIOS.length; i++) if (BIOS[i].test(base)) return {target: "bios"};
+  for (var i = 0; i < BIOS.length; i++) if (BIOS[i].test(base)) return {target: "bios", path: base};
   var ext = (base.match(/\.([^.]+)$/) || [])[1];
   var sys = ext && EXT[ext.toLowerCase()];
   if (SAVE.test(base) && sys) return {target: "saves", sys: sys};
@@ -360,8 +361,10 @@ function upload(it, overwrite) {
       }
       if (yes) { upload(it, true); return; }
       it.state = "skip";
-    } else if (x.status === 401) { busy = false; showLogin("Session expired, enter the PIN again."); return; }
-    else if (x.status === 507) { it.state = "err"; it.err = "SD card full"; cancelAll = true; }
+    } else if (x.status === 401) {
+      /* sent again after the login (start) */
+      it.state = "wait"; it.done = 0; drawItem(it); busy = false; showLogin("Session expired, enter the PIN again."); return;
+    } else if (x.status === 507) { it.state = "err"; it.err = "SD card full"; cancelAll = true; }
     else if (x.status === 409 && j.error === "busy") { it.state = "err"; it.err = "Already being uploaded (another tab?)"; }
     else if (x.status === 413) { it.state = "err"; it.err = "Too big for FAT32"; }
     else if (x.status === 400) { it.state = "err"; it.err = "Invalid name"; }
@@ -397,7 +400,7 @@ function start() {
   refreshInfo(function () {
     $("login").classList.add("hidden");
     $("app").classList.remove("hidden");
-    refreshList();
+    if (next()) run(); else refreshList();
   });
 }
 (function () {

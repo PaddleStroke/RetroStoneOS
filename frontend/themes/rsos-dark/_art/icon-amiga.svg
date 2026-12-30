@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 180 130" width="180" height="130">
+<!-- RetroStoneOS original art: a one-piece home computer with a numeric keypad, and a 3.5 inch disk (Amiga system icon) -->
+<path fill="#ffffff" fill-rule="evenodd" d="M62 4H112L120 12V56H62Z
+M74 8V24H104V8Z M94 10H100V22H94Z
+M70 32H112V52H70Z
+M14 62H166L176 118A7 7 0 0 1 169 126H11A7 7 0 0 1 4 118Z
+M22 70H118L119 79H20Z M126 70H158L160 79H127Z
+M19 85H119L120 94H17Z M127 85H161L163 94H128Z
+M16 100H34L33 109H14Z M40 100H94V109H39Z M100 100H121L122 109H100Z M129 100H164L166 109H130Z"/>
+</svg>

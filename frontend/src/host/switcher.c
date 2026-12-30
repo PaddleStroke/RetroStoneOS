@@ -226,7 +226,6 @@ int host_switcher_run(void)
 	display_set_scaling(DISPLAY_SCALE_ASPECT, 4.0 / 3.0);
 	while (!done && !H.quit) {
 		struct input_nav ev;
-		enum input_hotkey hk;
 		struct pollfd pfd[2];
 		int nfd = 0, to = hin_timeout_ms();
 
@@ -249,11 +248,7 @@ int host_switcher_run(void)
 		audio_keepalive();
 		hin_poll();
 		host_poll_signals();
-		while (hin_next_hotkey(&hk))
-			if (hk == IN_HK_POWER_OFF && H.cfg.status_fd < 0) {
-				H.poweroff = true;
-				host_request_quit(HOST_EXIT_POWEROFF);
-			}
+		host_menu_hotkeys();
 		while (hin_next_nav(&ev)) {
 			if (ev.type == IN_NAV_RELEASE)
 				continue;

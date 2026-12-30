@@ -231,6 +231,12 @@ void host_video_setup(void)
 		mw = 320;
 		mh = 240;
 	}
+	if (H.rotation & 1) {
+		unsigned t = mw;
+
+		mw = mh;
+		mh = t;
+	}
 	fmt = H.hw_requested ? DRM_FORMAT_XRGB8888 : H.drm_format;
 	need = (size_t)mw * mh * 4;
 	if (need > H.shadow_size) {
@@ -319,6 +325,32 @@ static void present(const void *data, unsigned w, unsigned h, size_t pitch)
 	present_wait_us += hnow_us() - t0;
 }
 
+/* SET_ROTATION: the frame as the player sees it, for everything that uses it
+ * (the screen, the in-game menu, thumbnails, screenshots). */
+static bool rotate_frame(const void **data, unsigned *w, unsigned *h, size_t *pitch)
+{
+	int bpp = fmt_bpp(H.drm_format);
+	size_t need = (size_t)*w * *h * (size_t)bpp;
+	unsigned t = *w;
+
+	if (need > H.rot_size) {
+		void *n = realloc(H.rot_frame, need);
+
+		if (!n)
+			return false;
+		H.rot_frame = n;
+		H.rot_size = need;
+	}
+	frame_rotate(H.rot_frame, *data, (int)*w, (int)*h, (int)*pitch, bpp, H.rotation);
+	if (H.rotation & 1) {
+		*w = *h;
+		*h = t;
+	}
+	*data = H.rot_frame;
+	*pitch = (size_t)*w * (size_t)bpp;
+	return true;
+}
+
 void host_video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
 {
 	if (data == RETRO_HW_FRAME_BUFFER_VALID) {
@@ -362,6 +394,11 @@ void host_video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
 	}
 	if (!H.hw_requested && !H.skip_video)
 		H.frames_delivered++; /* (GLES frames are counted above) */
+	if (H.rotation && !H.hw_requested) {
+		if (H.skip_video && !H.cfg.headless)
+			return;       /* not shown: last_frame stays the last turned one */
+		rotate_frame(&data, &w, &h, &pitch);
+	}
 	H.last_frame = data;
 	H.last_w = w;
 	H.last_h = h;
@@ -714,6 +751,11 @@ static void on_audio(enum display_audio_phase phase, const struct display_output
 
 /* --------------------------------------------------------------- input */
 
+/* The controller for a pad with a stick: the core's DualShock, else its plain
+ * analog pad, else an analog type it calls a gamepad (prboom's "Gamepad
+ * Modern"). Any other analog sub-type is a special controller (gearsystem's
+ * Sports Pad, smsplus' paddle, puae's CD32 pad): a stick does not ask for
+ * one, and the first two ignore the d-pad. */
 static unsigned pick_port_device(int port, bool analog)
 {
 	if (analog) {
@@ -721,7 +763,11 @@ static unsigned pick_port_device(int port, bool analog)
 			if (strcasestr(H.ctrl[port][i].desc, "dualshock"))
 				return H.ctrl[port][i].id;
 		for (int i = 0; i < H.nctrl[port]; i++)
-			if ((H.ctrl[port][i].id & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG)
+			if (H.ctrl[port][i].id == RETRO_DEVICE_ANALOG)
+				return H.ctrl[port][i].id;
+		for (int i = 0; i < H.nctrl[port]; i++)
+			if ((H.ctrl[port][i].id & RETRO_DEVICE_MASK) == RETRO_DEVICE_ANALOG &&
+			    strcasestr(H.ctrl[port][i].desc, "gamepad"))
 				return H.ctrl[port][i].id;
 	}
 	return RETRO_DEVICE_JOYPAD;
@@ -754,6 +800,18 @@ static void update_ports(bool initial)
 		if (n64)
 			hin_set_dpad_to_analog(p, !pi.has_analog);
 	}
+}
+
+/* The remap last: "dpad_to_analog = 0" in a player's n64.ini wins over the
+ * mode update_ports() sets (N64 without a stick). */
+static void start_ports(void)
+{
+	const char *remap;
+
+	update_ports(true);
+	remap = hin_load_remap(H.system, H.game);
+	if (remap)
+		hlog(HLOG_INFO, "remap: %s", remap);
 }
 
 static void check_p1(void)
@@ -916,13 +974,16 @@ void host_setting_changed(const char *key, const char *value)
 	hlog(HLOG_INFO, "setting for this game: %s", line);
 }
 
-/* The in-game menu and the switcher stop the play-time clock. */
+/* The in-game menu and the switcher stop the play-time clock and the motors:
+ * the core does not run there, so it could not end its own vibration. Pauses
+ * nest (H.pt counts them). */
 void host_play_pause(bool pause)
 {
 	if (pause)
 		pt_pause(&H.pt, hnow_ms());
 	else
 		pt_resume(&H.pt, hnow_ms());
+	hin_set_rumble(H.rumble && !pause && !H.pt.paused);
 }
 
 static void playtime_report(void)
@@ -1112,12 +1173,47 @@ static void do_hotkey(enum input_hotkey hk)
 	}
 }
 
+/* A pad plugged in or out while the core does not run: the core is told once
+ * it runs again (handle_hotkeys()). */
+static bool note_pads(enum input_hotkey hk)
+{
+	if (hk != IN_HK_PAD_CONNECTED && hk != IN_HK_PAD_DISCONNECTED && hk != IN_HK_PORTS_CHANGED)
+		return false;
+	H.ports_changed = true;
+	return true;
+}
+
+/*
+ * The input layer's events while the in-game menu or the switcher is open:
+ * the power key, and the pads plugged in or out. True: the players changed.
+ */
+bool host_menu_hotkeys(void)
+{
+	enum input_hotkey hk;
+	bool changed = false;
+
+	while (hin_next_hotkey(&hk)) {
+		if (hk == IN_HK_POWER_OFF && H.cfg.status_fd < 0) {
+			H.poweroff = true;
+			host_request_quit(HOST_EXIT_POWEROFF);
+		} else if (note_pads(hk)) {
+			changed = true;
+		}
+	}
+	return changed;
+}
+
 static void handle_hotkeys(void)
 {
 	enum input_hotkey hk;
 
 	while (hin_next_hotkey(&hk))
 		do_hotkey(hk);
+	if (H.ports_changed && !H.quit && !H.bench_step) {
+		H.ports_changed = false;
+		update_ports(false);
+		check_p1();
+	}
 }
 
 /*
@@ -1271,14 +1367,15 @@ static void sleep_until_wake(void)
 	hlog(HLOG_INFO, "wake");
 	if (H.display_ok)
 		display_set_active(true);
-	/* The key that woke the unit must not reach the game. */
+	/* The key that woke the unit must not reach the game; a pad that went
+	 * away meanwhile (Bluetooth: switched itself off) must. */
 	hin_poll();
 	{
 		enum input_hotkey hk;
 		struct input_nav ev;
 
 		while (hin_next_hotkey(&hk))
-			;
+			note_pads(hk);
 		while (hin_next_nav(&ev))
 			;
 	}
@@ -2473,7 +2570,8 @@ int host_run(const struct host_config *cfg)
 	hin_set_p1_policy((enum input_p1_policy)H.cfg.p1_policy);
 	if (H.cfg.p1_device && *H.cfg.p1_device) {
 		hin_set_p1_device(H.cfg.p1_device);
-		hlog(HLOG_INFO, "input: launched by %s (player 1 under the auto policy)", H.cfg.p1_device);
+		hlog(HLOG_INFO, "input: launched by %.*s (player 1 under the auto policy)",
+		     input_id_log_len(H.cfg.p1_device), H.cfg.p1_device);
 	}
 	hlog(HLOG_INFO, "input: %s, player 1 %s, C/Z buttons %s", hin_backend(),
 	     H.cfg.p1_policy == INPUT_P1_BUILTIN ? "built-in" : H.cfg.p1_policy == INPUT_P1_EXTERNAL ? "external" : "auto",
@@ -2576,13 +2674,7 @@ int host_run(const struct host_config *cfg)
 	host_audio_setup();
 	host_reevaluate_pacing();
 	sram_load();
-	update_ports(true);
-	{
-		const char *remap = hin_load_remap(H.system, H.game);
-
-		if (remap)
-			hlog(HLOG_INFO, "remap: %s", remap);
-	}
+	start_ports();
 	if (H.bench_step) {
 		bench_step_load_state();
 	} else if (cfg->load_state_file && hfile_exists(cfg->load_state_file)) {
@@ -2740,6 +2832,7 @@ out_info:
 	free(H.aout);
 	free(H.shadow);
 	free(H.headless_frame);
+	free(H.rot_frame);
 	free(BOV.spx);
 	free(B.ft);
 	if (ret == HOST_EXIT_POWEROFF && cfg->status_fd < 0 && cfg->poweroff_cmd)

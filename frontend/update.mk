@@ -69,7 +69,7 @@ RSOS_UPDATE_PUBKEY ?= $(UPD_DIR)/assets/update.pub
 # publishes its own signed updates sets both.
 RSOS_UPDATE_REPO ?=
 
-.PHONY: update-all check-update update-install mkupdate
+.PHONY: update-all check-update check-covers update-install mkupdate
 
 update-all: $(UPD_BIN)
 
@@ -118,6 +118,14 @@ $(STORE_BIN): $(STORE_OBJS)
 
 update-all: $(STORE_BIN)
 
+# rsos-covers against a fake server that fails when told to
+COVERS_TEST = $(UPD_BUILD)/test-covers
+$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/tests/covers_fake.o
+	$(CC) $(LDFLAGS) -o $@ $^
+
+check-covers: $(COVERS_TEST)
+	sh $(UPD_DIR)/src/update/tests/covers_test.sh $(COVERS_TEST) $(abspath $(UPD_BUILD))
+
 $(UPD_TEST): $(UPD_OBJS) $(UPD_BUILD)/src/update/tests/test_update.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_LIBS)
 
@@ -129,6 +137,7 @@ $(UPD_MKUPDATE): $(UPD_MKUPDATE_SRCS) $(wildcard $(UPD_DIR)/src/update/*.h)
 
 mkupdate: $(UPD_MKUPDATE)
 
+check-update: check-covers
 check-update: $(UPD_TEST) $(UPD_BIN) $(UPD_MKUPDATE) $(STORE_BIN)
 	$(UPD_TEST) $(abspath $(BUILDDIR))/update-check
 	sh $(UPD_DIR)/src/update/tests/cli_test.sh $(UPD_BIN) $(UPD_MKUPDATE) $(abspath $(BUILDDIR))/update-cli
@@ -168,6 +177,8 @@ check-update-ui: $(UI_BUILD)/rsos-uipreview
 	printf 'version=0.2.0\nslot=b\nannounced=0\n' > $(UPD_UI_DIR)/data/rsos/update-state.ini
 	FAKE_UPDATE_BOOT=updated $(UPD_PREVIEW) --keys "wait:500 expect:dialog:Updated_to_RetroStoneOS_0.2.0. a"
 	FAKE_UPDATE_BOOT=none $(UPD_PREVIEW) --keys "wait:500 expect:carousel"
+	@echo "check-update-ui: after a fallback: the previous version was restored"
+	FAKE_UPDATE_BOOT=failed $(UPD_PREVIEW) --keys "wait:500 expect:dialog:The_last_update_didn't_start a"
 	@echo "check-update-ui: a USB drive with a package: \"Install system update\" in its dialog"
 	rm -rf /tmp/rsos-upd-stick && mkdir -p /tmp/rsos-upd-stick/RetroStoneOS
 	printf 'x' > /tmp/rsos-upd-stick/RetroStoneOS/retrostoneos-0.2.0-retrostone2.rsu

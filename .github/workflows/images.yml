@@ -44,7 +44,7 @@ defaults:
 env:
   # The RetroStone VC ref the images are built from: "main", or a tag or
   # commit to pin a release to.
-  RETROSTONE_VC_REF: c900b9839c15bfc7c75c05fe91ffb6e86c57b89e
+  RETROSTONE_VC_REF: e926c661856546b869dee81b02bebb2f164280a9
 
 jobs:
   boards:
@@ -186,10 +186,19 @@ jobs:
           path: ~/.rsos-cache/dl
           key: ${{ steps.dl-cache.outputs.cache-primary-key }}
 
+      # `timeout` stops the whole build at 300 min. When the step's own limit
+      # did it, the compilers ran on while the ccache was being saved, and
+      # tar gave up ("file changed as we read it"): nothing was saved.
       - name: Build
         id: build
-        timeout-minutes: 300
-        run: sh scripts/ci/build-board.sh "$BOARD" build
+        timeout-minutes: 305
+        run: |
+          rc=0
+          timeout --kill-after=60 300m sh scripts/ci/build-board.sh "$BOARD" build || rc=$?
+          if [ "$rc" = 124 ] || [ "$rc" = 137 ]; then
+            echo "::error::$BOARD: the build was stopped after 300 minutes; a re-run starts from the ccache saved below"
+          fi
+          exit "$rc"
 
       - name: Verify built-in RetroStone games
         run: python3 scripts/ci/check-vc-games.py "$RSOS_CI_WORK/output-$BOARD/target" "$RSOS_CI_WORK/output-$BOARD/.config" "$RETROSTONE_VC_REF"
@@ -343,6 +352,8 @@ jobs:
           df -h "$RSOS_CI_WORK" | tail -n 1
 
       - name: Release notes and SHA256SUMS
+        env:
+          MATRIX: ${{ needs.boards.outputs.matrix }}
         run: |
           D=$RSOS_CI_WORK/dist
           U=$RSOS_CI_WORK/upload
@@ -351,6 +362,8 @@ jobs:
             echo "::error::unsigned update packages in a release: $(cd "$D" && ls ./*-unsigned.rsu)"
             exit 1
           fi
+          RSOS_CI_BOARDS=$(printf '%s' "$MATRIX" | python3 -c 'import json, sys; print(" ".join(b["board"] for b in json.load(sys.stdin)["include"]))')
+          export RSOS_CI_BOARDS
           sh scripts/ci/release-notes.sh "$TAG" "$D" > "$RUNNER_TEMP/notes.md"
           cat "$RUNNER_TEMP/notes.md"
           mkdir -p "$U"

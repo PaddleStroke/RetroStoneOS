@@ -29,8 +29,10 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/file.h>
+#include <sys/resource.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
@@ -725,6 +727,83 @@ static bool slot_untouched(const char *path, size_t n)
 	return r;
 }
 
+/* a failing card: a byte of the slot changes after it was written */
+static void card_fails(struct upd_ctx *c, const char *phase, uint64_t done, uint64_t total)
+{
+	int fd;
+
+	if (strcmp(phase, "write") || done != total)
+		return;
+	fd = open(c->target_dev, O_WRONLY);
+	if (fd < 0 || pwrite(fd, "?!?!", 4, 200000) != 4)
+		exit(2);
+	close(fd);
+}
+
+/* the card fails on the very last write of the install, or on its flush:
+ * from the end of the "write" phase on, the test program's own fdatasync()
+ * and pwrite() (they replace the C library's, in update.c too) */
+static int g_flushes = -1;            /* flushes since the end of "write"; < 0: off */
+static bool g_fail_head_write;        /* else: its flush */
+static int g_faults;
+
+int fdatasync(int fd)
+{
+	if (g_flushes >= 0 && ++g_flushes == 2 && !g_fail_head_write) {
+		g_faults++;
+		errno = EIO;
+		return -1;
+	}
+	return (int)syscall(SYS_fdatasync, fd);
+}
+
+ssize_t pwrite(int fd, const void *buf, size_t n, off_t off)
+{
+	ssize_t r = 0;
+
+	/* the last write follows the first flush: 8 KiB of it (the test
+	 * image starts with 4 KiB of zeros) reach the card, the rest does not */
+	if (g_fail_head_write && g_flushes == 1 && g_faults < 2) {
+		if (g_faults++) {
+			errno = EIO;
+			return -1;
+		}
+		n = 8192;
+	}
+	if (lseek(fd, off, SEEK_SET) < 0 || (r = write(fd, buf, n)) < 0)
+		return -1;
+	return r;
+}
+
+static void last_write_fails(struct upd_ctx *c, const char *phase, uint64_t done, uint64_t total)
+{
+	(void)c;
+	if (!strcmp(phase, "write") && done == total)
+		g_flushes = 0;
+}
+
+/* STOP while the slot is read back */
+static void stop_readback(struct upd_ctx *c, const char *phase, uint64_t done, uint64_t total)
+{
+	(void)done;
+	(void)total;
+	if (!strcmp(phase, "readback"))
+		c->cancel = 1;
+}
+
+/* no superblock: U-Boot never falls back to this slot */
+static bool slot_cleared(const char *path)
+{
+	size_t len;
+	uint8_t *s = (uint8_t *)get_file(path, &len);
+	bool zero = s != NULL && len >= 65536;
+
+	for (size_t i = 0; zero && i < 65536; i++)
+		zero = s[i] == 0;
+	free(s);
+	return zero;
+}
+
 static void test_install(void)
 {
 	char root[400], pkgp[1024], slot[1024], st[1024];
@@ -754,6 +833,33 @@ static void test_install(void)
 		e = upd_scan_local(&c, NULL, f);
 		CHECK(e == RSU_OK && f->valid && f->installable && !strcmp(f->version, "0.2.0") && f->is_signed &&
 		      strstr(f->notes, "things"), "local scan: %s %s", rsu_err_code(e), f->version);
+		free(f);
+	}
+
+	/* a package cut short (an unfinished copy) is never offered: an older
+	 * complete one is, else the refusal says it is damaged */
+	{
+		struct upd_found *f = malloc(sizeof(*f));
+		struct pkg q;
+		char dir[1024], cut[1100];
+
+		make_pkg(&q, "retrostone2", "0.3.0", 1790000001, 1u << 20, &g_sk, 8, 1, 1);
+		snprintf(dir, sizeof(dir), "%s/media/usb0", root);
+		snprintf(cut, sizeof(cut), "%s/retrostoneos-0.3.0-retrostone2.rsu", dir);
+		put_file(cut, q.data, q.len / 2);
+		init_ctx(&c, root);
+		upd_load_system(&c);
+		e = upd_scan_local(&c, dir, f);
+		CHECK(e == RSU_OK && f->valid && !f->installable && f->verdict == RSU_E_PAYLOAD,
+		      "a truncated package alone: refused (%s)", rsu_err_code(f->verdict));
+		e = upd_scan_local(&c, NULL, f);
+		CHECK(e == RSU_OK && f->installable && !strcmp(f->version, "0.2.0"),
+		      "a newer truncated package does not hide a good one: %s", f->version);
+		put_file(cut, q.data, q.len);
+		e = upd_scan_local(&c, NULL, f);
+		CHECK(e == RSU_OK && f->installable && !strcmp(f->version, "0.3.0"), "complete: %s", f->version);
+		unlink(cut);
+		free_pkg(&q);
 		free(f);
 	}
 
@@ -934,6 +1040,57 @@ static void test_install(void)
 	CHECK(e == RSU_OK && slot_equals(slot, p.image, p.image_len) && env_is(root, "rsos_slot", "b"),
 	      "the retry installs: %s", rsu_err_code(e));
 	free_pkg(&p);
+
+	/* the slot does not read back as written (a failing card): it must not
+	 * stay a fallback target with a damaged system either */
+	make_system(root, "0.1.0", "release", "root=/dev/mmcblk0p2 rsos.slot=a", env_a, true);
+	make_slot(slot, SLOT);
+	make_pkg(&p, "retrostone2", "0.2.0", 1790000000, 1u << 20, &g_sk, 7, 1, 1);
+	write_pkg(pkgp, &p);
+	init_ctx(&c, root);
+	snprintf(c.target_dev, sizeof(c.target_dev), "%s", slot);
+	upd_load_system(&c);
+	c.progress = card_fails;
+	e = upd_apply_file(&c, pkgp, false, h);
+	{
+		size_t len;
+		uint8_t *s = (uint8_t *)get_file(slot, &len);
+		bool zero = s != NULL;
+
+		for (size_t i = 0; zero && i < 65536; i++)
+			zero = s[i] == 0;
+		CHECK(e == RSU_E_IMAGE && zero && env_is(root, "rsos_slot", "a") && env_is(root, "rsos_ok", "1"),
+		      "read back differently: %s, %s superblock", rsu_err_code(e), zero ? "no" : "still a");
+		free(s);
+	}
+	free_pkg(&p);
+
+	/* the last write (the superblock) or its flush fails, or STOP during the
+	 * read-back: an unfinished or unchecked system is no fallback target */
+	for (int i = 0; i < 3; i++) {
+		static const char *const what[] = { "last flush fails", "last write fails", "STOP in the read-back" };
+		enum rsu_err want = i == 2 ? RSU_E_CANCELLED : RSU_E_IO;
+
+		make_system(root, "0.1.0", "release", "root=/dev/mmcblk0p2 rsos.slot=a", env_a, true);
+		make_slot(slot, SLOT);
+		/* 2 MiB: read back in two steps, STOP is seen before the second */
+		make_pkg(&p, "retrostone2", "0.2.0", 1790000000, 2u << 20, &g_sk, 7, 1, 1);
+		write_pkg(pkgp, &p);
+		init_ctx(&c, root);
+		snprintf(c.target_dev, sizeof(c.target_dev), "%s", slot);
+		upd_load_system(&c);
+		c.progress = i == 2 ? stop_readback : last_write_fails;
+		g_fail_head_write = i == 1;
+		g_faults = 0;
+		e = upd_apply_file(&c, pkgp, false, h);
+		g_flushes = -1;
+		g_fail_head_write = false;
+		CHECK(e == want && g_faults == (i == 2 ? 0 : i + 1), "%s: %s, %d faults", what[i], rsu_err_code(e),
+		      g_faults);
+		CHECK(slot_cleared(slot), "%s: the slot has no superblock", what[i]);
+		CHECK(env_is(root, "rsos_slot", "a") && env_is(root, "rsos_ok", "1"), "%s: slot a still boots", what[i]);
+		free_pkg(&p);
+	}
 
 	/* a slot smaller than the image */
 	make_system(root, "0.1.0", "release", "root=/dev/mmcblk0p2 rsos.slot=a", env_a, true);
@@ -1188,6 +1345,78 @@ static void die_halfway(struct upd_ctx *c, const char *phase, uint64_t done, uin
 		_exit(42);
 }
 
+/* a server that hangs up at once: a connection lost during the TLS handshake */
+static void *hangup_server(void *arg)
+{
+	int s = *(int *)arg, fd;
+
+	while ((fd = accept(s, NULL, NULL)) >= 0) {
+		shutdown(fd, SHUT_RDWR);
+		close(fd);
+	}
+	return NULL;
+}
+
+static void test_download_errors(void)
+{
+	char root[400], url[256], path[1024];
+	struct upd_ctx c;
+	struct pkg p;
+	enum rsu_err e;
+	pid_t pid;
+	int status = 0;
+
+	printf("== downloads: what the error says\n");
+	wpath(root, sizeof(root), "dlerr");
+	make_system(root, "0.1.0", "release", "root=/dev/mmcblk0p2 rsos.slot=a", "rsos_slot=a\nrsos_ok=1\n", true);
+	make_pkg(&p, "retrostone2", "0.2.0", 1790000000, 3u << 20, &g_sk, 3, 1, 1);
+	add_route("/dl/pkg.rsu", p.data, p.len);
+	snprintf(url, sizeof(url), "http://127.0.0.1:%d/dl/pkg.rsu", g_port);
+	init_ctx(&c, root);
+	c.allow_http = true;
+	upd_load_system(&c);
+
+	/* the card refuses a write (a file size limit stands in for it): not
+	 * "the server gave an unexpected answer" */
+	pid = fork();
+	if (pid == 0) {
+		struct rlimit rl = { 65536, 65536 };
+
+		signal(SIGXFSZ, SIG_IGN);
+		setrlimit(RLIMIT_FSIZE, &rl);
+		_exit(upd_download(&c, url, "retrostoneos-0.2.0-retrostone2.rsu", p.len, path, sizeof(path)));
+	}
+	waitpid(pid, &status, 0);
+	CHECK(WIFEXITED(status) && WEXITSTATUS(status) == RSU_E_IO, "write error: %s",
+	      rsu_err_code((enum rsu_err)WEXITSTATUS(status)));
+
+	/* a connection lost during the TLS handshake is a network error (the
+	 * download tries again), not "the secure connection failed" */
+	if (http_have_tls() && access(c.ca_file, R_OK) == 0) {
+		struct sockaddr_in a = { 0 };
+		socklen_t al = sizeof(a);
+		struct http_opts o = { .ca_file = c.ca_file, .timeout_ms = 5000 };
+		struct http_resp resp;
+		char err[512] = "";
+		static int s;
+		pthread_t t;
+
+		s = socket(AF_INET, SOCK_STREAM | SOCK_CLOEXEC, 0);
+		a.sin_family = AF_INET;
+		a.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+		if (bind(s, (struct sockaddr *)&a, sizeof(a)) < 0 || listen(s, 8) < 0)
+			exit(2);
+		getsockname(s, (struct sockaddr *)&a, &al);
+		pthread_create(&t, NULL, hangup_server, &s);
+		pthread_detach(t);
+		snprintf(url, sizeof(url), "https://127.0.0.1:%d/dl/pkg.rsu", ntohs(a.sin_port));
+		e = http_get(&o, url, 0, -1, NULL, NULL, NULL, &resp, err, sizeof(err));
+		CHECK(e == RSU_E_NETWORK, "handshake cut: %s (%s)", rsu_err_code(e), err);
+	}
+	free_pkg(&p);
+	g_nroutes = 0;
+}
+
 static void test_download(void)
 {
 	char root[400], url[256], path[1024], part[1040];
@@ -1341,6 +1570,28 @@ static void test_download(void)
 	snprintf(url, sizeof(url), "http://127.0.0.1:%d/dl/pkg.rsu", g_port);
 	e = upd_download(&c, url, "retrostoneos-0.2.0-retrostone2.rsu", p.len, path, sizeof(path));
 	CHECK(e == RSU_E_TLS, "plain http refused on the device: %s", rsu_err_code(e));
+	/* what older downloads left (90 MB each) goes when another one starts;
+	 * the user's own package and other files stay */
+	{
+		static const char *const old[] = {
+			"rsos/update/retrostoneos-0.1.5-retrostone2.rsu",
+			"rsos/update/retrostoneos-0.1.6-retrostone2.rsu.part",
+			"rsos/update/retrostoneos-0.1.6-retrostone2.rsu.part.info",
+			"update/retrostoneos-0.1.5-retrostone2.rsu", "rsos/update/notes.txt",
+		};
+		char f[5][1024];
+
+		for (int i = 0; i < 5; i++) {
+			snprintf(f[i], sizeof(f[i]), "%s/data/%s", root, old[i]);
+			put_text(f[i], "x");
+		}
+		c.allow_http = true;
+		unlink(path);
+		e = upd_download(&c, url, "retrostoneos-0.2.0-retrostone2.rsu", p.len, path, sizeof(path));
+		CHECK(e == RSU_OK && access(path, F_OK) == 0 && access(f[0], F_OK) < 0 && access(f[1], F_OK) < 0 &&
+		      access(f[2], F_OK) < 0, "older downloads removed: %s", rsu_err_code(e));
+		CHECK(access(f[3], F_OK) == 0 && access(f[4], F_OK) == 0, "the user's files are kept");
+	}
 	/* the package itself: the full install from the download */
 	c.allow_http = true;
 	{
@@ -1524,6 +1775,7 @@ int main(int argc, char **argv)
 	test_install();
 	test_boot();
 	test_download();
+	test_download_errors();
 	test_check_net();
 	printf("test_update: %d passed, %d failed\n", g_pass, g_fail);
 	return g_fail ? 1 : 0;

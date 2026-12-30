@@ -569,6 +569,7 @@ static int refusal_rank(enum rsu_err e)
 	case RSU_E_BOOTLOADER: return 9;
 	case RSU_E_UPDATER: return 8;
 	case RSU_E_BADSIG: return 7;
+	case RSU_E_PAYLOAD: return 7;
 	case RSU_E_UNSIGNED: return 6;
 	case RSU_E_NOKEY: return 6;
 	case RSU_E_VARIANT: return 6;
@@ -585,6 +586,7 @@ static void consider(struct upd_ctx *c, const char *path, struct upd_found *best
 	static struct rsu_header h;
 	enum rsu_err e;
 	struct stat st;
+	uint64_t size;
 	unsigned flags = c->flags;
 
 	if (upd_read_header(c, path, &h) != RSU_OK)
@@ -596,6 +598,11 @@ static void consider(struct upd_ctx *c, const char *path, struct upd_found *best
 	e = rsu_policy(&c->sys, &h, flags);
 	if (e == RSU_OK && !c->ab)
 		e = RSU_E_NOAB;
+	/* cut short (an unfinished copy): the install would refuse it, and until
+	 * then it would hide a good package or the same version online */
+	size = stat(path, &st) == 0 ? (uint64_t)st.st_size : 0;
+	if (e == RSU_OK && size < h.payload_offset + h.m.payload_size)
+		e = RSU_E_PAYLOAD;
 	upd_logf("found %s: %s %s for %s (%s): %s", path, h.has_sig ? "signed" : "unsigned", h.m.version, h.m.board,
 		 h.m.variant, e ? rsu_err_code(e) : "installable");
 	if (e == RSU_OK) {
@@ -613,7 +620,7 @@ static void consider(struct upd_ctx *c, const char *path, struct upd_found *best
 	cpy(best->name, strrchr(path, '/') ? strrchr(path, '/') + 1 : path, sizeof(best->name));
 	cpy(best->version, h.m.version, sizeof(best->version));
 	best->build_time = h.m.build_time;
-	best->size = stat(path, &st) == 0 ? (uint64_t)st.st_size : 0;
+	best->size = size;
 	best->is_signed = h.has_sig;
 	best->installable = e == RSU_OK;
 	best->verdict = e;
@@ -970,6 +977,7 @@ struct dl {
 	int fd;
 	uint64_t off, from, size;
 	bool bad;
+	enum rsu_err code;            /* what bad means */
 	char why[256];
 };
 
@@ -985,6 +993,7 @@ static int dl_head(const struct http_resp *r, void *user)
 		d->off = 0;
 		if (ftruncate(d->fd, 0) < 0) {
 			snprintf(d->why, sizeof(d->why), "truncate: %s", strerror(errno));
+			d->code = RSU_E_IO;
 			d->bad = true;
 			return -1;
 		}
@@ -1020,6 +1029,7 @@ static int dl_data(const void *data, size_t n, void *user)
 		if (w < 0 && errno == EINTR)
 			continue;
 		if (w <= 0) {
+			d->code = w < 0 && errno == ENOSPC ? RSU_E_SPACE : RSU_E_IO;
 			snprintf(d->why, sizeof(d->why), "write: %s", w < 0 ? strerror(errno) : "short write");
 			d->bad = true;
 			return -1;
@@ -1031,6 +1041,35 @@ static int dl_data(const void *data, size_t n, void *user)
 	if (d->c->progress)
 		d->c->progress(d->c, "download", d->off, d->size);
 	return 0;
+}
+
+/* Packages of other versions in our download folder (a download stopped or
+ * replaced by a newer release, an install that never followed): about 90 MB
+ * each, and nothing else would ever delete them. */
+static void remove_other_downloads(const char *dir, const char *name)
+{
+	static const char *const ends[] = { ".rsu", ".rsu.part", ".rsu.part.info" };
+	size_t l = strlen(name);
+	DIR *d = opendir(dir);
+	struct dirent *de;
+
+	if (!d)
+		return;
+	while ((de = readdir(d))) {
+		const char *f = de->d_name;
+		char p[PATH_MAX];
+
+		if (strncmp(f, "retrostoneos-", 13) || (!strncmp(f, name, l) && (!f[l] || f[l] == '.')))
+			continue;
+		for (size_t i = 0; i < sizeof(ends) / sizeof(ends[0]); i++)
+			if (ends_with(f, ends[i])) {
+				snprintf(p, sizeof(p), "%s/%s", dir, f);
+				if (unlink(p) == 0)
+					upd_logf("removed %s (another version)", p);
+				break;
+			}
+	}
+	closedir(d);
 }
 
 static enum rsu_err download(struct upd_ctx *c, const char *url, const char *name, uint64_t size,
@@ -1078,6 +1117,7 @@ static enum rsu_err download(struct upd_ctx *c, const char *url, const char *nam
 	snprintf(part, sizeof(part), "%s.part", fin);
 	snprintf(info, sizeof(info), "%s.part.info", fin);
 	cpy(path_out, fin, n);
+	remove_other_downloads(dir, name);
 	if (stat(fin, &st) == 0 && (uint64_t)st.st_size == size) {
 		/* (checked by upd_apply_file, which deletes it if it is damaged) */
 		upd_logf("%s is already downloaded", fin);
@@ -1112,10 +1152,11 @@ static enum rsu_err download(struct upd_ctx *c, const char *url, const char *nam
 			 tries ? " (retry)" : "");
 		d.off = d.from;
 		d.bad = false;
+		d.code = RSU_E_HTTP;
 		e = http_get(&o, url, (int64_t)d.from, -1, dl_head, dl_data, &d, &r, err, sizeof(err));
 		if (d.bad) {
 			seterr(c, "download: %s", d.why);
-			e = RSU_E_HTTP;
+			e = d.code;
 			break;
 		}
 		d.from = d.off;
@@ -1344,6 +1385,21 @@ static enum rsu_err writer_put(struct writer *w, const uint8_t *p, size_t n)
 	return RSU_OK;
 }
 
+/* the slot holds an unfinished, damaged or unchecked system: without its
+ * superblock U-Boot never falls back to it, as after an interrupted write.
+ * tfd is the descriptor the slot was written through (O_EXCL, checked not to
+ * be the running system). */
+static void invalidate_slot(struct upd_ctx *c, int tfd)
+{
+	uint8_t *zero = calloc(1, HEAD_HOLD);
+
+	if (!zero || write_full(tfd, zero, HEAD_HOLD, 0) < 0 || fdatasync(tfd) < 0)
+		upd_logf("warning: %s: could not clear the slot", c->target);
+	else
+		upd_logf("slot %c cleared", c->target_slot);
+	free(zero);
+}
+
 /* pass 2: decompress, write, hash both sides */
 static enum rsu_err write_image(struct upd_ctx *c, int pfd, const struct rsu_header *h, int tfd, uint8_t *inbuf,
 				uint8_t *outbuf)
@@ -1468,6 +1524,7 @@ static enum rsu_err write_image(struct upd_ctx *c, int pfd, const struct rsu_hea
 	maybe_abort("head", 0);
 	if (write_full(tfd, w.head, w.head_len, 0) < 0 || fdatasync(tfd) < 0) {
 		seterr(c, "writing %s: %s", c->target, strerror(errno));
+		invalidate_slot(c, tfd);
 		e = RSU_E_IO;
 		goto out;
 	}
@@ -1721,13 +1778,15 @@ enum rsu_err upd_apply_file(struct upd_ctx *c, const char *path, bool downloaded
 		goto out;
 	}
 	e = write_image(c, pfd, h, tfd, buf, out);
-	close(tfd);
-	tfd = -1;
 	if (e)
 		goto out;
 	e = readback(c, h, buf);
-	if (e)
+	if (e) {
+		invalidate_slot(c, tfd);
 		goto out;
+	}
+	close(tfd);
+	tfd = -1;
 	maybe_abort("before-env", 0);
 	if (c->cancel) {
 		e = RSU_E_CANCELLED;
@@ -1797,15 +1856,20 @@ static void state_value(const char *t, const char *key, char *out, size_t n)
 		}
 }
 
-/* a downloaded package is only removed from our own download folder */
-static void remove_download(struct upd_ctx *c, const char *file)
+bool upd_is_download(struct upd_ctx *c, const char *file)
 {
 	char dir[PATH_MAX];
 	size_t l;
 
 	snprintf(dir, sizeof(dir), "%s/rsos/update/", c->data_dir);
 	l = strlen(dir);
-	if (!file[0] || strncmp(file, dir, l) || strchr(file + l, '/') || strstr(file, ".."))
+	return !strncmp(file, dir, l) && file[l] && !strchr(file + l, '/') && !strstr(file, "..");
+}
+
+/* a downloaded package is only removed from our own download folder */
+static void remove_download(struct upd_ctx *c, const char *file)
+{
+	if (!upd_is_download(c, file))
 		return;
 	if (unlink(file) == 0)
 		upd_logf("removed %s", file);

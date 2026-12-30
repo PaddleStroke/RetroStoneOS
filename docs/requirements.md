@@ -211,7 +211,7 @@ The kernel has `RTC_DRV_SUNXI=y` (sunxi_defconfig), and `RTC_HCTOSYS` sets the c
 
 | Item | Status | Pri | How |
 |---|---|---|---|
-| RTC runs on the external crystal | M | P1 | TODO(hw): check that LOSC_CTRL (0x01c20c00) bit 0 = external 32k after boot. Measure drift over 24 h. The internal RC is ±30% |
+| RTC runs on the external crystal | M | P1 | Kernel patch 0007 sets LOSC_CTRL (0x01c20d00) bit 0: it was 0 (internal RC, 2% slow) on the device. The patched driver sets it on the device. TODO(hw): measure the drift over 24 h |
 | Invalid-clock fallback | M | P1 | At shutdown and every 10 min, save the time to `/data/rsos/clock`. At boot, if the RTC is earlier than that (reset to its epoch after a dead battery), set the clock from the file and flag it "unset". Onion does the same on RTC-less devices |
 | Timezone | M | P1 | A POSIX `TZ=` string in settings (no tzdata package). The UI offers ~40 zones |
 | Manual date/time screen | M | P1 | Set the clock, then `hwclock -w` (BusyBox) |
@@ -250,7 +250,7 @@ The kernel has `RTC_DRV_SUNXI=y` (sunxi_defconfig), and `RTC_HCTOSYS` sets the c
 | Item | Status | Pri | How |
 |---|---|---|---|
 | Migration guide | M | P1 | `docs/migration.md` (user-facing). Warning: **the old card is ext4, which Windows cannot read**. Copy through the old firmware's Samba shares (network on) or with a Linux PC. The new image wipes the card: copy to the PC first |
-| ROM folder names | P (cores.md table) | P1 | Accept RetroPie aliases in the scanner: `genesis`→`megadrive`, `sg-1000`→`sg1000`, `fba`→`fbneo`, `mame-libretro`/`mame2003`→`arcade`, `mastersystem`, `gamegear`, `segacd`, `sega32x`, `fds`... List the unsupported ones (`n64`, `pcengine`, `atari2600`, `dreamcast`, `psp`, `amiga`, `ports`, `kodi`) until cores exist (see 16) |
+| ROM folder names | P (cores.md table) | P1 | Accept RetroPie aliases in the scanner: `genesis`→`megadrive`, `sg-1000`→`sg1000`, `fba`→`fbneo`, `mame-libretro`/`mame2003`→`arcade`, `mastersystem`, `gamegear`, `segacd`, `sega32x`, `fds`... List the unsupported ones (`n64`, `pcengine`, `atari2600`, `dreamcast`, `psp`, `ports`, `kodi`) until cores exist (see 16) |
 | Save files | M | P1 | RetroPie kept `.srm`/`.state*` **next to the ROMs** (production `savefile_directory = "default"`). On scan, if `/data/saves/<sys>/<game>.srm` is missing and `roms/<sys>/<game>.srm` exists, move it (or look in both places). `.srm` is raw SRAM and compatible for fceumm, snes9x, gambatte, gpsp, pcsx (memcard). TODO: check MD `.srm` byte order if the old core was Genesis Plus GX rather than PicoDrive, and mame2003 → mame2003-plus nvram |
 | Save states | M | P1 | States are core-version specific and usually **won't load**. Say so. Only SRAM is guaranteed |
 | gamelist.xml | P (the xml parser tolerates the ES quirks) | P1 | Read `roms/<sys>/gamelist.xml`. Rewrite `~/.emulationstation/downloaded_images/<sys>/x.png` to `roms/<sys>/media/`. Otherwise tell users to re-scrape with Skraper |

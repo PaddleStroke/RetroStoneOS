@@ -45,7 +45,8 @@ enum ax_kind { AX_NONE = 0, AX_STICK, AX_BUTTONS, AX_TRIGGER, AX_HAT };
 struct axmap {
 	uint8_t kind;
 	int8_t a, b;       /* STICK: stick, axis; BUTTONS: neg btn, pos btn;
-			    * TRIGGER: btn, -; HAT: 0 = x, 1 = y */
+			    * TRIGGER: btn, btn of the - half (0: none);
+			    * HAT: 0 = x, 1 = y */
 	bool invert;
 	bool half;         /* TRIGGER on a full-range axis: only the + half */
 };
@@ -70,6 +71,7 @@ struct dev {
 	char name[80];
 	struct input_id id;
 	char guid[33];
+	char address[18];             /* a pad's Bluetooth address, "" = none */
 	bool builtin, builtin_stick, keyboard, power_only;
 	bool configured;
 	enum input_mapping_source source;
@@ -106,9 +108,17 @@ struct dev {
 	bool ff_playing;
 };
 
+/* A pad that went away, recognised by its address when it comes back. */
+struct away {
+	char address[18];
+	int seq;                      /* its connection order */
+	int place;                    /* connected players before it */
+};
+
 #define NAV_QUEUE 64
 #define HK_QUEUE 32
 #define CAP_QUEUE 16
+#define CAP_HOLD_MS 2000   /* a control that stays "held" longer (a bad axis) blocks nothing */
 
 /* While a key is down, its device's kernel key state is re-read this often;
  * a hold this long is logged once (issue #10: buttons reported as held) */
@@ -121,6 +131,7 @@ struct input {
 	struct dev *devs[INPUT_MAX_DEVICES];
 	struct pad builtin;
 	bool builtin_present;
+	bool builtin_used;            /* a button or the stick, in the game */
 	bool stick_fitted;
 	int stick_raw[2];
 	int seq;
@@ -133,6 +144,8 @@ struct input {
 	bool cz;
 	/* ports: -2 = none, -1 = built-in pad, else device slot */
 	int port_dev[INPUT_MAX_PORTS];
+	struct away away[INPUT_MAX_DEVICES];   /* in player order */
+	int n_away;
 	bool dpad_analog[INPUT_MAX_PORTS];
 	uint8_t remap[IN_NUM_BUTTONS];
 	/* nav */
@@ -151,9 +164,12 @@ struct input {
 	int cap_slot;
 	char capq[CAP_QUEUE][16];
 	int cap_head, cap_tail;
+	int cap_ctl;                  /* the control captured last, while held; -1 = none */
+	int64_t cap_ctl_at;
+	bool cap_ctl_stick;           /* it is an axis that rests in its middle */
 	/* pending device nodes (inotify create before the node is usable) */
 	char pending[8][32];
-	int64_t pending_at[8];
+	int64_t pending_at[8], pending_until[8];
 	/* backlight */
 	char bl_path[600];
 	int bl_max;
@@ -579,8 +595,13 @@ static int apply_sdl_mapping(struct dev *d, const char *mapping)
 				d->ax[code] = (struct axmap){ AX_STICK, (int8_t)stick, (int8_t)axis,
 							      invert, false };
 			} else if (t == IN_L2 || t == IN_R2) {
-				d->ax[code] = (struct axmap){ AX_TRIGGER, (int8_t)t, 0, invert,
-							      sign == '+' };
+				/* "+a2" and "-a2": the two halves of one axis */
+				if (!sign || d->ax[code].kind != AX_TRIGGER || !d->ax[code].half)
+					d->ax[code] = (struct axmap){ AX_TRIGGER, 0, 0, invert, sign != 0 };
+				if (sign == '-')
+					d->ax[code].b = (int8_t)t;
+				else
+					d->ax[code].a = (int8_t)t;
 			} else if (t >= 0) {
 				if (d->ax[code].kind != AX_BUTTONS)
 					d->ax[code] = (struct axmap){ AX_BUTTONS, -1, -1, false, false };
@@ -928,47 +949,62 @@ static struct pad *port_pad(const struct input *in, int port)
 	return NULL;
 }
 
+/* The address in a device id (below), NULL = none. */
+static const char *id_address(const char *id)
+{
+	const char *bar = strchr(id, '|');
+
+	bar = bar ? strchr(bar + 1, '|') : NULL;
+	return bar ? bar + 1 : NULL;
+}
+
 /*
  * Device id for input_last_source_id() / input_set_p1_device():
- * "builtin", or "<evdev path>|<SDL guid>". The path tells two identical
- * pads apart; the guid alone still matches after a re-plug renumbered the
- * node.
+ * "builtin", or "<evdev path>|<SDL guid>[|<Bluetooth address>]". With an
+ * address only that pad matches, on any node. Without one the path tells two
+ * identical pads apart; the guid alone still matches after a re-plug
+ * renumbered the node.
  */
 int input_ports_resolve_id(const char *id, const struct input_port_dev *devs, int n, bool builtin_present)
 {
-	const char *bar;
-	int by_guid = -3, seq = 0;
+	const char *bar, *address;
+	int found = -3, seq = 0;
 
 	if (!id || !*id)
 		return -3;
 	if (!strcmp(id, "builtin"))
 		return builtin_present ? -1 : -3;
 	bar = strchr(id, '|');
-	for (int i = 0; i < n; i++) {
+	address = id_address(id);
+	for (int i = 0; i < n && bar; i++) {
 		const struct input_port_dev *d = &devs[i];
 
-		if (bar && !strncmp(id, d->path, (size_t)(bar - id)) && d->path[bar - id] == 0 &&
-		    !strcmp(bar + 1, d->guid))
+		if (address ? !d->address || strcmp(address, d->address) : strcmp(bar + 1, d->guid) != 0)
+			continue;
+		if (!strncmp(id, d->path, (size_t)(bar - id)) && d->path[bar - id] == 0)
 			return d->slot;
-		if (bar && !strcmp(bar + 1, d->guid) && (by_guid == -3 || d->seq < seq)) {
-			by_guid = d->slot;
+		if (found == -3 || d->seq < seq) {
+			found = d->slot;
 			seq = d->seq;
 		}
 	}
-	return by_guid;
+	return found;
 }
 
 /*
  * Player assignment (docs/input-design.md §3). ports[]: -2 none, -1 the
  * built-in pad, else a device slot. Full: `forced` (the launching
- * controller) first, then the built-in pad, then the external pads in
- * connection order; without a forced device the policy decides whether
- * external pads come first (ext_first). Incremental (hot-plug during a
- * game): devices keep their ports, a missing one is removed and the ports
- * above it move down (P1 is never left empty while a pad is connected),
- * and a new device takes the next free port, never P1's.
+ * controller) first, then the external pads in connection order, then the
+ * built-in pad: with two pads plugged in, the second one is player 2 (issue
+ * #17); without a forced device the policy decides whether external pads
+ * come first (ext_first). Incremental (hot-plug during a game): devices keep
+ * their ports, a missing one is removed and the ports above it move down (P1
+ * is never left empty while a pad is connected), and a new device takes the
+ * next free port, never P1's. A new pad also takes the port of a built-in
+ * pad nobody has used in this game (builtin_idle), which moves behind the
+ * others; once used, it keeps its port in a full assignment too.
  */
-void input_ports_assign(int *ports, bool incremental, bool builtin_present,
+void input_ports_assign(int *ports, bool incremental, bool builtin_present, bool builtin_idle,
 			const struct input_port_dev *ext, int n_ext, int forced, bool ext_first)
 {
 	int order[INPUT_MAX_DEVICES], n = 0, p = 0;
@@ -1004,31 +1040,116 @@ void input_ports_assign(int *ports, bool incremental, bool builtin_present,
 			if (!placed && p < INPUT_MAX_PORTS)
 				out[p++] = -1;
 		}
-		for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++) {
+		for (int k = 0; k < n; k++) {
 			bool placed = false;
 
 			for (int i = 0; i < p; i++)
 				placed |= out[i] == ext[order[k]].slot;
-			if (!placed)
+			if (placed)
+				continue;
+			for (int i = 1; i < p && builtin_idle && !placed; i++)
+				if (out[i] == -1) {
+					out[i] = ext[order[k]].slot;
+					if (p < INPUT_MAX_PORTS)
+						out[p++] = -1;
+					placed = true;
+				}
+			if (!placed && p < INPUT_MAX_PORTS)
 				out[p++] = ext[order[k]].slot;
 		}
 	} else {
+		bool builtin_first = forced == -3 && !ext_first;
+		int keep = INPUT_MAX_PORTS;
+
+		/* somebody plays on the built-in pad: a TV plugged in, or a pad
+		 * plugged in from the in-game menu, does not move that player */
+		for (int i = 1; i < INPUT_MAX_PORTS && forced >= 0 && !builtin_idle; i++)
+			if (ports[i] == -1)
+				keep = i;
 		if (forced != -3)
 			out[p++] = forced;
-		if (forced == -3 && ext_first && n > 0) {
-			for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++)
+		if (builtin_present && builtin_first)
+			out[p++] = -1;
+		for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++) {
+			if (ext[order[k]].slot == forced)
+				continue;
+			if (builtin_present && p == keep)
+				out[p++] = -1;
+			if (p < INPUT_MAX_PORTS)
 				out[p++] = ext[order[k]].slot;
-			if (builtin_present && p < INPUT_MAX_PORTS)
-				out[p++] = -1;
-		} else {
-			if (builtin_present && forced != -1 && p < INPUT_MAX_PORTS)
-				out[p++] = -1;
-			for (int k = 0; k < n && p < INPUT_MAX_PORTS; k++)
-				if (ext[order[k]].slot != forced)
-					out[p++] = ext[order[k]].slot;
 		}
+		if (builtin_present && !builtin_first && forced != -1 && p <= keep && p < INPUT_MAX_PORTS)
+			out[p++] = -1;
 	}
 	memcpy(ports, out, sizeof(out));
+}
+
+/*
+ * A pad with a Bluetooth address keeps its place among the players while it
+ * is away (docs/input-design.md §3). The place is the number of connected
+ * players before it: 0 for player 1. Those behind it move up, and back again
+ * when it returns, so several pads can go and come back in any order.
+ */
+static void place_keep(struct input *in, const struct dev *d)
+{
+	int at = 0;
+
+	if (d->port < 0)
+		return;
+	for (int i = 0; i < in->n_away; i++) {
+		if (in->away[i].place <= d->port)
+			at = i + 1;
+		else
+			in->away[i].place--;
+	}
+	if (!d->address[0] || in->n_away == INPUT_MAX_DEVICES)
+		return;
+	memmove(&in->away[at + 1], &in->away[at], (size_t)(in->n_away++ - at) * sizeof(in->away[0]));
+	in->away[at].seq = d->seq;
+	in->away[at].place = d->port;
+	strlcpy_(in->away[at].address, d->address, sizeof(in->away[at].address));
+}
+
+/* Pads that are back: into their old port, before the others are assigned. */
+static void places_take_back(struct input *in)
+{
+	int *ports = in->port_dev;
+
+	for (int k = 0; k < in->n_away; k++) {
+		struct away w = in->away[k];
+		struct dev *d = NULL;
+		int at = 0;
+
+		for (int i = 0; i < INPUT_MAX_DEVICES && !d; i++)
+			if (in->devs[i] && in->devs[i]->port < 0 && !strcmp(in->devs[i]->address, w.address))
+				d = in->devs[i];
+		if (!d)
+			continue;
+		if (w.seq)                    /* 0: it was never there, a new pad's order */
+			d->seq = w.seq;
+		while (at < w.place && at < INPUT_MAX_PORTS && ports[at] != -2)
+			at++;
+		if (at < INPUT_MAX_PORTS) {
+			memmove(&ports[at + 1], &ports[at], (size_t)(INPUT_MAX_PORTS - 1 - at) * sizeof(ports[0]));
+			ports[at] = d->slot;
+			d->port = at;
+		}
+		in->n_away--;
+		memmove(&in->away[k], &in->away[k + 1], (size_t)(in->n_away - k) * sizeof(in->away[0]));
+		for (int i = k; i < in->n_away; i++)
+			in->away[i].place++;
+		/* built-in buttons nobody used are player 1 or behind the pads:
+		 * input_ports_assign() adds them again there */
+		for (int i = 1; i < INPUT_MAX_PORTS && !in->builtin_used; i++) {
+			if (ports[i] != -1)
+				continue;
+			memmove(&ports[i], &ports[i + 1], (size_t)(INPUT_MAX_PORTS - 1 - i) * sizeof(ports[0]));
+			ports[INPUT_MAX_PORTS - 1] = -2;
+			for (int j = 0; j < in->n_away; j++)
+				in->away[j].place -= in->away[j].place > i;
+		}
+		k--;
+	}
 }
 
 static int ext_devices(const struct input *in, struct input_port_dev *ext)
@@ -1039,29 +1160,49 @@ static int ext_devices(const struct input *in, struct input_port_dev *ext)
 		struct dev *d = in->devs[i];
 
 		if (d && !d->builtin && !d->keyboard && !d->power_only)
-			ext[n++] = (struct input_port_dev){ i, d->seq, d->path, d->guid };
+			ext[n++] = (struct input_port_dev){ i, d->seq, d->path, d->guid, d->address };
 	}
 	return n;
 }
+
+static void ff_stop(struct dev *d);
 
 static void assign_ports_mode(struct input *in, bool incremental)
 {
 	struct input_port_dev ext[INPUT_MAX_DEVICES];
 	int old[INPUT_MAX_PORTS];
-	int n = ext_devices(in, ext), forced = -3;
-	bool ext_first;
+	int n, forced = -3;
+	bool ext_first, fresh = false;
 
 	memcpy(old, in->port_dev, sizeof(old));
+	places_take_back(in);
+	n = ext_devices(in, ext);
+	for (int i = 0; i < n; i++)
+		fresh |= in->devs[ext[i].slot]->port < 0;
 	if (in->p1 == INPUT_P1_AUTO && in->p1_id[0])
 		forced = input_ports_resolve_id(in->p1_id, ext, n, in->builtin_present);
+	/* the game's player 1 is away: the menu or a TV does not reorder the
+	 * others meanwhile, their places count from it (seq 0: it was never
+	 * there, the policy decides). But when only the built-in buttons are
+	 * left in its place, another pad turned on in the in-game menu may
+	 * become player 1: the first one may never come back (empty battery) */
+	if (forced == -3 && in->p1_id[0] && in->n_away && in->away[0].place == 0 && in->away[0].seq &&
+	    !(fresh && in->port_dev[0] == -1))
+		incremental = true;
 	ext_first = n > 0 && (in->p1 == INPUT_P1_EXTERNAL || (in->p1 == INPUT_P1_AUTO && in->docked));
-	input_ports_assign(in->port_dev, incremental, in->builtin_present, ext, n, forced, ext_first);
+	input_ports_assign(in->port_dev, incremental, in->builtin_present, !in->builtin_used, ext, n, forced,
+			   ext_first);
 	for (int i = 0; i < INPUT_MAX_DEVICES; i++)
 		if (in->devs[i])
 			in->devs[i]->port = -1;
 	for (int i = 0; i < INPUT_MAX_PORTS; i++)
 		if (in->port_dev[i] >= 0)
 			in->devs[in->port_dev[i]]->port = i;
+	/* a pad that changes port stops rumbling: the core ends the vibration
+	 * of the port it started, which is another pad's (or nobody's) now */
+	for (int i = 0; i < INPUT_MAX_PORTS; i++)
+		if (old[i] >= 0 && in->devs[old[i]] && old[i] != in->port_dev[i])
+			ff_stop(in->devs[old[i]]);
 	if (memcmp(old, in->port_dev, sizeof(old)))
 		push_hk(in, IN_HK_PORTS_CHANGED);
 }
@@ -1080,7 +1221,19 @@ static void assign_ports_hotplug(struct input *in)
 
 void input_set_p1_device(struct input *in, const char *id)
 {
+	struct input_port_dev ext[INPUT_MAX_DEVICES];
+	const char *address;
+
 	strlcpy_(in->p1_id, id ? id : "", sizeof(in->p1_id));
+	in->n_away = 0;
+	/* it went away between the menu and the game: its place is kept too */
+	address = id_address(in->p1_id);
+	if (in->p1 == INPUT_P1_AUTO && address &&
+	    input_ports_resolve_id(in->p1_id, ext, ext_devices(in, ext), false) == -3) {
+		in->away[0] = (struct away){ .seq = 0, .place = 0 };
+		strlcpy_(in->away[0].address, address, sizeof(in->away[0].address));
+		in->n_away = 1;
+	}
 	assign_ports(in);
 }
 
@@ -1098,6 +1251,7 @@ void input_set_docked(struct input *in, bool docked)
 void input_set_p1_policy(struct input *in, enum input_p1_policy p)
 {
 	in->p1 = p;
+	in->n_away = 0;               /* a new order */
 	assign_ports(in);
 }
 
@@ -1201,7 +1355,7 @@ int16_t input_port_analog(const struct input *in, int port, int stick, int axis)
 			return c;
 	}
 	if (stick == 0 && in->dpad_analog[port]) {
-		uint16_t b = pad_buttons(p);
+		uint16_t b = pad_buttons(p) & (uint16_t)~p->suppress;
 
 		if (axis == 0)
 			return (int16_t)((b & BTN_MASK(IN_LEFT)) ? -0x7fff :
@@ -1219,9 +1373,9 @@ int16_t input_port_analog_button(const struct input *in, int port, int btn)
 
 	if (!p)
 		return 0;
-	if (btn == IN_L2 && p->trig[0])
+	if (btn == IN_L2 && p->trig[0] && !(p->suppress & BTN_MASK(IN_L2)))
 		return p->trig[0];
-	if (btn == IN_R2 && p->trig[1])
+	if (btn == IN_R2 && p->trig[1] && !(p->suppress & BTN_MASK(IN_R2)))
 		return p->trig[1];
 	b = input_port_buttons(in, port);
 	return (int16_t)((b & BTN_MASK(btn)) ? 0x7fff : 0);
@@ -1345,19 +1499,22 @@ bool input_rumble(struct input *in, int port, int effect, uint16_t strength)
 	return ff_apply(d);
 }
 
+static void ff_stop(struct dev *d)
+{
+	if (!d->ff_rumble || !d->ff_playing)
+		return;
+	d->ff_strength[0] = d->ff_strength[1] = 0;
+	ff_apply(d);
+}
+
 void input_set_rumble(struct input *in, bool enabled)
 {
 	in->rumble_off = !enabled;
 	if (enabled)
 		return;
-	for (int i = 0; i < INPUT_MAX_DEVICES; i++) {
-		struct dev *d = in->devs[i];
-
-		if (d && d->ff_rumble && d->ff_playing) {
-			d->ff_strength[0] = d->ff_strength[1] = 0;
-			ff_apply(d);
-		}
-	}
+	for (int i = 0; i < INPUT_MAX_DEVICES; i++)
+		if (in->devs[i])
+			ff_stop(in->devs[i]);
 }
 
 /* ---------------------------------------------------------------- remap */
@@ -1387,8 +1544,6 @@ static bool load_remap_file(struct input *in, const char *path)
 	if (!s)
 		return false;
 	input_clear_remap(in);
-	for (int p = 0; p < INPUT_MAX_PORTS; p++)
-		in->dpad_analog[p] = false;
 	for (line = strtok_r(s, "\n", &save); line; line = strtok_r(NULL, "\n", &save)) {
 		char *eq, *k, *v, *c = strchr(line, ';');
 
@@ -1504,6 +1659,7 @@ static void dev_close(struct input *in, int slot, bool notify)
 		strlcpy_(in->last_pad, d->name, sizeof(in->last_pad));
 		push_hk(in, IN_HK_PAD_DISCONNECTED);
 	}
+	place_keep(in, d);
 	free(d);
 	in->devs[slot] = NULL;
 	if (in->cap_slot == slot)
@@ -1561,6 +1717,16 @@ static void update_stick_nav(struct pad *p)
 	p->stick_nav[3] = x > (p->stick_nav[3] ? off : on);
 }
 
+/* btn: IN_L2 or IN_R2. */
+static void set_trigger(struct pad *p, int btn, int16_t t)
+{
+	p->trig[btn == IN_R2] = t;
+	if (t > 16384)
+		p->axis_btns |= BTN_MASK(btn);
+	else if (t < 8192)
+		p->axis_btns &= (uint16_t)~BTN_MASK(btn);
+}
+
 static void handle_abs(struct input *in, struct dev *d, int code, int v)
 {
 	struct axmap *m = &d->ax[code];
@@ -1607,19 +1773,12 @@ static void handle_abs(struct input *in, struct dev *d, int code, int v)
 		if (m->a == 0)
 			update_stick_nav(p);
 		break;
-	case AX_TRIGGER: {
-		int16_t t = scale_trigger(ai, v, m->invert, m->half);
-		int idx = m->a == IN_R2 ? 1 : 0;
-
-		p->trig[idx] = t;
-		if (m->a < 0 || m->a >= IN_NUM_BUTTONS)
-			break;
-		if (t > 16384)
-			p->axis_btns |= BTN_MASK(m->a);
-		else if (t < 8192)
-			p->axis_btns &= (uint16_t)~BTN_MASK(m->a);
+	case AX_TRIGGER:
+		if (m->a)
+			set_trigger(p, m->a, scale_trigger(ai, v, m->invert, m->half));
+		if (m->b)
+			set_trigger(p, m->b, scale_trigger(ai, ai->minimum + ai->maximum - v, m->invert, true));
 		break;
-	}
 	case AX_BUTTONS: {
 		int c = (ai->minimum + ai->maximum) / 2, half = (ai->maximum - ai->minimum) / 2;
 		bool neg = half > 0 ? v < c - half / 2 : v < 0;
@@ -1670,43 +1829,69 @@ static void capture_push(struct input *in, const char *elem)
 	in->cap_head = next;
 }
 
+/*
+ * One control at a time: many pads report a trigger as a button and as an
+ * axis, and a thumb rolls over two d-pad directions. What moves while the
+ * control captured last is still held belongs to the same push. Except a
+ * button after a stick: a stick leans when it is clicked (L3, R3).
+ */
+static void capture_ctl(struct input *in, const struct input_event *ev, bool held, bool stick, const char *elem)
+{
+	int ctl = ev->type << 16 | ev->code;
+	int64_t now = ui_now_ms();
+
+	if (!held) {
+		if (in->cap_ctl == ctl)
+			in->cap_ctl = -1;
+		return;
+	}
+	if (in->cap_ctl >= 0 && in->cap_ctl != ctl && now - in->cap_ctl_at < CAP_HOLD_MS &&
+	    !(in->cap_ctl_stick && ev->type == EV_KEY))
+		return;
+	in->cap_ctl = ctl;
+	in->cap_ctl_stick = stick;
+	in->cap_ctl_at = now;
+	capture_push(in, elem);
+}
+
 static void capture_event(struct input *in, struct dev *d, const struct input_event *ev)
 {
-	char e[16];
+	char e[16] = "";
 
-	if (ev->type == EV_KEY && ev->value == 1 && ev->code < KEY_CNT &&
+	if (ev->type == EV_KEY && ev->value != 2 && ev->code < KEY_CNT &&
 	    d->btn_index[ev->code] >= 0) {
 		snprintf(e, sizeof(e), "b%d", d->btn_index[ev->code]);
-		capture_push(in, e);
+		capture_ctl(in, ev, ev->value, false, e);
 	} else if (ev->type == EV_ABS && ev->code >= ABS_HAT0X && ev->code <= ABS_HAT3Y) {
 		int h = (ev->code - ABS_HAT0X) / 2;
 		bool y = (ev->code - ABS_HAT0X) & 1;
 		int mask = ev->value == 0 ? 0 : y ? (ev->value < 0 ? 1 : 4) : (ev->value < 0 ? 8 : 2);
 
-		if (mask && d->hat_index[h] >= 0) {
+		if (d->hat_index[h] >= 0) {
 			snprintf(e, sizeof(e), "h%d.%d", d->hat_index[h], mask);
-			capture_push(in, e);
+			capture_ctl(in, ev, mask, false, e);
 		}
 	} else if (ev->type == EV_ABS && ev->code < ABS_CNT && d->axis_index[ev->code] >= 0) {
 		const struct input_absinfo *ai = &d->absinfo[ev->code];
 		int range = ai->maximum - ai->minimum;
 		int rest = d->abs_rest[ev->code];
 		int delta = ev->value - rest;
+		bool stick = rest != ai->minimum && rest != ai->maximum;
 		uint8_t st = 0;
 
 		if (range <= 0)
 			return;
-		/* a third of the range: a centred 8-bit stick (0..255, rest 128)
-		 * goes only 127 from rest, never past half the range */
-		if (abs(delta) > range / 3)
+		/* half of what the axis can travel: from the centre that is a
+		 * quarter of the range (a stick at 128 of 0..255 moves 127) */
+		if (abs(delta) > (stick ? range / 4 : range / 3))
 			st = delta < 0 ? 1 : 2;
 		else if (abs(delta) < range / 6)
 			st = 0;
 		else
 			return;
-		if (st && st != d->axis_btn_state[ev->code]) {
+		if (st != d->axis_btn_state[ev->code]) {
 			snprintf(e, sizeof(e), "%ca%d", st == 1 ? '-' : '+', d->axis_index[ev->code]);
-			capture_push(in, e);
+			capture_ctl(in, ev, st, stick, e);
 		}
 		d->axis_btn_state[ev->code] = st;
 	}
@@ -1917,6 +2102,26 @@ static enum dev_kind classify_dev(const unsigned long *keybits, const unsigned l
 	return DK_OTHER;
 }
 
+/*
+ * The Bluetooth address of a pad, from the kernel's "uniq" string; the Sony
+ * and Nintendo drivers give it over USB too. Anything else there is a USB
+ * serial number, which cheap pads share between units: not used.
+ */
+static void read_address(struct dev *d)
+{
+	char u[64] = "";
+
+	if (ioctl(d->fd, EVIOCGUNIQ(sizeof(u) - 1), u) < 0 || strlen(u) != sizeof(d->address) - 1 ||
+	    !strcmp(u, "00:00:00:00:00:00"))
+		return;
+	for (int i = 0; u[i]; i++) {
+		if (i % 3 == 2 ? u[i] != ':' : !isxdigit((unsigned char)u[i]))
+			return;
+		u[i] = (char)tolower((unsigned char)u[i]);
+	}
+	strlcpy_(d->address, u, sizeof(d->address));
+}
+
 static int dev_open(struct input *in, const char *node)
 {
 	char path[64];
@@ -1976,7 +2181,7 @@ static int dev_open(struct input *in, const char *node)
 		enum dev_kind kind = classify_dev(keybits, absbits, nkeys);
 
 		if (kind == DK_PAD) {
-			/* external gamepad */
+			read_address(d);
 		} else if (kind == DK_KEYBOARD) {
 			d->keyboard = true;
 		} else if (TEST_BIT(KEY_POWER, keybits) && nkeys <= 4 && in->cfg.handle_power_key) {
@@ -2170,6 +2375,9 @@ static void handle_inotify(struct input *in)
 					for (int i = 0; i < INPUT_MAX_DEVICES; i++)
 						if (in->devs[i] && !strcmp(in->devs[i]->path, path))
 							dev_close(in, i, true);
+					for (int k = 0; k < 8; k++)
+						if (!strcmp(in->pending[k], ev->name))
+							in->pending[k][0] = 0;
 				} else {
 					int r = dev_open(in, ev->name);
 
@@ -2179,6 +2387,7 @@ static void handle_inotify(struct input *in)
 							if (!in->pending[k][0]) {
 								strlcpy_(in->pending[k], ev->name, sizeof(in->pending[k]));
 								in->pending_at[k] = ui_now_ms() + 100;
+								in->pending_until[k] = in->pending_at[k] + 2000;
 								break;
 							}
 						}
@@ -2367,7 +2576,7 @@ int input_poll(struct input *in)
 		if (in->pending[k][0] && now >= in->pending_at[k]) {
 			int r = dev_open(in, in->pending[k]);
 
-			if (r >= 0 || now > in->pending_at[k] + 2000 || r == -ENODEV)
+			if (r >= 0 || now >= in->pending_until[k] || r == -ENODEV)
 				in->pending[k][0] = 0;
 			else
 				in->pending_at[k] = now + 100;
@@ -2381,6 +2590,11 @@ int input_poll(struct input *in)
 			in->cfg.on_power_off(in->cfg.user);
 		push_hk(in, IN_HK_POWER_OFF);
 	}
+	/* (not a hotkey, Select and a button, nor the button that closed the
+	 * in-game menu, while it is still held) */
+	if (in->mode == INPUT_MODE_GAME && in->builtin_present && !(pad_buttons(&in->builtin) & BTN_MASK(IN_SELECT)) &&
+	    (nav_bits(&in->builtin) & ~in->builtin.suppress))
+		in->builtin_used = true;
 	/* the device of the last new button press (the UI passes it to the
 	 * game it launches: that controller becomes player 1) */
 	{
@@ -2400,8 +2614,9 @@ int input_poll(struct input *in)
 			if (src == -1)
 				strlcpy_(in->last_src_id, "builtin", sizeof(in->last_src_id));
 			else
-				snprintf(in->last_src_id, sizeof(in->last_src_id), "%s|%s", in->devs[src]->path,
-					 in->devs[src]->guid);
+				snprintf(in->last_src_id, sizeof(in->last_src_id), "%s|%s%s%s", in->devs[src]->path,
+					 in->devs[src]->guid, in->devs[src]->address[0] ? "|" : "",
+					 in->devs[src]->address);
 		}
 	}
 	/* a suppressed button (a hotkey's, or one held when a menu gave the
@@ -2832,8 +3047,9 @@ size_t input_sdl_mappings(const struct input *in, char *buf, size_t n)
 /* --------------------------------------------------------------- capture */
 void input_capture_begin(struct input *in, int slot)
 {
-	in->cap_slot = slot;
+	in->cap_slot = -1;
 	in->cap_head = in->cap_tail = 0;
+	in->cap_ctl = -1;
 	if (slot >= 0 && slot < INPUT_MAX_DEVICES && in->devs[slot]) {
 		struct dev *d = in->devs[slot];
 
@@ -2847,7 +3063,13 @@ void input_capture_begin(struct input *in, int slot)
 			}
 		pad_release_all(&d->own);
 		memset(d->down, 0, sizeof(d->down));
+		in->cap_slot = slot;
 	}
+}
+
+bool input_capture_active(const struct input *in)
+{
+	return in->cap_slot >= 0;
 }
 
 bool input_capture_next(struct input *in, char *elem, int n)
@@ -2892,8 +3114,15 @@ int input_save_user_mapping(struct input *in, int slot, const char *mapping)
 	r = file_write_atomic(p, buf, strlen(buf));
 	if (r < 0)
 		return r;
-	reresolve(in, d);
 	LOGI("input: saved mapping for %s to %s", d->name, p);
+	/* this pad, and every other one of the same model that is plugged in */
+	for (int i = 0; i < INPUT_MAX_DEVICES; i++) {
+		struct dev *o = in->devs[i];
+
+		if (!o || o->builtin || o->keyboard || strcmp(o->guid, d->guid))
+			continue;
+		reresolve(in, o);
+	}
 	return 0;
 }
 

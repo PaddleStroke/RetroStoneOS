@@ -70,6 +70,7 @@ opt-in:
 | `buildroot-external/board/rpi4/`, `configs/rpi4_64_defconfig` | the community-tested Raspberry Pi 4 (64-bit) port |
 | `buildroot-external/board/retrostone2/dts/` | the RetroStone2 device tree(s) |
 | `buildroot-external/board/retrostone2/patches/linux/` | kernel patches (git format-patch style, numbered) |
+| `buildroot-external/board/retrostone2/patches/mesa3d/` | graphics driver patches (Mesa, lima; docs/graphics-driver.md) |
 | `buildroot-external/board/retrostone2/linux-patches.fragment` | kernel config options that the kernel patches need |
 | `buildroot-external/package/rsos-frontend/` | Buildroot package for `frontend/` |
 | `buildroot-external/package/libretro-*/` | libretro core packages |

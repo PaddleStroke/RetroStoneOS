@@ -192,10 +192,17 @@ boot, when entry 1 does not reach the end of the card yet:
   They are tarred to the raw free space at the far end of the card (not in any
   partition yet) and the backup is read back and verified (file count, CRC);
   then the same steps as above, and the files are restored.
-- **Card too small for the backup** (e.g. 1 GB with a full seed), or the backup
-  step fails: the FAT32 seed is kept as it is, and only its entry is grown
-  (type 0x0c) so that this runs once. TODO: the frontend's "Storage > Expand
-  data partition".
+- **Card too small for the backup** (e.g. 1 GB with a full seed; the backup must
+  also lie wholly past the end of the FAT32 filesystem), or the backup step
+  fails (also when a file cannot be read to its end): the FAT32 seed is kept as
+  it is, and only its entry is grown (type 0x0c) so that this runs once. TODO:
+  the frontend's "Storage > Expand data partition".
+- **A used card copied byte for byte to a larger one**: its data partition is
+  already exFAT, and only a FAT32 is ever converted. It is mounted as it is, at
+  its old size, and nothing is written outside it. To use the whole new card,
+  flash the image on it and copy the files over on a PC. The same goes for a
+  freshly flashed card whose RETROSTONE drive was formatted as exFAT on a PC
+  before the first boot: it stays at 128 MiB, flash the card again.
 
 **Power cuts** (system review S1, S2). Every step can be interrupted:
 
@@ -302,13 +309,16 @@ only PC junk, seed with files, a power cut (`RSOS_TEST_ABORT`) before the MBR
 write, right after it, in the middle of `mkfs.exfat`, after the format and
 after the restore, each followed by a reboot, the review's scenarios G (cut
 after sfdisk under an old image, also with files added afterwards) and H
-(stale marker after a re-flash), a damaged backup, a failed backup, a card too
-small, an unmountable exFAT without a marker (checked, not formatted; then
+(stale marker after a re-flash), a damaged backup, a failed backup, a file on
+the seed that cannot be read to its end, a card too small, a used exFAT card
+copied to a larger one, files that reach into the
+place of the backup, an unmountable exFAT without a marker (checked, not formatted; then
 `--format-confirmed` beside a tmpfs `/data`, and its refusal without a data
 problem), another filesystem (NTFS, FAT16), a blank partition and a damaged
 FAT32 (never formatted, data-problem), a marker that cannot be cleared (the
 stamp keeps a save made since), `partx` and `mkfs.exfat` failures (read-only
-until the next boot finishes), a dirty volume, and a normal boot (about 30
+until the next boot finishes), a format that only fails once (tried again in
+the same boot), a dirty volume, and a normal boot (about 30
 ms); the trace (every step on the card at 3 MiB, the kernel log, the
 watchdog closed with `V`, rootfs A, U-Boot and its environment untouched,
 nothing on a normal boot), a stub splash that stops on SIGTERM (its log in the

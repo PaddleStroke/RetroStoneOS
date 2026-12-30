@@ -68,6 +68,8 @@ static const struct sysmap g_sys[] = {
 	{ "supergrafx", "SuperGrafx", { "sgfx", "pcenginesupergrafx", "sgx", NULL } },
 	{ "pokemini", "Pok\xc3\xa9mon mini", { "pokemonmini", "pkm", NULL } },
 	{ "c64", "Commodore 64", { "commodore64", "commodore", "c64cart", NULL } },
+	/* not amiga1200/amigacd32: the core picks an A500 for floppies (docs/cores.md, "Amiga") */
+	{ "amiga", "Amiga", { "amiga500", "commodoreamiga", "puae", NULL } },
 	{ "zxspectrum", "ZX Spectrum", { "spectrum", "zx", "sinclairzxspectrum", "zxs", NULL } },
 	{ "amstradcpc", "Amstrad CPC", { "cpc", "amstrad", NULL } },
 	{ "dos", "MS-DOS", { "pc", "msdos", "dosbox", "ibmpc", NULL } },

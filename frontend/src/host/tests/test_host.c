@@ -11,6 +11,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 #include "../../audio/resampler.h"
@@ -18,6 +19,7 @@
 #include "../bench.h"
 #include "../coreinfo.h"
 #include "../draw.h"
+#include "../host_internal.h"
 #include "../hutil.h"
 #include "../ini.h"
 #include "../md5.h"
@@ -25,6 +27,7 @@
 #include "../pacing.h"
 #include "../perf.h"
 #include "../playtime.h"
+#include "../saves.h"
 
 /* A literal's length is never typed by hand (review F-L25: 66 for 65 bytes). */
 #define HWRITE_LIT(path, lit, bak) hwrite_atomic((path), (lit), sizeof(lit) - 1, (bak))
@@ -345,6 +348,63 @@ static void test_drc(void)
 
 /* ------------------------------------------------------------ ini / md5 */
 
+/* ---------------------------------------------------------- battery saves */
+
+/* saves.c alone, with this memory for a core's */
+struct host H;
+static char g_sram[1024];
+
+void host_toast(const char *fmt, ...)
+{
+	(void)fmt;
+}
+
+static void *fake_memory(unsigned id)
+{
+	return id == RETRO_MEMORY_SAVE_RAM ? g_sram : NULL;
+}
+
+static size_t fake_memory_size(unsigned id)
+{
+	return id == RETRO_MEMORY_SAVE_RAM ? sizeof(g_sram) : 0;
+}
+
+/* The .bak of a file larger than the core's memory is made by the write that
+ * works, not lost with one that failed (a full card). */
+static void test_sram_bak_retry(void)
+{
+	char dir[] = "/tmp/rsos-sram-XXXXXX", srm[64], bak[80], tmp[80], big[4096], *back;
+	size_t n = 0;
+
+	printf("battery saves: a failed write, then the file is still kept as .bak\n");
+	if (!mkdtemp(dir))
+		return;
+	snprintf(srm, sizeof(srm), "%s/g.srm", dir);
+	snprintf(bak, sizeof(bak), "%s.bak", srm);
+	snprintf(tmp, sizeof(tmp), "%s.tmp", srm);
+	memset(big, 'G', sizeof(big));
+	hwrite_atomic(srm, big, sizeof(big), false);
+	H.core.get_memory_data = fake_memory;
+	H.core.get_memory_size = fake_memory_size;
+	CHECK(saves_init(dir, dir, "g") == 0, "saves started");
+	sram_load();
+	g_sram[0] = 'x';
+	mkdir(tmp, 0755);                  /* the temporary file cannot be made */
+	sram_flush(true);
+	CHECK(hfile_size(srm) == sizeof(big) && !hfile_exists(bak), "the write failed: the file is untouched");
+	rmdir(tmp);
+	sram_flush(true);
+	back = hread_file(bak, &n);
+	CHECK(hfile_size(srm) == sizeof(g_sram) && back && n == sizeof(big) && !memcmp(back, big, n),
+	      "written the next time, the whole file kept as .bak (%zu bytes)", n);
+	free(back);
+	saves_shutdown();
+	memset(&H, 0, sizeof(H));
+	remove(srm);
+	remove(bak);
+	rmdir(dir);
+}
+
 static void test_ini_md5(void)
 {
 	struct ini ini = { 0 };
@@ -378,6 +438,40 @@ static void test_ini_md5(void)
 }
 
 /* -------------------------------------------------------------- options */
+
+/* A name so long that no save could be written under it (PR 41: names of up to
+ * 255 characters arrive by the web share and USB) */
+static void test_save_name(void)
+{
+	char in[900], a[256], b[256], p[900];
+	size_t l;
+
+	printf("save names\n");
+	memset(in, 'a', sizeof(in));
+	strcpy(in + 247, ".sfc");
+	hsave_name(in, a, sizeof(a));
+	CHECK(strlen(a) == 247 && a[246] == 'a', "247 characters: as they are");
+	in[247] = 'a';
+	strcpy(in + 251, ".sfc");
+	hsave_name(in, a, sizeof(a));
+	in[250] = 'b';
+	hsave_name(in, b, sizeof(b));
+	CHECK(strlen(a) == 235 && strlen(b) == 235 && strcmp(a, b), "251: short, and not the one of another long name");
+	snprintf(p, sizeof(p), "/tmp/%s.state.auto.sram", a);
+	CHECK(hwrite_atomic(p, "x", 1, false) == 0, "its files can be written");
+	unlink(p);
+	for (int pre = 0; pre < 3; pre++) {
+		l = (size_t)snprintf(in, sizeof(in), "%.*s", pre, "aa");
+		for (int i = 0; i < 90; i++, l += 3)
+			memcpy(in + l, "\xe3\x82\xbc", 4);
+		strcpy(in + l, ".sfc");
+		hsave_name(in, a, sizeof(a));
+		hstrlcpy(b, a, sizeof(b));
+		hutf8_trim(b);
+		CHECK(!strcmp(a, b) && (strchr(a, '~') != NULL) == (pre > 0),
+		      "%d + 90 x 3 bytes: %zu, never cut inside a character", pre, strlen(a));
+	}
+}
 
 static void test_options(void)
 {
@@ -1101,10 +1195,10 @@ static void test_perf(void)
 static void test_input_ports(void)
 {
 	struct input_port_dev ext[3] = {
-		{ 3, 5, "/dev/input/event5", "030000005e0400008e02000014010000" },
-		{ 4, 6, "/dev/input/event6", "03000000c82d00000031000011010000" },
+		{ 3, 5, "/dev/input/event5", "030000005e0400008e02000014010000", "" },
+		{ 4, 6, "/dev/input/event6", "03000000c82d00000031000011010000", "" },
 	};
-	int ports[INPUT_MAX_PORTS];
+	int ports[INPUT_MAX_PORTS] = { -2, -2, -2, -2 };
 
 	printf("player assignment (the launching controller is player 1)\n");
 	CHECK(input_ports_resolve_id("/dev/input/event6|03000000c82d00000031000011010000", ext, 2, true) == 4,
@@ -1115,29 +1209,72 @@ static void test_input_ports(void)
 	      input_ports_resolve_id("builtin", ext, 2, false) == -3, "built-in pad");
 	CHECK(input_ports_resolve_id("/dev/input/event7|ffff", ext, 2, true) == -3 &&
 	      input_ports_resolve_id("", ext, 2, true) == -3, "unknown or no id: none");
-	input_ports_assign(ports, false, true, ext, 2, 4, false);
-	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3 && ports[3] == -2,
-	      "launched by the second pad: P1 pad, P2 built-in, P3 first pad (%d %d %d %d)", ports[0], ports[1],
+	{
+		/* two Bluetooth pads of one model that swapped their nodes */
+		struct input_port_dev two[2] = { { 3, 1, "/dev/input/event5", "05", "e4:17:d8:00:00:02" },
+						 { 4, 2, "/dev/input/event6", "05", "e4:17:d8:00:00:01" } };
+
+		CHECK(input_ports_resolve_id("/dev/input/event5|05|e4:17:d8:00:00:01", two, 2, true) == 4,
+		      "a Bluetooth pad: by its address, not its node");
+		CHECK(input_ports_resolve_id("/dev/input/event5|05|e4:17:d8:00:00:01", two, 1, true) == -3,
+		      "and no other pad of that model in its place");
+	}
+	input_ports_assign(ports, false, true, false, ext, 2, 4, false);
+	CHECK(ports[0] == 4 && ports[1] == 3 && ports[2] == -1 && ports[3] == -2,
+	      "launched by the second pad: P1 that pad, P2 the first pad, P3 built-in (%d %d %d %d)", ports[0], ports[1],
 	      ports[2], ports[3]);
-	input_ports_assign(ports, false, true, ext, 2, -1, true);
+	input_ports_assign(ports, false, true, false, ext, 1, 3, false);
+	CHECK(ports[0] == 3 && ports[1] == -1 && ports[2] == -2, "launched by the only pad: the built-in pad is P2");
+	input_ports_assign(ports, false, true, false, ext, 2, -1, true);
 	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 4, "launched with the built-in pad on HDMI: built-in P1");
-	input_ports_assign(ports, false, true, ext, 2, -3, false);
+	input_ports_assign(ports, false, true, false, ext, 2, -3, false);
 	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 4, "id missing, LCD: policy (built-in first)");
-	input_ports_assign(ports, false, true, ext, 2, -3, true);
+	input_ports_assign(ports, false, true, false, ext, 2, -3, true);
 	CHECK(ports[0] == 3 && ports[1] == 4 && ports[2] == -1, "id missing, docked: policy (pads first)");
-	/* hot-plug during the game */
-	input_ports_assign(ports, false, true, ext, 2, 4, false);   /* 4, builtin, 3 */
-	ext[2] = (struct input_port_dev){ 5, 7, "/dev/input/event7", "0300000054060000" };
-	input_ports_assign(ports, true, true, ext, 3, -3, true);
+	/* hot-plug during the game: a second pad after a start with one (issue #17) */
+	input_ports_assign(ports, false, true, true, ext, 1, 3, false);   /* 3, builtin */
+	input_ports_assign(ports, true, true, true, ext, 2, -3, true);
+	CHECK(ports[0] == 3 && ports[1] == 4 && ports[2] == -1 && ports[3] == -2,
+	      "a new pad takes the port of a built-in pad nobody used (%d %d %d %d)", ports[0], ports[1], ports[2],
+	      ports[3]);
+	input_ports_assign(ports, false, true, true, ext, 1, -1, false);  /* builtin, 3 */
+	input_ports_assign(ports, true, true, true, ext, 2, -3, true);
+	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 4, "but never P1's");
+	ports[0] = 4;
+	ports[1] = -1;
+	ports[2] = ports[3] = -2;
+	input_ports_assign(ports, true, true, false, ext, 2, -3, true);
+	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3, "a built-in pad in use keeps P2");
+	input_ports_assign(ports, false, true, false, ext, 2, 4, true);
+	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3 && ports[3] == -2,
+	      "... also when the TV is plugged in (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
+	{
+		struct input_port_dev four[4] = {
+			{ 3, 1, "a", "a", "" }, { 4, 2, "b", "b", "" }, { 5, 3, "c", "c", "" }, { 6, 4, "d", "d", "" } };
+		int q[INPUT_MAX_PORTS] = { -2, -2, -2, -2 };
+
+		input_ports_assign(q, false, true, true, four, 3, 3, false);
+		CHECK(q[0] == 3 && q[1] == 4 && q[2] == 5 && q[3] == -1, "three pads: the built-in pad is P4");
+		input_ports_assign(q, true, true, true, four, 4, -3, true);
+		CHECK(q[3] == 6, "the fourth pad takes P4 from an unused built-in pad (%d)", q[3]);
+		q[0] = 3; q[1] = 4; q[2] = -1; q[3] = -2;          /* the built-in pad plays as P3 */
+		input_ports_assign(q, false, true, false, four, 4, 3, true);
+		CHECK(q[0] == 3 && q[1] == 4 && q[2] == -1 && q[3] == 5, "P3 on the built-in pad stays P3");
+		q[0] = 3; q[1] = -1; q[2] = q[3] = -2;
+		input_ports_assign(q, false, true, false, four, 1, 3, true);
+		CHECK(q[0] == 3 && q[1] == -1 && q[2] == -2, "one pad and the built-in one: once each");
+	}
+	ext[2] = (struct input_port_dev){ 5, 7, "/dev/input/event7", "0300000054060000", "" };
+	input_ports_assign(ports, true, true, false, ext, 3, -3, true);
 	CHECK(ports[0] == 4 && ports[1] == -1 && ports[2] == 3 && ports[3] == 5,
 	      "a new pad takes the next free port, P1 kept (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
 	ext[1] = ext[2]; /* slot 4 (P1) unplugged */
-	input_ports_assign(ports, true, true, ext, 2, -3, true);
+	input_ports_assign(ports, true, true, false, ext, 2, -3, true);
 	CHECK(ports[0] == -1 && ports[1] == 3 && ports[2] == 5 && ports[3] == -2,
 	      "P1 unplugged: the others move up, P1 never empty (%d %d %d %d)", ports[0], ports[1], ports[2], ports[3]);
-	ext[2] = (struct input_port_dev){ 4, 8, "/dev/input/event6", "03000000c82d00000031000011010000" };
-	input_ports_assign(ports, true, true, ext, 3, -3, true);
-	CHECK(ports[0] == -1 && ports[3] == 4, "plugged back: next free port, does not steal P1");
+	ext[2] = (struct input_port_dev){ 4, 8, "/dev/input/event6", "03000000c82d00000031000011010000", "" };
+	input_ports_assign(ports, true, true, false, ext, 3, -3, true);
+	CHECK(ports[0] == -1 && ports[3] == 4, "plugged back without an address: next free port, does not steal P1");
 }
 #endif
 
@@ -1195,9 +1332,47 @@ static void test_blit_huge(void)
 	free(rgb);
 }
 
+/* Issue #21: frames of cores that ask for SET_ROTATION, against the plain
+ * definition; a padded source, sizes around the tile size, both depths. */
+static void test_rotate(void)
+{
+	static const int sizes[][2] = { { 1, 1 }, { 3, 2 }, { 16, 16 }, { 17, 15 }, { 320, 224 }, { 33, 100 } };
+
+	printf("frame rotation\n");
+	for (size_t k = 0; k < sizeof(sizes) / sizeof(sizes[0]); k++)
+		for (int bpp = 2; bpp <= 4; bpp += 2)
+			for (unsigned turns = 1; turns <= 3; turns++) {
+				int w = sizes[k][0], h = sizes[k][1], pitch = (w + 5) * bpp, bad = 0;
+				int dw = turns & 1 ? h : w;
+				uint8_t *src = malloc((size_t)pitch * (size_t)h);
+				uint8_t *dst = malloc((size_t)w * (size_t)h * (size_t)bpp);
+
+				for (int i = 0; src && i < pitch * h; i++)
+					src[i] = (uint8_t)(i * 7 + (i >> 8));
+				if (src && dst)
+					frame_rotate(dst, src, w, h, pitch, bpp, turns);
+				for (int y = 0; src && dst && y < h; y++)
+					for (int x = 0; x < w; x++) {
+						/* counter-clockwise: the top right corner
+						 * goes to the top left */
+						int dx = turns == 1 ? y : turns == 2 ? w - 1 - x : h - 1 - y;
+						int dy = turns == 1 ? w - 1 - x : turns == 2 ? h - 1 - y : x;
+
+						bad += memcmp(dst + ((size_t)dy * (size_t)dw + (size_t)dx) * (size_t)bpp,
+							      src + (size_t)y * (size_t)pitch + (size_t)x * (size_t)bpp,
+							      (size_t)bpp) != 0;
+					}
+				CHECK(src && dst && !bad, "%dx%d, %d bytes a pixel, %u degrees (%d wrong)", w, h, bpp,
+				      turns * 90, bad);
+				free(src);
+				free(dst);
+			}
+}
+
 int main(void)
 {
 	hlog_set_level(HLOG_WARN);
+	test_rotate();
 	test_log_rate();
 	test_blit_huge();
 	test_batt_overlay();
@@ -1211,7 +1386,9 @@ int main(void)
 	test_policy();
 	test_drc();
 	test_playtime();
+	test_sram_bak_retry();
 	test_ini_md5();
+	test_save_name();
 	test_options();
 	test_bios();
 	test_pick_and_tree();
