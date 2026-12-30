@@ -398,7 +398,6 @@ static void n64_pad(void)
 {
 	struct rig r;
 	enum input_hotkey hk;
-	char sdl[2048];
 	bool seen;
 
 	puts("input: an N64 pad profile (type n64)");
@@ -483,18 +482,6 @@ static void n64_pad(void)
 	seen = next_nav(&r.in, IN_B);
 	CHECK(seen, "and B goes back");
 	key(&r, true, N64B(8), 0);
-
-	/* for the native games: SDL's layout, without our own fields */
-	input_sdl_mappings(&r.in, sdl, sizeof(sdl));
-	CHECK(strstr(sdl, "03000000790000000600000010010000,N64 Controller (Generic USB Joystick),") != NULL,
-	      "an SDL line per pad, named N64 for the games that choose a layout by name");
-	CHECK(strstr(sdl, "b:b8,") && strstr(sdl, "-righty:b0,") && strstr(sdl, "+rightx:b1,"),
-	      "B on b, the C buttons on the right stick");
-	CHECK(strstr(sdl, "rightshoulder:b5,") && strstr(sdl, "righttrigger:b5,"), "R on the shoulder and the trigger");
-	CHECK(strstr(sdl, "a:b6,") && strstr(sdl, "lefttrigger:b7,") && strstr(sdl, "dpup:h0.1,"),
-	      "A, Z and the d-pad as set up");
-	CHECK(!strstr(sdl, "type:"), "no type field for SDL");
-	CHECK(strstr(sdl, "leftx:a0,lefty:a1,") != NULL, "and the default stick for SDL");
 	rig_close(&r);
 }
 
@@ -605,7 +592,7 @@ static void known_pads(void)
 	static const int touch_abs[] = { ABS_X, ABS_Y, ABS_MT_SLOT, ABS_MT_POSITION_X,
 					 ABS_MT_POSITION_Y, END };
 	struct rig r;
-	char dir[] = "/tmp/rsos-input-XXXXXX", sdl[4096], path[128];
+	char dir[] = "/tmp/rsos-input-XXXXXX", path[128];
 	unsigned long kb[NBITS(KEY_CNT)] = { 0 }, ab[NBITS(ABS_CNT)] = { 0 };
 	enum input_hotkey hk;
 	bool seen;
@@ -630,25 +617,6 @@ static void known_pads(void)
 	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_Y), "NSO N64: B (the kernel's EAST) is the N64 core's B");
 	CHECK(game_press(&r, BTN_TL2) == BTN_MASK(IN_L2), "NSO N64: Z is L2");
 	CHECK(ui_press(&r, BTN_SOUTH, IN_A), "NSO N64: A confirms in the menu");
-	input_sdl_mappings(&r.in, sdl, sizeof(sdl));
-	CHECK(strstr(sdl, "a:b0,") && strstr(sdl, "b:b1,") && strstr(sdl, "-righty:b10,") &&
-	      strstr(sdl, "+rightx:b2,") && strstr(sdl, "lefttrigger:b8,") && strstr(sdl, "guide:b12,"),
-	      "NSO N64: native games get the database's layout for it");
-	{
-		/* a port's layout renames the elements (all at once: two can swap) */
-		static char s2[8192];
-
-		input_sdl_mappings_layout(&r.in, s2, sizeof(s2),
-					  "# comment\nz = righttrigger\ncup = leftshoulder\nl=back\nb = x\nr = none\n");
-		CHECK(strstr(s2, "righttrigger:b8,") && !strstr(s2, "lefttrigger:"), "layout: Z moved to the right trigger");
-		CHECK(strstr(s2, "leftshoulder:b10,") && !strstr(s2, "-righty:"), "layout: C-up moved to the left shoulder");
-		CHECK(strstr(s2, "x:b1,") && !strstr(s2, "b:b1,"), "layout: B moved to x");
-		CHECK(strstr(s2, "back:") && !strstr(s2, "rightshoulder:"), "layout: L is back, R dropped");
-		CHECK(strstr(s2, "+rightx:b2,") && strstr(s2, "a:b0,"), "layout: what it does not name stays");
-		CHECK(strstr(s2, "platform:Linux,\n"), "layout: the line still ends properly");
-		input_sdl_mappings_layout(&r.in, s2, sizeof(s2), NULL);
-		CHECK(strstr(s2, "lefttrigger:b8,") && strstr(s2, "b:b1,"), "no layout: unchanged");
-	}
 
 	/* Mayflash GameCube adapter, PC mode (hid-generic; the database knows it) */
 	plug_known(&r, 0x0079, 0x1844, 0x0110, "hid-generic", "Mayflash GC", hid16, six_axes);
@@ -665,9 +633,6 @@ static void known_pads(void)
 	CHECK(input_quit_combo_held(&r.in), "GameCube: Z + Start is the quit combination");
 	key(&r, true, 0x129, 0);
 	key(&r, true, 0x127, 0);
-	input_sdl_mappings(&r.in, sdl, sizeof(sdl));
-	CHECK(strstr(sdl, "a:b1,") && strstr(sdl, "b:b0,") && strstr(sdl, "x:b2,") &&
-	      strstr(sdl, "rightshoulder:b7,"), "GameCube: native games get the database's labels");
 
 	/* 8BitDo N64 (hid-generic; the database knows it): C on a real stick */
 	plug_known(&r, 0x2dc8, 0x2869, 0x0111, "hid-generic", "8BitDo N64", gp15, four_axes_hat);

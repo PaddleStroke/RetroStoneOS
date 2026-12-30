@@ -126,7 +126,7 @@ struct input_port_info {
 /*
  * The kind of controller (docs/input-design.md §2). The SDL element names of
  * a mapping mean what they mean in the SDL GameControllerDB for that kind of
- * pad, and each use (menu, games, native games) derives its layout from it:
+ * pad, and each use (menu, games) derives its layout from it:
  *   MODERN: a SNES/Xbox/PlayStation/Switch shape, by position (the default):
  *           a = bottom, b = right, x = left, y = top face button
  *   N64:    a = A, b = B, -righty / +righty / -rightx / +rightx = C-up /
@@ -306,26 +306,6 @@ int input_forget_user_mapping(struct input *in, int slot);
  * these switch many pads off.
  */
 bool input_quit_combo_held(const struct input *in);
-
-/*
- * SDL GameControllerDB lines ("guid,name,mapping,platform:Linux,\n") for
- * the external pads, made from the mapping the menu uses (user, built-in
- * profile, database or the Linux standard), in the database's names for
- * their type (an N64 pad: A/B on a/b, the C buttons on the right stick, Z
- * on the left trigger). For the native games
- * (SDL_GAMECONTROLLERCONFIG_FILE), so they see each pad as the menu does.
- * Returns the length written.
- */
-size_t input_sdl_mappings(const struct input *in, char *buf, size_t n);
-
-/*
- * The same, with a port's layout for an N64 pad (docs/native-games.md,
- * "Layouts"): text of "function = SDL element" lines (a, b, z, l, r, start,
- * cup, cdown, cleft, cright, dpup..dpright; "none" drops one) that renames
- * the elements of an N64 pad's mapping, so the pad does in that game what
- * the built-in buttons do there. NULL = no layout.
- */
-size_t input_sdl_mappings_layout(const struct input *in, char *buf, size_t n, const char *layout);
 
 const char *input_btn_name(enum input_btn b);   /* "A", "B", "L1", ... */
 
