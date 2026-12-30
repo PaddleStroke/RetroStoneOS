@@ -1103,6 +1103,11 @@ static void last_save_name(struct ui *ui, struct backup_ctx *c, const char *rel)
 			ci = systems_core(ui_game_core(ui, &gl->games[k], NULL));
 			req.rom_path = gl->games[k].path;
 			req.core_path = ci ? ci->library : "";
+			/* Ports: its saves are in the folder of the system it runs as */
+			if (strcmp(systems_effective(c->last_sys, req.rom_path), c->last_sys)) {
+				strlcpy_(c->last_rom, req.rom_path, sizeof(c->last_rom));
+				strlcpy_(c->last_sys, systems_effective(c->last_sys, req.rom_path), sizeof(c->last_sys));
+			}
 			break;
 		}
 	}
