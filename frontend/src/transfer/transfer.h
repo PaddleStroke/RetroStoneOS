@@ -354,7 +354,7 @@ struct transfer_import_opts {
 	 * its own copy (same device and inode); a folder with a file whose
 	 * bytes differ keeps all its files (.cue + .bin stay together), and
 	 * the ports (roms/native) move whole or not at all, with their hidden
-	 * folders and saves.
+	 * folders and saves. The game store follows by itself (rsos-store).
 	 * false (default): a copy. */
 	bool move_games;
 	/* Differing files. "All" answers are remembered separately for saves
