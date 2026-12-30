@@ -248,7 +248,7 @@ Select+L/R the save-state slots...). A plain Select reaches the game, and the ho
 
 ## Source pin (2026-12-28, RetroStoneOS 0.1.7)
 
-- CI builds the games from RetroStone VC `e926c661856546b869dee81b02bebb2f164280a9` (`RETROSTONE_VC_REF`): 25 new games
+- CI builds the games from RetroStone VC `d3d614da133cd556f4889ec16c69684be1d84d16` (`RETROSTONE_VC_REF`): 25 new games
   join the 38, all playable with the D-pad and the buttons alone. Not every folder name is the game's name:
   `storkexpress` is Stork Softly, `antparade` Crumb Parade, `mazeherd` Bunny Bedlam and `towertoss` Gibbon Gongs.
   Nine of the new games are for one player and four for two (`check-vc-games.py` knows them).

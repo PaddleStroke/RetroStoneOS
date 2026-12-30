@@ -46,7 +46,7 @@ storage of a **RetroStone2 Pro** (Settings > Storage) needs a card that was fres
 one updated from an older version; and WiFi and Bluetooth share one antenna on the RetroStone2, so WiFi can get weaker
 during a Bluetooth search.
 
-Game source: [RetroStone VC e926c6618565](https://github.com/PaddleStroke/RetroStoneVC/tree/e926c661856546b869dee81b02bebb2f164280a9).
+Game source: [RetroStone VC d3d614da133c](https://github.com/PaddleStroke/RetroStoneVC/tree/d3d614da133cd556f4889ec16c69684be1d84d16).
 
 ## Downloads
 
