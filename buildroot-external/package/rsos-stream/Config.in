@@ -1,0 +1,21 @@
+config BR2_PACKAGE_RSOS_STREAM
+	bool "rsos-stream (the Steam section)"
+	depends on BR2_PACKAGE_RSOS_FRONTEND
+	depends on BR2_PACKAGE_FFMPEG
+	depends on BR2_PACKAGE_OPUS
+	depends on BR2_TOOLCHAIN_HAS_THREADS
+	depends on !BR2_STATIC_LIBS
+	select BR2_PACKAGE_IHSLIB
+	help
+	  Games from a PC with Steam, over the network (Remote Play):
+	  /usr/bin/rsos-stream, and rsos-steam, with which the menu
+	  starts it. The menu shows the Steam section when both are
+	  installed (docs/streaming.md).
+
+	  The pictures are decoded by the video engine, through FFmpeg's
+	  V4L2 request decoders, as for the Movies section: the board
+	  needs the patch board/retrostone2/patches/ffmpeg/ and a kernel
+	  with its stateless decoder driver.
+
+comment "rsos-stream needs rsos-frontend, ffmpeg and opus"
+	depends on !BR2_PACKAGE_RSOS_FRONTEND || !BR2_PACKAGE_FFMPEG || !BR2_PACKAGE_OPUS

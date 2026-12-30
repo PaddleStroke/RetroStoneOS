@@ -249,7 +249,7 @@ uipreview: $(UIPREVIEW)
 # ------------------------------------------------------------------ checks
 # Every module's tests. Paths are used as they are (BUILDDIR may be absolute).
 check: check-display check-host check-power check-transfer check-ui check-ui-assets check-loader check-splash \
-	check-board check-i18n check-frontend check-update check-b2 check-robust check-input check-video
+	check-board check-i18n check-frontend check-update check-b2 check-robust check-input check-video check-stream
 
 check-display: $(SELFTEST) $(KMS_TEST)
 	$(SELFTEST)
@@ -267,8 +267,9 @@ check-transfer: $(TR_BUILD)/test_transfer
 	$(TR_BUILD)/test_transfer
 	@# USB import and network upload know every system of the carousel
 	@# (sysmap.c lacked the second batch of cores until 0.1.4); "ports" only
-	@# lists the games of doom, cavestory and native, which have their own folders
-	@sed -n 's/^\t{ "\([a-z0-9]*\)", NC_("system".*/\1/p' src/ui/systems.c | grep -vxE 'retrostone|ports' | sort > $(TR_BUILD)/sys-ui.txt
+	@# lists the games of doom, cavestory and native, which have their own folders;
+	@# "steam" has no files
+	@sed -n 's/^\t{ "\([a-z0-9]*\)", NC_("system".*/\1/p' src/ui/systems.c | grep -vxE 'retrostone|ports|steam' | sort > $(TR_BUILD)/sys-ui.txt
 	@sed -n 's/^\t{ "\([a-z0-9]*\)", "[^"]*", {.*/\1/p' src/transfer/sysmap.c | sort > $(TR_BUILD)/sys-tr.txt
 	@diff $(TR_BUILD)/sys-ui.txt $(TR_BUILD)/sys-tr.txt || \
 		{ echo "check-transfer: src/ui/systems.c (<) and src/transfer/sysmap.c (>) list different systems"; exit 1; }
@@ -1091,6 +1092,7 @@ clean:
 # the batch 2 checks (check-b2), after every variable they use
 include batch2.mk
 include video.mk
+include stream.mk
 
 -include $(LIB_OBJS:.o=.d) $(KMSTEST_OBJS:.o=.d) $(SELFTEST_OBJS:.o=.d) $(KMS_TEST_OBJS:.o=.d) $(BUILDDIR)/main.d \
 	$(BUILDDIR)/tests/test_loader.d $(BUILDDIR)/tests/test_board.d $(BUILDDIR)/tests/test_i18n.d \

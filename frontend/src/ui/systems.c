@@ -79,6 +79,9 @@ static const struct sysdef g_systems[] = {
 	 * installed (systems_set_movies()) */
 	{ "movies", NC_("system", "Movies"), "Video player", { "movies", NULL }, { "videos", "video", NULL }, "",
 	  "mp4,m4v,mkv,webm,avi,divx,mov,mpg,mpeg,vob,ts,m2ts,mts,wmv,flv,ogv,3gp", 0 },
+	/* games from a PC with Steam (docs/streaming.md): shown when rsos-stream
+	 * is installed (systems_set_steam()) */
+	{ "steam", NC_("system", "Steam"), "Streaming", { "steam", NULL }, { NULL }, "", "", 0 },
 };
 
 /* Used only when no core .ini is installed (development host). */
@@ -104,6 +107,7 @@ static int g_nextra;
 static char **g_extra_names;
 
 static bool g_movies;            /* the video player is installed */
+static bool g_steam;             /* the streaming program is installed */
 
 static void build_list(void);
 
@@ -276,9 +280,19 @@ void systems_set_movies(bool installed)
 	g_movies = installed;
 }
 
+bool systems_is_steam(const char *system)
+{
+	return system && !strcmp(system, "steam");
+}
+
+void systems_set_steam(bool installed)
+{
+	g_steam = installed;
+}
+
 bool systems_needs_core(const char *system)
 {
-	return !systems_is_native(system) && !systems_is_movies(system);
+	return !systems_is_native(system) && !systems_is_movies(system) && !systems_is_steam(system);
 }
 
 /* The systems the one "ports" entry of the carousel is made of. */
@@ -318,10 +332,10 @@ static void build_list(void)
 	for (size_t i = 0; i < ARRAY_SIZE(g_systems); i++) {
 		if (systems_is_ports_member(g_systems[i].name))
 			continue;   /* shown inside "ports" */
-		if (systems_is_movies(g_systems[i].name) && !g_movies)
+		if ((systems_is_movies(g_systems[i].name) && !g_movies) || (systems_is_steam(g_systems[i].name) && !g_steam))
 			continue;
 		if (any_core_runs(g_systems[i].name) || !strcmp(g_systems[i].name, "ports") ||
-		    systems_is_movies(g_systems[i].name))
+		    systems_is_movies(g_systems[i].name) || systems_is_steam(g_systems[i].name))
 			g_list[g_nlist++] = &g_systems[i];
 		else
 			LOGD("systems: no core for %s", g_systems[i].name);

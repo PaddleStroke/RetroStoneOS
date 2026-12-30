@@ -567,7 +567,8 @@ void webshare_open(struct ui *ui);
  * PIN), stop; the helper's end comes back as a job (UI_JOB_SMB*). */
 enum { UI_JOB_SMB = 40, UI_JOB_SMB_STOP = 41, UI_JOB_STORAGE = 42, UI_JOB_STORAGE_TASK = 43,
        UI_JOB_BT_LIST = 44, UI_JOB_BT_SCAN = 45, UI_JOB_BT_ACT = 46, UI_JOB_STORE = 47,
-       UI_JOB_COVERPICK = 48 };
+       UI_JOB_COVERPICK = 48,
+       UI_JOB_STEAM_LIST = 49, UI_JOB_STEAM_PAIR = 50, UI_JOB_STEAM_FORGET = 51 };
 
 /* bt_ui.c - Settings > Network > Bluetooth devices (ui->cfg.bt_helper,
  * rsos-bt): pair, connect and forget controllers. */
@@ -638,6 +639,16 @@ bool store_available(const struct ui *ui);       /* the helper is installed */
 void store_open(struct ui *ui);
 /* true when it was the store's job (UI_JOB_STORE) */
 bool store_job_done(struct ui *ui, const struct hw_job_result *r);
+
+/* steam_ui.c - the Steam section of the carousel (docs/streaming.md): the PCs with
+ * Steam, pairing, the start of a stream (ui->cfg.stream_helper, rsos-stream). */
+bool steam_available(const struct ui *ui);       /* the helper is installed */
+void steam_open_screen(struct ui *ui);
+/* true when it was one of its jobs (UI_JOB_STEAM_*) */
+bool steam_job_done(struct ui *ui, const struct hw_job_result *r);
+/* ui.c: a launch of the system "steam": rom_path = the PC's address, core = what
+ * to show ("steam" = Big Picture, "desktop") */
+void ui_launch_stream(struct ui *ui, const char *addr, const char *name, const char *what);
 
 /* update_ui.c - Settings > System update (docs/updates.md): the menu runs
  * the rsos-update helper (cfg.update_helper) and reads its lines. */

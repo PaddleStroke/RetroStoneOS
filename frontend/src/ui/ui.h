@@ -297,6 +297,10 @@ struct ui_config {
 	/* Settings > Game store (store_ui.c): downloads from the signed catalog;
 	 * missing / NULL / "": no such item. The string must outlive the UI. */
 	const char *store_helper;    /* "/usr/bin/rsos-store" */
+	/* The Steam section (steam_ui.c, docs/streaming.md): finds the PCs and
+	 * pairs with them; missing / NULL / "": no such section. The string must
+	 * outlive the UI. */
+	const char *stream_helper;   /* "/usr/bin/rsos-stream" */
 	/* formats an unreadable /data after the player confirmed it on the
 	 * storage screen (ui_data_problem): run with --format-confirmed. The
 	 * string must outlive the UI. */
@@ -394,6 +398,10 @@ void ui_power_event(struct ui *ui, enum ui_power_event ev);
  * shows once the menu is up) or after a long sleep. */
 enum ui_severity { UI_SEV_INFO = 0, UI_SEV_WARNING, UI_SEV_ERROR };
 void ui_toast(struct ui *ui, const char *text, enum ui_severity severity);
+
+/* Why a stream ended (rsos-stream's exit status, stream/why.h), for the
+ * player; NULL: there is nothing to say (steam_ui.c). */
+const char *ui_stream_error(int why);
 /* A message the user dismisses (an OK dialog), e.g. the boot notes. */
 void ui_message(struct ui *ui, const char *text);
 
