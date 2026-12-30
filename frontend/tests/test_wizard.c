@@ -187,7 +187,7 @@ int main(int argc, char **argv)
 	ui_pop(ui);
 
 	/* every step on the first pad */
-	wizard_open(ui, a);
+	wizard_open(ui, a, IN_PAD_MODERN);
 	w = (struct wizard *)ui_top(ui);
 	push(p1, -1, ABS_HAT0Y, -1, 0);
 	push(p1, -1, ABS_HAT0Y, 1, 0);
@@ -195,7 +195,7 @@ int main(int argc, char **argv)
 	push(p1, -1, ABS_HAT0X, 1, 0);
 	for (int i = 0; i < 6; i++)
 		push(p1, i, -1, 0, 0);
-	CHECK(w->step == 10 && !strcmp(g_steps[w->step].target, "lefttrigger"), "d-pad and six buttons: L2 is next");
+	CHECK(w->step == 10 && !strcmp(w->steps[w->step].target, "lefttrigger"), "d-pad and six buttons: L2 is next");
 	push(p1, 6, ABS_RX, 255, 0);
 	CHECK(w->step == 11, "an L2 that is a button and an axis is one step");
 	push(p1, 7, -1, 0, 0);
@@ -260,7 +260,7 @@ int main(int argc, char **argv)
 	}
 
 	/* unplugged in the middle */
-	wizard_open(ui, b);
+	wizard_open(ui, b, IN_PAD_MODERN);
 	push(p2, -1, ABS_HAT0Y, -1, 0);
 	CHECK(wizard_up(), "configuring the second pad");
 	ioctl(p2, UI_DEV_DESTROY);

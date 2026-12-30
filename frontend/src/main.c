@@ -1836,15 +1836,15 @@ static bool launch_idle(void *user)
 		return true;
 	}
 	/* Hang kill switch: the game quits on Select+Start at once; if it is
-	 * still there after HANG_KILL_MS of holding them, it is stuck. */
+	 * still there after HANG_KILL_MS of holding them, it is stuck. A pad
+	 * without Select (an N64 pad) holds Z+Start instead. */
 	if (M.in) {
-		const uint16_t combo = (1u << IN_SELECT) | (1u << IN_START);
 		bool awake = !M.power_ok || power_get_mode() == POWER_MODE_NORMAL;
 
 		input_drain();
 		if (awake)
 			pads_activity(true);
-		if (awake && (input_any_buttons(M.in) & combo) == combo) {
+		if (awake && input_quit_combo_held(M.in)) {
 			if (!M.combo_since) {
 				M.combo_since = t;
 			} else if (M.native && !M.term_sent_at && c > 0 && t - M.combo_since >= NATIVE_QUIT_MS) {
