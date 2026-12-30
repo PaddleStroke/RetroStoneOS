@@ -91,9 +91,10 @@ COVERS_BIN = $(BUILDDIR)/rsos-covers
 COVERS_OBJS = $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/http.o \
 	$(UPD_BUILD)/src/update/covers_img.o
 
+# -fwrapv: stb's JPEG writer shifts bits out of the top of an int (check-asan)
 $(UPD_BUILD)/src/update/covers_img.o: $(UPD_DIR)/src/update/covers_img.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -fwrapv -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
 
 $(COVERS_BIN): $(COVERS_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_TLS_LIBS) -lm
