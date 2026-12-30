@@ -1,0 +1,33 @@
+From: RetroStoneOS <noreply@8bcraft.com>
+Subject: [PATCH] avcodec/v4l2_request: free the buffers when the decoder closes
+
+The video device stayed open, with all of its buffers, for as long as one
+decoded picture was in use, usually the one on the screen. A stream or a film
+that starts the decoder again (another size, another encoder) then needed
+twice the memory. VIDIOC_REQBUFS with 0 frees the unused buffers at once and
+the others when they are let go (Linux 4.20 and later).
+---
+--- a/libavcodec/v4l2_request.c
++++ b/libavcodec/v4l2_request.c
+@@ -807,8 +807,20 @@
+         av_buffer_pool_flush(hwfc->pool);
+     }
+ 
+-    if (ctx->video_fd >= 0)
++    if (ctx->video_fd >= 0) {
++        /* Closing alone frees nothing while a picture is still in use (the
++         * one on the screen): its mapping keeps the device open, and with it
++         * all the buffers. This frees those nobody uses; the others go one by
++         * one, when they are let go. */
++        struct v4l2_requestbuffers none = { .type = ctx->output_type, .memory = V4L2_MEMORY_MMAP };
++
++        if (ioctl(ctx->video_fd, VIDIOC_REQBUFS, &none) < 0)
++            av_log(avctx, AV_LOG_WARNING, "%s: freeing the output buffers failed, %s (%d)\n", __func__, strerror(errno), errno);
++        none = (struct v4l2_requestbuffers){ .type = ctx->format.type, .memory = V4L2_MEMORY_MMAP };
++        if (ioctl(ctx->video_fd, VIDIOC_REQBUFS, &none) < 0)
++            av_log(avctx, AV_LOG_WARNING, "%s: freeing the capture buffers failed, %s (%d)\n", __func__, strerror(errno), errno);
+         close(ctx->video_fd);
++    }
+ 
+     if (ctx->media_fd >= 0)
+         close(ctx->media_fd);

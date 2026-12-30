@@ -38,6 +38,10 @@
  * The games not found are listed in --missing ("<system>\t<file>").
  * Arcade systems (zip names, not titles) are skipped: they need a name list.
  *
+ * The system "movies" (docs/movies.md): films, from Wikipedia: the poster, and
+ * the details in <file name>.nfo next to it (covers_film.c). --suggest and
+ * --get work the same, with the kind "film".
+ *
  * Exit status 0 when it ran through (even if some covers were not found).
  */
 #include <ctype.h>
@@ -55,6 +59,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "covers_film.h"
 #include "covers_img.h"
 #include "http.h"
 
@@ -115,13 +120,7 @@ enum { K_TITLES, K_BOXARTS };
 static const char *const g_kind_name[2] = { "titles", "boxarts" };
 static const char *const g_kind_dir[2] = { "Named_Titles", "Named_Boxarts" };
 
-struct membuf {
-	char *b;
-	size_t len, cap, max;
-};
-
 static int mkdir_p(const char *dir);
-static void http_opts_init(struct http_opts *o);
 static enum rsu_err download(const char *url, struct membuf *m, char *err, size_t errlen);
 
 static void on_term(int sig)
@@ -152,7 +151,7 @@ static void progress(const char *fmt, ...)
 }
 
 /* ------------------------------------------------------------- strings */
-static int mem_data(const void *data, size_t n, void *user)
+int mem_data(const void *data, size_t n, void *user)
 {
 	struct membuf *m = user;
 
@@ -196,7 +195,7 @@ static void url_decode(char *s)
 	*o = 0;
 }
 
-static void url_encode(const char *s, char *out, size_t n)
+void url_encode(const char *s, char *out, size_t n)
 {
 	size_t o = 0;
 
@@ -339,7 +338,7 @@ static void words_of(const char *s, struct words *ws, int *disc)
 }
 
 /* The matching key: the words of words_of() together */
-static void norm_title(const char *s, char *out, size_t n, int *disc)
+void norm_title(const char *s, char *out, size_t n, int *disc)
 {
 	struct words ws;
 	size_t o = 0;
@@ -740,7 +739,7 @@ static int mkdir_p(const char *dir)
 	return mkdir(p, 0755) == 0 || errno == EEXIST ? 0 : -1;
 }
 
-static void stem_of(const char *path, char *out, size_t n)
+void stem_of(const char *path, char *out, size_t n)
 {
 	const char *b = strrchr(path, '/');
 	char *dot;
@@ -764,7 +763,7 @@ static const char *reason(enum rsu_err e)
 	}
 }
 
-static void http_opts_init(struct http_opts *o)
+void http_opts_init(struct http_opts *o)
 {
 	memset(o, 0, sizeof(*o));
 	o->timeout_ms = 60000;               /* the server can stall for a while */
@@ -810,11 +809,22 @@ static int one_system(const char *mode, int kind, const char *sys, const char *a
 	char err[512] = "", dir[1100], *slash;
 	enum rsu_err e = RSU_OK;
 	struct index ix = { 0 };
+	bool film = !strcmp(sys, FILM_SYSTEM);
 	int n;
 
-	if (!lr) {
+	if (!lr && !film) {
 		printf("error system\n");
 		return 1;
+	}
+	if (film && !strcmp(mode, "--suggest")) {
+		n = film_suggest(arg, out, SUGGEST_MAX, &e, err, sizeof(err));
+		if (n < 0) {
+			fprintf(stderr, "rsos-covers: %s: %s\n", arg, err);
+			printf("error %s\n", e ? reason(e) : "write");
+			return 1;
+		}
+		printf("ok %d\n", n);
+		return 0;
 	}
 	if (!strcmp(mode, "--get")) {
 		snprintf(dir, sizeof(dir), "%s", out);
@@ -822,6 +832,16 @@ static int one_system(const char *mode, int kind, const char *sys, const char *a
 		if (slash) {
 			*slash = 0;
 			mkdir_p(dir);
+		}
+		if (film) {
+			n = film_get(out, arg, max, &e, err, sizeof(err));
+			if (n <= 0) {
+				fprintf(stderr, "rsos-covers: %s: %s\n", arg, n ? err : "no such article");
+				printf("error %s\n", e ? reason(e) : n ? "write" : "missing");
+				return 1;
+			}
+			printf("ok 1\n");
+			return 0;
 		}
 		if (fetch_cover(lr, kind, arg, out, max, &e, err, sizeof(err)) < 0) {
 			fprintf(stderr, "rsos-covers: %s: %s\n", arg, err);
@@ -849,6 +869,18 @@ static int one_system(const char *mode, int kind, const char *sys, const char *a
 	}
 	printf("ok %d\n", n);
 	return 0;
+}
+
+struct film_step {
+	int done, total;
+	const char *sys;
+};
+
+static void film_progress(int n, void *user)
+{
+	const struct film_step *s = user;
+
+	progress("%d covers %d %d %s", (s->done + n) * 100 / s->total, s->done + n, s->total, s->sys);
 }
 
 int main(int argc, char **argv)
@@ -937,6 +969,52 @@ int main(int argc, char **argv)
 
 		while (j < ngames && !strcmp(games[j].system, sys))
 			j++;
+		if (!strcmp(sys, FILM_SYSTEM)) {
+			enum rsu_err e = RSU_OK;
+
+			for (; i < j && !g_cancel; i += FILM_BATCH) {
+				int n = j - i < FILM_BATCH ? j - i : FILM_BATCH;
+				struct film_job jobs[FILM_BATCH];
+				struct film_step st = { done, ngames, sys };
+				static char out[FILM_BATCH][1700];
+
+				progress("%d covers %d %d %s", done * 100 / ngames, done, ngames, sys);
+				if (e) {                      /* no network: no use to wait for each one */
+					failed += n;
+					done += n;
+					continue;
+				}
+				for (int k = 0; k < n; k++) {
+					char stem[512], dir[1100];
+					struct statvfs vs;
+
+					stem_of(games[i + k].path, stem, sizeof(stem));
+					snprintf(dir, sizeof(dir), "%s/media/covers", games[i + k].root);
+					snprintf(out[k], sizeof(out[k]), "%s/%s.jpg", dir, stem);
+					jobs[k] = (struct film_job){ .jpg = out[k], .keep = !replace };
+					if (mkdir_p(dir) < 0 ||
+					    (statvfs(dir, &vs) == 0 && (uint64_t)vs.f_bavail * vs.f_frsize < 8u << 20)) {
+						progress("error nospace");
+						fprintf(stderr, "rsos-covers: %s: no room\n", dir);
+						if (mf)
+							fclose(mf);
+						return 1;
+					}
+				}
+				e = film_batch(jobs, n, max, film_progress, &st);
+				net_ok |= !e;
+				last = e ? e : last;
+				for (int k = 0; k < n; k++, done++) {
+					found += jobs[k].state > 0;
+					missing += !jobs[k].state;
+					failed += jobs[k].state < 0;
+					if (!jobs[k].state && mf)
+						fprintf(mf, "%s\t%s\n", sys, games[i + k].path);
+				}
+			}
+			i = j;
+			continue;
+		}
 		if (!lr) {
 			fprintf(stderr, "rsos-covers: %s: no libretro thumbnails (arcade names need a name list)\n", sys);
 			for (int k = i; k < j; k++, done++) {

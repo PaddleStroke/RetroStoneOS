@@ -1,0 +1,31 @@
+From: RetroStoneOS <noreply@8bcraft.com>
+Subject: [PATCH] avcodec/v4l2_request_h264: bitstream buffers by the picture's size
+
+Every picture the decoder keeps has a buffer for its bitstream, 4 MiB each,
+also for small ones. A stream of 640x400 that keeps 16 earlier pictures took
+75 of the 96 MiB there are for the video engine. Now it is twice the size of
+the picture, up to the 4 MiB of before (so nothing changes for 1080p).
+---
+--- a/libavcodec/v4l2_request_h264.c
++++ b/libavcodec/v4l2_request_h264.c
+@@ -426,7 +426,7 @@
+ {
+     const H264Context *h = avctx->priv_data;
+     struct v4l2_ctrl_h264_sps sps;
+-    int ret;
++    int buffersize, ret;
+ 
+     struct v4l2_ext_control control[] = {
+         {
+@@ -438,7 +438,10 @@
+ 
+     fill_sps(&sps, h);
+ 
+-    ret = ff_v4l2_request_init(avctx, V4L2_PIX_FMT_H264_SLICE, 4 * 1024 * 1024, control, FF_ARRAY_ELEMS(control));
++    /* Every picture that is kept has one of these: twice the picture itself
++     * (384 bytes per macroblock), so also the worst of encoders fits. */
++    buffersize = av_clip(h->ps.sps->mb_width * h->ps.sps->mb_height * 768, 512 * 1024, 4 * 1024 * 1024);
++    ret = ff_v4l2_request_init(avctx, V4L2_PIX_FMT_H264_SLICE, buffersize, control, FF_ARRAY_ELEMS(control));
+     if (ret)
+         return ret;
+ 

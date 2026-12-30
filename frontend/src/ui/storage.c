@@ -86,6 +86,7 @@ static struct {
 	char p_covers[256], p_missing[1100];
 	char p_cache[1100], p_suggest[256];
 	bool covers_replace;         /* the next cover task replaces the downloaded pictures */
+	bool covers_films;           /* the request holds only videos: other words */
 } S;
 
 static const char *const g_lib_names[3] = { "emmc", "sd", "m2" };
@@ -342,6 +343,9 @@ static const char *step_text(const char *step)
 	/* TRANSLATORS: storage task page, the step that runs */
 	if (!strcmp(step, "bootloader"))
 		return _("Writing the start-up files...");
+	if (!strcmp(step, "covers") && S.covers_films)
+		/* TRANSLATORS: task page: the posters and descriptions of the videos */
+		return _("Getting posters and descriptions...");
 	/* TRANSLATORS: storage task page, the step that runs */
 	if (!strcmp(step, "covers"))
 		return _("Downloading game covers...");
@@ -409,6 +413,9 @@ static const char *task_title(void)
 		/* TRANSLATORS: title: the microSD keeps only the start-up files and the games */
 		return _("SD starter card");
 	case TASK_COVERS:
+		if (S.covers_films)
+			/* TRANSLATORS: title: the posters and descriptions of the videos, downloaded */
+			return _("Posters and descriptions");
 		/* TRANSLATORS: title: pictures of the game boxes, downloaded */
 		return _("Game covers");
 	case TASK_SDFULL:
@@ -427,10 +434,14 @@ static void task_text(char *out, size_t n)
 		if (S.d2 > 0) {
 			size_t l = strlen(out);
 
-			/* TRANSLATORS: game covers: "120 of 300 games" */
 			snprintf(out + l, n - l, "\n\n");
 			l = strlen(out);
-			snprintf(out + l, n - l, _("%d of %d games"), S.d1, S.d2);
+			if (S.covers_films)
+				/* TRANSLATORS: posters and descriptions: "12 of 30 videos" */
+				snprintf(out + l, n - l, _("%d of %d videos"), S.d1, S.d2);
+			else
+				/* TRANSLATORS: game covers: "120 of 300 games" */
+				snprintf(out + l, n - l, _("%d of %d games"), S.d1, S.d2);
 		}
 		return;
 	}
@@ -468,9 +479,21 @@ static void task_text(char *out, size_t n)
 	case TASK_COVERS: {
 		size_t l;
 
-		/* TRANSLATORS: game covers done: how many were found */
-		snprintf(out, n, _("Covers found for %d games."), S.d1);
-		if (S.d2 > 0) {
+		if (S.covers_films)
+			/* TRANSLATORS: posters and descriptions done: how many films were found */
+			snprintf(out, n, _("Found for %d videos."), S.d1);
+		else
+			/* TRANSLATORS: game covers done: how many were found */
+			snprintf(out, n, _("Covers found for %d games."), S.d1);
+		if (S.d2 > 0 && S.covers_films) {
+			l = strlen(out);
+			snprintf(out + l, n - l, "\n\n");
+			l = strlen(out);
+			/* TRANSLATORS: posters and descriptions done: those not found, and how to pick
+			 * them by hand ("Poster and description" is that menu item) */
+			snprintf(out + l, n - l, _("%d not found. Press SELECT on a video, then Poster and description, "
+						   "to choose its film yourself."), S.d2);
+		} else if (S.d2 > 0) {
 			l = strlen(out);
 			snprintf(out + l, n - l, "\n\n");
 			l = strlen(out);
@@ -630,7 +653,10 @@ static void task_button(struct ui *ui, struct screen *scr, enum input_btn b, enu
 			LOGI("storage: covers continue in the background");
 			ui_pop(ui);
 			/* TRANSLATORS: toast: the cover download goes on while the player plays */
-			ui_toastf(ui, "%s", _("Game covers: downloading in the background"));
+			ui_toastf(ui, "%s", S.covers_films ?
+				  /* TRANSLATORS: toast: the download goes on while the player plays */
+				  _("Posters and descriptions: downloading in the background") :
+				  _("Game covers: downloading in the background"));
 		}
 		return;
 	}
@@ -849,7 +875,10 @@ void storage_job_done(struct ui *ui, const struct hw_job_result *r)
 		ui->reload_pending = true;
 		if (S.state == TS_DONE)
 			/* TRANSLATORS: toast at the end of a cover download that ran in the background */
-			snprintf(t, sizeof(t), _("Game covers: %d found, %d not found"), S.d1, S.d2);
+			snprintf(t, sizeof(t), S.covers_films ?
+				 /* TRANSLATORS: toast at the end of a download that ran in the background */
+				 _("Posters and descriptions: %d found, %d not found") :
+				 _("Game covers: %d found, %d not found"), S.d1, S.d2);
 		else
 			snprintf(t, sizeof(t), "%s", reason_text(S.reason));
 		ui_toast_long(ui, "%s", t);
@@ -1301,11 +1330,12 @@ static void covers_confirm(struct ui *ui, int choice, void *user)
 
 /* The request of the cover task: the games without a picture, and with
  * replace also those whose picture is a download (a .jpg in media/covers;
- * a .png there is the player's own). The game count, -1 if it cannot be
- * written. */
-static int covers_request(struct ui *ui, bool replace, int *nsys_out)
+ * a .png there is the player's own); the videos without a poster, a
+ * description or a length (they have no picture style: not with replace). films_only:
+ * just those. The count of all of them, -1 if it cannot be written. */
+static int covers_request(struct ui *ui, bool replace, bool films_only, int *nsys_out, int *nfilms_out)
 {
-	int n = 0, nsys = 0;
+	int n = 0, nsys = 0, nfilms = 0;
 	FILE *f = fopen(S.p_request, "w");
 
 	if (!f)
@@ -1318,12 +1348,16 @@ static int covers_request(struct ui *ui, bool replace, int *nsys_out)
 			continue;
 		for (int j = 0; j < se->games->n; j++) {
 			const struct game *g = &se->games->games[j];
+			bool film = systems_is_movies(g->system);
 			size_t lp, lr, li;
 
 			/* the read-only built-in games */
-			if (!g->path || !g->rel || !strncmp(g->path, "/usr/", 5))
+			if (!g->path || !g->rel || !strncmp(g->path, "/usr/", 5) || (films_only && !film))
 				continue;
-			if (g->image) {
+			if (film) {
+				if (replace || (g->image && g->desc && g->players))
+					continue;
+			} else if (g->image) {
 				li = strlen(g->image);
 				if (!replace || !strstr(g->image, "/media/covers/") || li < 4 ||
 				    strcasecmp(g->image + li - 4, ".jpg"))
@@ -1335,12 +1369,14 @@ static int covers_request(struct ui *ui, bool replace, int *nsys_out)
 				continue;
 			fprintf(f, "%s\t%.*s\t%s\n", systems_effective(g->system, g->path), (int)(lp - lr - 1), g->path, g->path);
 			n++;
+			nfilms += film;
 		}
 		nsys += n > before;
 	}
 	if (fclose(f) != 0)
 		return -1;
 	*nsys_out = nsys;
+	*nfilms_out = nfilms;
 	return n;
 }
 
@@ -1358,23 +1394,24 @@ void covers_restyle(struct ui *ui)
 	/* TRANSLATORS: dialog buttons, uppercase, short (LATER is selected) */
 	const char *const buttons[] = { _("LATER"), _("DOWNLOAD"), NULL };
 	char ip[64];
-	int n, nsys = 0;
+	int n, nsys = 0, nfilms = 0;
 
 	if (access(COVERS_HELPER, X_OK) != 0 || S.job || !hw_has_ipv4(ip, sizeof(ip)))
 		return;
 	loader_complete_all(ui);
-	n = covers_request(ui, true, &nsys);
+	n = covers_request(ui, true, false, &nsys, &nfilms);
 	if (n <= 0)
 		return;
+	S.covers_films = false;
 	/* TRANSLATORS: Settings > Game lists > Picture style was changed */
 	dialog_select(dialog_open(ui, _("Download the pictures of your games again in this style? Pictures you "
 					"added yourself stay."), buttons, restyle_confirm, NULL), 0);
 }
 
-void covers_start(struct ui *ui)
+static void covers_ask(struct ui *ui, bool films_only)
 {
-	char ip[64], t[512];
-	int n = 0, nsys = 0;
+	char ip[64], t[768];
+	int n = 0, nsys = 0, nfilms = 0;
 
 	if (S.job && S.kind == TASK_COVERS) {
 		task_page_open(ui);      /* running in the background: show it */
@@ -1392,9 +1429,15 @@ void covers_start(struct ui *ui)
 		return;
 	}
 	loader_complete_all(ui);
-	n = covers_request(ui, false, &nsys);
+	n = covers_request(ui, false, films_only, &nsys, &nfilms);
 	if (n < 0) {
 		message_open(ui, _("This could not start."));
+		return;
+	}
+	S.covers_films = nfilms && nfilms == n;
+	if (!n && films_only) {
+		/* TRANSLATORS: a video's options > Get all posters and descriptions */
+		message_open(ui, _("All your videos already have a poster and a description."));
 		return;
 	}
 	if (!n) {
@@ -1406,14 +1449,36 @@ void covers_start(struct ui *ui)
 		/* TRANSLATORS: dialog buttons, uppercase, short (CANCEL is selected) */
 		const char *const buttons[] = { _("CANCEL"), _("DOWNLOAD"), NULL };
 
-		/* TRANSLATORS: Settings > Game lists > Download game covers: %d games, %d systems; the
-		 * picture style is Settings > Game lists > Picture style */
-		snprintf(t, sizeof(t), _("Download pictures for %d games (%d systems) from the libretro thumbnail "
-					 "server, as RetroArch does (style: %s)? Games that already have a "
-					 "picture keep it. This can take a few minutes."), n, nsys,
-			 strcmp(covers_kind(ui), "titles") ? _("box art") : _("title screen"));
+		if (S.covers_films)
+			/* TRANSLATORS: the question before the posters and descriptions of %d videos are downloaded */
+			snprintf(t, sizeof(t), _("Get posters and descriptions for %d videos from Wikipedia? The titles "
+						 "in their file names are sent there. This can take a few minutes."), n);
+		else
+			/* TRANSLATORS: Settings > Game lists > Download game covers: %d games, %d systems; the
+			 * picture style is Settings > Game lists > Picture style */
+			snprintf(t, sizeof(t), _("Download pictures for %d games (%d systems) from the libretro thumbnail "
+						 "server, as RetroArch does (style: %s)? Games that already have a "
+						 "picture keep it. This can take a few minutes."), n - nfilms,
+				 nsys - (nfilms > 0), strcmp(covers_kind(ui), "titles") ? _("box art") : _("title screen"));
+		if (nfilms && !S.covers_films) {
+			size_t l = strlen(t);
+
+			/* TRANSLATORS: added to the question about the game covers when there are videos too */
+			snprintf(t + l, sizeof(t) - l, _("\n\nAlso posters and descriptions for %d videos from Wikipedia: the "
+							 "titles in their file names are sent there."), nfilms);
+		}
 		dialog_select(dialog_open(ui, t, buttons, covers_confirm, NULL), 0);
 	}
+}
+
+void covers_start(struct ui *ui)
+{
+	covers_ask(ui, false);
+}
+
+void covers_start_films(struct ui *ui)
+{
+	covers_ask(ui, true);
 }
 
 /* ------------------------------------------------- multi-disc games */
@@ -1652,14 +1717,16 @@ bool covers_can_start(void)
  * closest to the game's file name (or to words typed in Search by name),
  * choosing one runs --get into <ROM folder>/media/covers/<stem>.jpg. Use my
  * own picture says where a picture of the player's own goes (a .png wins
- * over a download: games.c). Runs beside the cover task (its own job). */
+ * over a download: games.c). Runs beside the cover task (its own job). For a
+ * video the names are films on Wikipedia, and its details (.nfo) come and go
+ * with the poster. */
 #define CP_MAX 20
 enum { ID_CP_SEARCH = 600, ID_CP_NONET, ID_CP_NONE, ID_CP_OWN, ID_CP_REMOVE, ID_CP0 = 620 };
 
 static struct {
 	struct menu *m;
 	int job;
-	bool getting, failed, typed;
+	bool getting, failed, typed, film;
 	int get_row;
 	char system[32], root[1024], path[1024], stem[256], name[96], query[96];
 	int n;
@@ -1688,11 +1755,13 @@ static bool cp_has_picture(void)
  * ui_reload_games(): it goes back to the carousel. */
 static void cp_apply(struct ui *ui)
 {
-	char png[1400], jpg[1400];
+	char png[1400], jpg[1400], nfo[1400], name[256];
 	const char *image = NULL;
 
 	cp_file("png", png, sizeof(png));
 	cp_file("jpg", jpg, sizeof(jpg));
+	cp_file("nfo", nfo, sizeof(nfo));
+	games_clean_name(CP.path, name, sizeof(name));
 	if (access(png, F_OK) == 0)
 		image = png;
 	else if (access(jpg, F_OK) == 0)
@@ -1702,14 +1771,26 @@ static void cp_apply(struct ui *ui)
 
 		for (int j = 0; gl && j < gl->n; j++)
 			if (gl->games[j].path && !strcmp(gl->games[j].path, CP.path)) {
-				gl->games[j].image = image ? arena_strdup(&gl->arena, image) : NULL;
+				struct game *g = &gl->games[j];
+
+				g->image = image ? arena_strdup(&gl->arena, image) : NULL;
+				if (CP.film) {
+					g->desc = g->genre = g->developer = g->players = NULL;
+					g->rating = -1;
+					g->releasedate = 0;
+					g->name = arena_strdup(&gl->arena, name);
+					if (access(nfo, F_OK) == 0)
+						games_film_info(&gl->arena, g, nfo);
+				}
 				/* a list that had no picture: the detailed view the next
 				 * time it opens (an open one keeps its view) */
 				gl->has_media |= image != NULL;
 			}
 	}
 	for (int k = 0; k < ui->nstack; k++)
-		if (ui->stack[k]->kind == SCR_GLVIEW && ui->stack[k]->ops->relayout)
+		if (ui->stack[k]->kind == SCR_GLVIEW && CP.film)
+			glview_refresh(ui, ui->stack[k]);      /* its name changed: sorted again */
+		else if (ui->stack[k]->kind == SCR_GLVIEW && ui->stack[k]->ops->relayout)
 			ui->stack[k]->ops->relayout(ui, ui->stack[k]);
 	ui_invalidate_system(ui, CP.system);
 	ui->dirty = true;
@@ -1773,7 +1854,7 @@ static void cp_build(struct ui *ui, struct menu *m)
 			if (CP.getting && CP.get_row == i)
 				/* TRANSLATORS: Choose cover: this picture is being downloaded */
 				strlcpy_(it->value, _("downloading..."), sizeof(it->value));
-			else if (strcmp(CP.kind[i], "titles"))
+			else if (!CP.film && strcmp(CP.kind[i], "titles"))
 				/* TRANSLATORS: Choose cover: this one is a box picture, not a title screen */
 				strlcpy_(it->value, _("box art"), sizeof(it->value));
 		}
@@ -1787,8 +1868,11 @@ static void cp_build(struct ui *ui, struct menu *m)
 	/* TRANSLATORS: Choose cover: how to use a picture of your own */
 	menu_add(m, MI_ACTION, ID_CP_OWN, _("Use my own picture..."));
 	if (cp_has_picture())
-		/* TRANSLATORS: Choose cover: delete this game's picture */
-		menu_add(m, MI_ACTION, ID_CP_REMOVE, _("Remove the picture"));
+		menu_add(m, MI_ACTION, ID_CP_REMOVE, CP.film ?
+			 /* TRANSLATORS: a video's Poster and description: delete them */
+			 _("Remove the poster and description") :
+			 /* TRANSLATORS: Choose cover: delete this game's picture */
+			 _("Remove the picture"));
 	m->cursor = cursor < m->n ? cursor : m->n - 1;
 	if (m->cursor < 0)
 		m->cursor = 0;
@@ -1842,6 +1926,10 @@ static void cp_remove_answer(struct ui *ui, int choice, void *user)
 	unlink(f);
 	cp_file("png", f, sizeof(f));
 	unlink(f);
+	if (CP.film) {
+		cp_file("nfo", f, sizeof(f));
+		unlink(f);
+	}
 	cp_apply(ui);
 	/* TRANSLATORS: toast after Choose cover > Remove the picture */
 	ui_toastf(ui, "%s", _("Picture removed"));
@@ -1879,8 +1967,11 @@ static void cp_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir
 	if (dir)
 		return;
 	if (it->id == ID_CP_SEARCH) {
-		/* TRANSLATORS: Choose cover > Search by name: keyboard title */
-		osk_open(ui, _("Search covers"), CP.typed ? CP.query : CP.name, false, cp_search_done, NULL);
+		osk_open(ui, CP.film ?
+			 /* TRANSLATORS: a video's Poster and description > Search by name: keyboard title */
+			 _("Search films") :
+			 /* TRANSLATORS: Choose cover > Search by name: keyboard title */
+			 _("Search covers"), CP.typed ? CP.query : CP.name, false, cp_search_done, NULL);
 	} else if (it->id == ID_CP_OWN) {
 		char where[1200], t[1600];
 
@@ -1894,8 +1985,11 @@ static void cp_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir
 		/* TRANSLATORS: dialog buttons, uppercase, short (CANCEL is selected) */
 		const char *const buttons[] = { _("CANCEL"), _("REMOVE"), NULL };
 
-		/* TRANSLATORS: Choose cover > Remove the picture */
-		dialog_select(dialog_open(ui, _("Remove this game's picture?"), buttons, cp_remove_answer, NULL), 0);
+		dialog_select(dialog_open(ui, CP.film ?
+					  /* TRANSLATORS: a video's Poster and description > Remove */
+					  _("Remove this video's poster and description?") :
+					  /* TRANSLATORS: Choose cover > Remove the picture */
+					  _("Remove this game's picture?"), buttons, cp_remove_answer, NULL), 0);
 	} else if (it->id >= ID_CP0 && it->id < ID_CP0 + CP.n && !CP.job) {
 		int i = it->id - ID_CP0;
 
@@ -1921,8 +2015,11 @@ static void cp_job_done(struct ui *ui, const struct hw_job_result *r)
 	if (getting) {
 		if (r->status == 0) {
 			cp_apply(ui);
-			/* TRANSLATORS: toast after choosing a picture in Choose cover */
-			ui_toastf(ui, "%s", _("Picture saved"));
+			ui_toastf(ui, "%s", CP.film ?
+				  /* TRANSLATORS: toast after choosing a film in a video's Poster and description */
+				  _("Poster and description saved") :
+				  /* TRANSLATORS: toast after choosing a picture in Choose cover */
+				  _("Picture saved"));
 		} else {
 			/* TRANSLATORS: Choose cover: the download failed */
 			ui_toastf(ui, "%s", _("The picture could not be downloaded."));
@@ -1950,6 +2047,7 @@ void cover_choose(struct ui *ui, const char *system, const char *root, const cha
 	}
 	memset(&CP, 0, sizeof(CP));
 	strlcpy_(CP.system, system, sizeof(CP.system));
+	CP.film = systems_is_movies(system);
 	strlcpy_(CP.root, root, sizeof(CP.root));
 	strlcpy_(CP.path, path, sizeof(CP.path));
 	strlcpy_(CP.name, name ? name : "", sizeof(CP.name));
@@ -1957,8 +2055,12 @@ void cover_choose(struct ui *ui, const char *system, const char *root, const cha
 	dot = strrchr(CP.stem, '.');
 	if (dot && dot != CP.stem)
 		*dot = 0;
-	/* TRANSLATORS: menu title: the pictures for one game */
-	m = menu_new(ui, _("Choose cover"), K_COVERS);
+	m = menu_new(ui, CP.film ?
+		     /* TRANSLATORS: a video's options, and the title of its menu: choose the film whose
+		      * poster and description the video gets */
+		     _("Poster and description") :
+		     /* TRANSLATORS: menu title: the pictures for one game */
+		     _("Choose cover"), K_COVERS);
 	if (!m)
 		return;
 	CP.m = m;
@@ -2118,5 +2220,6 @@ void covers_start_one(struct ui *ui, const char *system, const char *root, const
 		return;
 	fprintf(f, "%s\t%s\t%s\n", system, root, path);
 	fclose(f);
+	S.covers_films = systems_is_movies(system);
 	task_start(ui, TASK_COVERS);
 }

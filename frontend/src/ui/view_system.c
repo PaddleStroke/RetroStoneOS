@@ -1068,9 +1068,13 @@ static void render_info(struct ui *ui, struct sysview *v, struct gfx_surface *s)
 
 		for (int i = 0; se->games && i < n; i++)
 			nfav += se->games->games[i].favorite;
-		/* TRANSLATORS: system carousel info bar (uppercase in most themes);
-		 * the whole bar is ~50 characters wide at 640x480 */
-		snprintf(games, sizeof(games), _n("%d game available", "%d games available", n), n);
+		if (systems_is_movies(se->name))
+			/* TRANSLATORS: system carousel info bar, the Movies section */
+			snprintf(games, sizeof(games), _n("%d video available", "%d videos available", n), n);
+		else
+			/* TRANSLATORS: system carousel info bar (uppercase in most themes);
+			 * the whole bar is ~50 characters wide at 640x480 */
+			snprintf(games, sizeof(games), _n("%d game available", "%d games available", n), n);
 		if (se->is_collection || !nfav) {
 			elem_set_text(&v->info, games);
 		} else {

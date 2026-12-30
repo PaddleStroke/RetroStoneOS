@@ -80,6 +80,7 @@ static const struct sysmap g_sys[] = {
 	{ "cavestory", "Cave Story", { "nxengine", "doukutsu", NULL } },
 	/* not "ports": RetroPie's port scripts start its own emulators */
 	{ "native", "Ports", { "nativegames", NULL } },
+	{ "movies", "Movies", { "videos", "video", "films", NULL } },
 };
 
 #define NSYS ((int)(sizeof(g_sys) / sizeof(g_sys[0])))

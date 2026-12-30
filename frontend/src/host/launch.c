@@ -31,10 +31,11 @@ pid_t host_child_pid(void)
 extern char **environ;
 
 int host_launch_native(const char *script, const char *cwd, const char *const *env,
-		       const char *log_path, bool (*idle)(void *), void *user, int *exit_code)
+		       const char *log_path, bool (*idle)(void *), void *user, int wake_fd, int *exit_code)
 {
 	const char *argv[] = { "/bin/sh", script, NULL };
 	const char **envp;
+	struct pollfd wake = { .fd = wake_fd, .events = POLLIN };
 	char hdr[1200];
 	struct timespec ts;
 	int n = 0, ne = 0, wstatus = 0, hdr_len, log_flags = O_WRONLY | O_CREAT | O_APPEND | O_CLOEXEC;
@@ -120,7 +121,10 @@ int host_launch_native(const char *script, const char *cwd, const char *const *e
 			hlog(HLOG_WARN, "killing native game %d on request", (int)pid);
 			kill(-pid, SIGKILL);
 		}
-		poll(NULL, 0, 100);
+		/* a button: idle() again at once (a tap is shorter than
+		 * 100 ms), a stick that never rests: 100 times a second */
+		if (poll(&wake, 1, 100) > 0)
+			poll(NULL, 0, 10);
 	}
 	/* what the script started and left behind goes too */
 	kill(-pid, SIGKILL);

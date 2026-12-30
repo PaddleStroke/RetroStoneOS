@@ -560,6 +560,8 @@ uint64_t games_ext_key(const char *system)
 	int n = systems_cores_for(system, cs, MAX_CORES_PER_SYSTEM);
 	uint64_t h = 0x1234;
 
+	if (systems_is_movies(system))   /* its list is in systems.c */
+		h = hash64_str(systems_find(system)->exts, h);
 	for (int i = 0; i < n; i++) {
 		h = hash64_str(cs[i]->exts, h);
 		h ^= cs[i]->block_extract;
@@ -1017,16 +1019,58 @@ static int cmp_strp(const void *a, const void *b)
 	return strcmp(*(char *const *)a, *(char *const *)b);
 }
 
+void games_film_info(struct arena *a, struct game *g, const char *nfo)
+{
+	struct xml_doc *doc = xml_load(nfo);
+	const struct xml_node *m = doc && doc->root && !strcmp(doc->root->name, "movie") ? doc->root : NULL;
+	const char *v;
+	char t[256];
+
+	if (!m) {
+		if (doc)
+			LOGW("games: %s has no <movie>", nfo);
+		xml_free(doc);
+		return;
+	}
+	games_clean_name(g->path, t, sizeof(t));
+	if ((v = xml_child_text(m, "title")) && *v && (!g->name || !strcmp(g->name, t)))
+		g->name = arena_strdup(a, v);
+	if (!g->desc && (v = xml_child_text(m, "plot")) && *v)
+		g->desc = arena_strdup(a, v);
+	if (!g->genre && (v = xml_child_text(m, "genre")) && *v)
+		g->genre = arena_strdup(a, v);
+	if (!g->developer && (v = xml_child_text(m, "director")) && *v)
+		g->developer = arena_strdup(a, v);
+	if (!g->players && (v = xml_child_text(m, "runtime")) && atoi(v) > 0)
+		g->players = arena_strdup(a, v);
+	if (g->rating <= 0 && (v = xml_child_text(m, "rating")) && atof(v) > 0)
+		g->rating = (float)MIN(atof(v) / 10, 1.0);
+	if (!g->releasedate) {
+		int y, mo, d;
+
+		if ((v = xml_child_text(m, "premiered")) && sscanf(v, "%4d-%2d-%2d", &y, &mo, &d) == 3)
+			snprintf(t, sizeof(t), "%04d%02d%02d", y, mo, d);
+		else if ((v = xml_child_text(m, "year")) && sscanf(v, "%4d", &y) == 1)
+			snprintf(t, sizeof(t), "%04d0101", y);
+		else
+			t[0] = 0;
+		g->releasedate = parse_es_date(t);
+	}
+	xml_free(doc);
+}
+
 /* Covers downloaded by rsos-covers (Settings > Game lists > Download game
  * covers, Choose cover): <rom_dir>/media/covers/<ROM file name without
  * extension>.jpg, or a .png of the player's own, for the games the
- * gamelist.xml gave no image. One readdir; the
- * folder joins the change detection (and the scan cache's validation). */
+ * gamelist.xml gave no image; for videos also their details (.nfo). One
+ * readdir; the folder joins the change detection (and the scan cache's
+ * validation). */
 static void apply_covers(struct scan *sc, const char *rom_dir)
 {
 	/* .png first: a picture of the player's own wins over a download */
 	static const char *const exts[] = { "png", "jpg" };
 	char dir[1024], **names = NULL;
+	bool film = systems_is_movies(sc->system);
 	int n = 0, cap = 0;
 	struct stat st;
 	struct dirent *de;
@@ -1062,12 +1106,23 @@ static void apply_covers(struct scan *sc, const char *rom_dir)
 		const char *base = strrchr(g->path, '/');
 		char stem[512], want[600], *dot, *key = want;
 
-		if (g->image)
+		if (g->image && !film)
 			continue;
 		strlcpy_(stem, base ? base + 1 : g->path, sizeof(stem));
 		dot = strrchr(stem, '.');
 		if (dot && dot != stem)
 			*dot = 0;
+		if (film) {
+			snprintf(want, sizeof(want), "%s.nfo", stem);
+			if (bsearch(&key, names, (size_t)n, sizeof(char *), cmp_strp)) {
+				char nfo[1700];
+
+				snprintf(nfo, sizeof(nfo), "%s/%s", dir, want);
+				games_film_info(sc->a, g, nfo);
+			}
+			if (g->image)
+				continue;
+		}
 		for (size_t e = 0; e < ARRAY_SIZE(exts); e++) {
 			snprintf(want, sizeof(want), "%s.%s", stem, exts[e]);
 			if (bsearch(&key, names, (size_t)n, sizeof(char *), cmp_strp)) {

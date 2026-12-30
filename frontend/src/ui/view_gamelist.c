@@ -98,6 +98,12 @@ static const char *const g_rsos_theme_texts[] __attribute__((unused)) = {
 	/* TRANSLATORS: game metadata label of the built-in themes, uppercase,
 	 * ~7 characters wide: the time spent playing the game */
 	NC_("theme", "Played"),
+	/* TRANSLATORS: metadata label of the built-in themes in the list of
+	 * videos, uppercase, ~7 characters wide: how long the film is */
+	NC_("theme", "Length"),
+	/* TRANSLATORS: metadata label of the built-in themes in the list of
+	 * videos, uppercase, ~7 characters wide: who made the film */
+	NC_("theme", "Director"),
 };
 static const char *const g_val_names[NLBL] = {
 	"md_rating", "md_releasedate", "md_developer", "md_publisher", "md_genre",
@@ -165,6 +171,9 @@ struct glview {
 	bool has_marquee, has_video, has_thumbnail, has_favorite;
 	struct elem lbl[NLBL], val[NLBL];
 	struct elem desc, name;
+	bool film_labels;             /* the row shown is a video: labels_for() */
+	char game_label[2][64];       /* what it changes, as it was */
+	bool pub_visible[2];
 	/* play time (batch 2): md_lbl_playtime / md_playtime when the theme
 	 * places them (ours do), else added to md_playcount's value */
 	struct elem pt_lbl, pt_val;
@@ -337,11 +346,18 @@ static void textlist_layout(struct ui *ui, struct textlist *tl)
 	}
 }
 
+/* The list has pictures or descriptions. The videos' list always has the look
+ * of a list with them: theirs come later (Poster and description). */
+static bool list_has_media(const struct sysent *se)
+{
+	return se->games && (se->games->has_media || systems_is_movies(se->name));
+}
+
 /* The inputs of build() for an entry, now (UI thread). */
 static void gl_inputs(struct ui *ui, struct sysent *se, struct gl_in *in)
 {
 	in->theme = ui_sys_theme(ui, se);
-	in->media = se->games && se->games->has_media;
+	in->media = list_has_media(se);
 	strlcpy_(in->pref, settings_get(ui->settings, "gamelist_view", "auto"), sizeof(in->pref));
 	strlcpy_(in->fullname, se->fullname, sizeof(in->fullname));
 }
@@ -535,6 +551,7 @@ static void build(struct ui *ui, struct glview *v)
 			elem_apply(l, TE(ui, v, g_lbl_names[i], "text"), TF_ALL);
 			elem_translate_theme_text(ui, l);   /* rsos themes' "Year"... */
 		}
+		v->film_labels = false;
 		/* values right of their labels */
 		for (int i = 0; i < NLBL; i++) {
 			struct elem *l = &v->lbl[i], *val = &v->val[i];
@@ -796,6 +813,42 @@ static const char *gpath(const char *p)
 	return p && *p ? p : "";
 }
 
+/* The labels for the row shown: a video has a length instead of players and a
+ * director instead of a developer (games_film_info()). */
+static void labels_for(struct ui *ui, struct glview *v, bool film)
+{
+	static const int which[2] = { LBL_PLAYERS, LBL_DEV };
+	/* TRANSLATORS: metadata label in the list of videos, followed by the
+	 * value on the same line: keep the trailing ": " (French " : ") */
+	const char *const plain[2] = { _("Length: "), _("Director: ") };
+	static const char *const theme[2] = { "Length", "Director" };
+
+	if (film == v->film_labels)
+		return;
+	v->film_labels = film;
+	for (int i = 0; i < 2; i++) {
+		struct elem *l = &v->lbl[which[i]];
+
+		if (!film) {
+			elem_set_text(l, v->game_label[i]);
+			continue;
+		}
+		strlcpy_(v->game_label[i], l->text ? l->text : "", sizeof(v->game_label[i]));
+		if (strchr(v->game_label[i], ':')) {
+			elem_set_text(l, plain[i]);
+		} else if (v->game_label[i][0]) {
+			elem_set_text(l, theme[i]);
+			elem_translate_theme_text(ui, l);
+		}
+	}
+	if (film) {
+		v->pub_visible[0] = v->lbl[LBL_PUB].visible;
+		v->pub_visible[1] = v->val[LBL_PUB].visible;
+	}
+	v->lbl[LBL_PUB].visible = !film && v->pub_visible[0];
+	v->val[LBL_PUB].visible = !film && v->pub_visible[1];
+}
+
 static void set_md(struct ui *ui, struct glview *v, bool with_images)
 {
 	struct game *g = cur_game(v);
@@ -807,13 +860,21 @@ static void set_md(struct ui *ui, struct glview *v, bool with_images)
 		/* TRANSLATORS: a game metadata value missing from gamelist.xml
 		 * (developer, publisher, genre) */
 		const char *unknown = C_("metadata", "unknown");
+		bool film;
 
 		v->md_for = v->cursor;
 		v->md_images_for_cursor = false;
 		elem_set_text(&v->val[LBL_DEV], g && g->developer ? g->developer : unknown);
 		elem_set_text(&v->val[LBL_PUB], g && g->publisher ? g->publisher : unknown);
 		elem_set_text(&v->val[LBL_GENRE], g && g->genre ? g->genre : unknown);
-		elem_set_text(&v->val[LBL_PLAYERS], g && g->players ? g->players : "1");
+		film = g && systems_is_movies(g->system);
+		labels_for(ui, v, film);
+		if (film) {
+			ui_format_playtime(g->players ? 60 * (int64_t)atoi(g->players) : 0, buf, sizeof(buf));
+			elem_set_text(&v->val[LBL_PLAYERS], g->players ? buf : unknown);
+		} else {
+			elem_set_text(&v->val[LBL_PLAYERS], g && g->players ? g->players : "1");
+		}
 		i18n_format_number(g ? g->playcount : 0, 0, buf, sizeof(buf));
 		{
 			char pt[48];
@@ -1378,7 +1439,9 @@ static bool gv_update(struct ui *ui, struct screen *scr)
 	struct glview *v = GV(scr);
 	bool redraw = false;
 
-	if (!v->laid_out)
+	/* a view built ahead by the worker has no rows before it is drawn: the
+	 * first one's details would stay "unknown" */
+	if (!v->laid_out || !v->names)
 		return false;
 	if (!v->owns_se)
 		prefetch_neighbours(ui, v);
@@ -1758,7 +1821,7 @@ static bool gl_matches(struct ui *ui, struct glview *v, struct sysent *se)
 	if (v->pre_se != se || v->pre_look != ui->look_gen || v->i18n_gen != i18n_generation() ||
 	    !se->theme || se->theme != v->in.theme)
 		return false;
-	now.media = se->games && se->games->has_media;
+	now.media = list_has_media(se);
 	strlcpy_(now.pref, settings_get(ui->settings, "gamelist_view", "auto"), sizeof(now.pref));
 	return now.media == v->in.media && !strcmp(now.pref, v->in.pref) &&
 	       !strcmp(se->fullname, v->in.fullname);
@@ -1930,7 +1993,8 @@ const char *glview_search(struct screen *scr)
 }
 
 /* Tests (ui_debug_screen): " search=<text>(<rows>)", the game under the
- * cursor and the letter shown by a jump. */
+ * cursor, the letter shown by a jump, and for a video the look of the list and
+ * what is shown beside it: " film=<view>|<genre>|<length>|poster". */
 void glview_describe(struct screen *scr, char *buf, size_t n)
 {
 	struct glview *v = GV(scr);
@@ -1943,7 +2007,12 @@ void glview_describe(struct screen *scr, char *buf, size_t n)
 	if (l < n && g)
 		l += (size_t)snprintf(buf + l, n - l, " game=%s", g->name);
 	if (l < n && v->jump[0])
-		snprintf(buf + l, n - l, " letter=%s", v->jump);
+		l += (size_t)snprintf(buf + l, n - l, " letter=%s", v->jump);
+	if (l < n && g && v->detailed && systems_is_movies(g->system))
+		snprintf(buf + l, n - l, " film=%s|%s|%s|%s", v->view,
+			 v->val[LBL_GENRE].text ? v->val[LBL_GENRE].text : "",
+			 v->val[LBL_PLAYERS].text ? v->val[LBL_PLAYERS].text : "",
+			 v->md_image.path[0] ? "poster" : "none");
 }
 
 /*

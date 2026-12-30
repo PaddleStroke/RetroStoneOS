@@ -597,6 +597,8 @@ bool storage_menu_changed(void);
 /* Settings > Game lists > Download game covers (rsos-covers, the libretro
  * thumbnail server): asks, then runs it behind the task page. */
 void covers_start(struct ui *ui);
+/* The same for the videos only: their posters and descriptions (Wikipedia). */
+void covers_start_films(struct ui *ui);
 /* One game's cover (after Rename this game), when the helper and a network
  * are there and nothing else runs. */
 bool covers_can_start(void);

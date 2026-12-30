@@ -1,0 +1,10 @@
+<!-- RetroStoneOS rsos-light: movies sets its accent color, icon (_art/icon-movies.svg, RetroStoneOS original art) and tagline. -->
+<theme>
+	<formatVersion>7</formatVersion>
+	<variables>
+		<accent>2f7fd6</accent>
+		<icon>icon-movies</icon>
+		<tagline>Your films and videos</tagline>
+	</variables>
+	<include>./../theme.xml</include>
+</theme>

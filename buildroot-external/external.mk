@@ -125,3 +125,14 @@ define RSOS_WRITE_LICENSES_TXT
 	chmod 0644 $(RSOS_LICENSES_TXT)
 endef
 TARGET_FINALIZE_HOOKS += RSOS_WRITE_LICENSES_TXT
+
+################################################################################
+# FFmpeg with the V4L2 request decoders (the A20's video engine, docs/movies.md):
+# the patch is board/retrostone2/patches/ffmpeg/. The toolchain has the 5.4
+# kernel headers, older than the final stateless decoder API: the four media
+# headers of our 6.18 kernel (make headers_install) go first.
+################################################################################
+ifeq ($(BR2_PACKAGE_RSOS_VIDEO),y)
+FFMPEG_CONF_OPTS += --enable-v4l2-request \
+	--extra-cflags=-I$(BR2_EXTERNAL_RETROSTONE_PATH)/package/rsos-video/linux-headers
+endif
