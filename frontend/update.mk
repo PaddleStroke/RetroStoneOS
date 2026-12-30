@@ -86,14 +86,16 @@ $(UPD_BIN): $(UPD_OBJS) $(UPD_BUILD)/src/update/rsos-update.o
 
 # rsos-covers: game covers from the libretro thumbnail server (Settings >
 # Game lists > Download game covers), with the updater's HTTPS client; the
-# image step (vendored stb) in its own object, built in stb's style.
+# image step (vendored stb) in its own object, built in stb's style. Films
+# (the system "movies") come from Wikipedia: covers_film.c.
 COVERS_BIN = $(BUILDDIR)/rsos-covers
 COVERS_OBJS = $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/http.o \
-	$(UPD_BUILD)/src/update/covers_img.o
+	$(UPD_BUILD)/src/update/covers_img.o $(UPD_BUILD)/src/update/covers_film.o $(UPD_BUILD)/src/update/json.o
 
+# no-sanitize (check-asan): stb's JPEG writer shifts into the sign bit, which gcc defines
 $(UPD_BUILD)/src/update/covers_img.o: $(UPD_DIR)/src/update/covers_img.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -fno-sanitize=shift -std=gnu11 -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
 
 $(COVERS_BIN): $(COVERS_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_TLS_LIBS) -lm
@@ -120,8 +122,9 @@ update-all: $(STORE_BIN)
 
 # rsos-covers against a fake server that fails when told to
 COVERS_TEST = $(UPD_BUILD)/test-covers
-$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/tests/covers_fake.o
-	$(CC) $(LDFLAGS) -o $@ $^
+$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/covers_film.o $(UPD_BUILD)/src/update/json.o \
+		$(UPD_BUILD)/src/update/tests/covers_fake.o
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
 check-covers: $(COVERS_TEST) $(COVERS_BIN)
 	sh $(UPD_DIR)/src/update/tests/covers_test.sh $(COVERS_TEST) $(abspath $(UPD_BUILD))
@@ -139,7 +142,8 @@ $(UPD_MKUPDATE): $(UPD_MKUPDATE_SRCS) $(wildcard $(UPD_DIR)/src/update/*.h)
 mkupdate: $(UPD_MKUPDATE)
 
 check-update: check-covers
-check-update: $(UPD_TEST) $(UPD_BIN) $(UPD_MKUPDATE) $(STORE_BIN)
+check-update: $(UPD_TEST) $(UPD_BIN) $(UPD_MKUPDATE) $(STORE_BIN) $(COVERS_BIN)
+	sh $(UPD_DIR)/src/update/tests/films_test.sh $(COVERS_BIN) $(abspath $(BUILDDIR))/films-check/$$(date +%s%N)
 	$(UPD_TEST) $(abspath $(BUILDDIR))/update-check
 	sh $(UPD_DIR)/src/update/tests/cli_test.sh $(UPD_BIN) $(UPD_MKUPDATE) $(abspath $(BUILDDIR))/update-cli
 	sh $(UPD_DIR)/src/update/tests/store_test.sh $(STORE_BIN) $(UPD_MKUPDATE) $(abspath $(BUILDDIR))/store-check $(UPD_DIR)/../scripts/store/make-catalog.py

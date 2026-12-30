@@ -44,7 +44,7 @@ PC...); no logos or trademarks are drawn.
 2. Everything else
 ------------------
 theme.xml, the system folders' theme.xml files and the other files in _art
-(background, pattern, generic icons including icon-pico8.svg and
+(background, pattern, generic icons including icon-pico8.svg, icon-movies.svg and
 icon-pokemini.svg, stars, panels) are original work for
 RetroStoneOS, under the RetroStoneOS project licence (the licence of the
 frontend source; see the repository root). The fonts come from the

@@ -488,6 +488,7 @@ Licence: `themes/rsos-{dark,light}/LICENSE.txt` (the Carbon art CC BY-NC-SA, the
 | dos → `pc` | Carbon's art (Carbon's folder name) |
 | doom, cavestory → `ports` | alias (Carbon's "ports" keyboard art; it has no art for them) |
 | pico8 → `icon-pico8`, pokemini → `icon-pokemini`, atari800 → `icon-atari800`, atari5200 → `icon-atari5200`, amiga → `icon-amiga` | our own icons (`_art/`, project licence; Carbon has no art for them in this tree) |
+| movies → `icon-movies` | our own icon, a clapperboard (`_art/`, project licence; docs/movies.md) |
 | retrostone → `icon-retrostone` | the stones of the RetroStone2 logo as pixel art (`_art/`, 8BCraft; docs/vc-games.md) |
 | auto-favorites, auto-lastplayed, auto-allgames | Carbon's collection folders (star, clock, grid) |
 | anything else | our `icon-console.svg` |

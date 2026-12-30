@@ -53,6 +53,7 @@
 #include "../gfx/gfx.h"
 #include "../gfx/image.h"
 #include "../ui/hw.h"
+#include "../ui/systems.h"
 #include "../ui/ui.h"
 #include "../ui/util.h"
 
@@ -1104,6 +1105,8 @@ int main(int argc, char **argv)
 			quiet = true;
 		else if (!strcmp(a, "--resume"))
 			g_resume_all = true;
+		else if (!strcmp(a, "--movies"))
+			systems_set_movies(true);
 		else if (!strcmp(a, "--fake-transfer"))
 			cfg.transfer = &g_fake_transfer;
 		else if (OPT("--png-bits"))

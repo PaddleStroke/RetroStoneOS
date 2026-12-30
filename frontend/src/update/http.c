@@ -733,6 +733,8 @@ enum rsu_err http_get(const struct http_opts *o, const char *url_in, int64_t fro
 			resp->length = -1;
 			resp->total = -1;
 			resp->range_start = 0;
+			header(rb.b, "Retry-After", hv, sizeof(hv));
+			resp->retry_after = hv[0] ? atoi(hv) : 0;
 			header(rb.b, "Content-Length", hv, sizeof(hv));
 			if (hv[0])
 				resp->length = strtoll(hv, NULL, 10);

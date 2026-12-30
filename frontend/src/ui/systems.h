@@ -65,6 +65,13 @@ bool systems_ext_ok(const char *system, const char *ext);
 /* "native": games built for the console, started by their own launch
  * script (no core) */
 bool systems_is_native(const char *system);
+/* "movies": video files, played by rsos-video (no core; docs/movies.md). In
+ * the carousel only when the player is installed: say so before
+ * systems_load_cores(). */
+bool systems_is_movies(const char *system);
+void systems_set_movies(bool installed);
+/* False for the systems that start without an emulator (native, movies). */
+bool systems_needs_core(const char *system);
 /* "ports": the one carousel entry that lists the games of doom, cavestory and
  * native (and roms/ports). Those three are not shown on their own. */
 bool systems_is_ports_member(const char *system);

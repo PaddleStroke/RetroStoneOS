@@ -1,0 +1,67 @@
+#!/bin/sh
+# rsos-video - the player of the Movies section (docs/movies.md): mpv on the
+# display planes, with the A20's video engine. Started by the menu
+# (frontend/src/video.c), which stays in charge of the buttons: it sends them
+# as mpv commands over the socket.
+#
+#   rsos-video --probe FILE   what the video is: codec_name=h264, width=1280...
+#   rsos-video                plays $RSOS_VIDEO_FILE; the menu sets:
+#     RSOS_VIDEO_SOCKET   mpv's command socket
+#     RSOS_VIDEO_STATE    folder where the place in this file is kept
+#     RSOS_VIDEO_RESUME   1: go on from there; 0: from the beginning
+#     RSOS_VIDEO_OUTPUT   connector ("HDMI-A-1"), "" = the first one
+#     RSOS_VIDEO_MODE     its mode ("640x480@60"), "" = the preferred one
+#     RSOS_DRM_CRTC       its CRTC id (read by mpv: patches/mpv)
+#     RSOS_VIDEO_AUDIO    ALSA device ("plughw:0,0"), "" = the default one
+#     RSOS_VIDEO_LIGHT    1: a heavy file, take the decoder's shortcuts
+#     RSOS_VIDEO_HINT     text shown at the start (the buttons)
+#     RSOS_LANG           the menu's language: preferred sound and subtitles
+fonts=/usr/share/rsos/fonts
+
+if [ "$1" = --probe ]; then
+	# V = no cover pictures
+	exec ffprobe -v error -select_streams V:0 -of default=nw=1 \
+		-show_entries stream=codec_name,profile,width,height,pix_fmt,avg_frame_rate -i "$2"
+fi
+
+[ -r "$RSOS_VIDEO_FILE" ] || { echo "rsos-video: cannot read '$RSOS_VIDEO_FILE'" >&2; exit 2; }
+
+# the video engine's driver: loaded at the first video, never at boot
+[ -e /dev/video0 ] || modprobe -q sunxi-cedrus || echo "rsos-video: no video engine, decoding in software" >&2
+
+# the GPU's shaders are kept with those of the games, in the same few files
+# (frontend/src/host/hwrender.c)
+[ -n "$MESA_SHADER_CACHE_DIR" ] || export MESA_SHADER_CACHE_DIR=/data/rsos/cache/mesa MESA_SHADER_CACHE_MAX_SIZE=64M \
+	MESA_DISK_CACHE_DATABASE=1 MESA_DISK_CACHE_DATABASE_NUM_PARTS=4
+
+set --
+[ -n "$RSOS_VIDEO_OUTPUT" ] && set -- "$@" "--drm-connector=$RSOS_VIDEO_OUTPUT"
+[ -n "$RSOS_VIDEO_MODE" ] && set -- "$@" "--drm-mode=$RSOS_VIDEO_MODE"
+[ -n "$RSOS_VIDEO_AUDIO" ] && set -- "$@" "--audio-device=alsa/$RSOS_VIDEO_AUDIO"
+[ -n "$RSOS_VIDEO_SOCKET" ] && set -- "$@" "--input-ipc-server=$RSOS_VIDEO_SOCKET"
+[ -n "$RSOS_VIDEO_HINT" ] && set -- "$@" "--osd-playing-msg=$RSOS_VIDEO_HINT" --osd-playing-msg-duration=5000
+[ -n "$RSOS_LANG" ] && set -- "$@" "--alang=${RSOS_LANG%%_*}" "--slang=${RSOS_LANG%%_*}"
+[ "$RSOS_VIDEO_LIGHT" = 1 ] && set -- "$@" --vd-lavc-fast --vd-lavc-skiploopfilter=all
+if [ -n "$RSOS_VIDEO_STATE" ]; then
+	set -- "$@" "--watch-later-dir=$RSOS_VIDEO_STATE" --watch-later-options=start,aid,sid \
+		--ignore-path-in-watch-later-config --save-position-on-quit
+	[ "$RSOS_VIDEO_RESUME" = 1 ] || set -- "$@" --no-resume-playback
+fi
+
+# The decoded pictures go from the video engine to a display plane as they
+# are (drmprime-overlay): the GPU only draws the text above them.
+# hwdec-extra-frames: a picture takes 3 MB at 1080p, and they share the video
+# engine's 96 MB (CMA) with the screen's buffers, larger on a TV: few spare
+# ones. A film that has no room left goes on in software (docs/movies.md).
+# mpv only heeds SIGTERM (it keeps the place, then ends with 4) while it reads
+# a terminal: it gets an empty one.
+exec mpv --no-config --msg-level=all=warn,statusline=no \
+	--vo=gpu --gpu-context=drm --profile=fast --gpu-shader-cache=no \
+	--hwdec=drm --hwdec-codecs=h264,mpeg2video,vp8 --gpu-hwdec-interop=drmprime-overlay --hwdec-extra-frames=2 \
+	--drm-draw-plane=primary --drm-drmprime-video-plane=overlay \
+	--ao=alsa --audio-channels=stereo --audio-samplerate=48000 --volume-max=200 --audio-fallback-to-null=yes \
+	--hr-seek=no --demuxer-max-bytes=32MiB --demuxer-max-back-bytes=8MiB \
+	--osd-font-provider=none "--osd-fonts-dir=$fonts" --osd-font="DejaVu Sans Condensed" --osd-font-size=44 \
+	--sub-font-provider=none "--sub-fonts-dir=$fonts" --sub-font="DejaVu Sans Condensed" --sub-font-size=48 \
+	--sub-auto=fuzzy --subs-with-matching-audio=forced --osd-duration=2000 \
+	"$@" -- "$RSOS_VIDEO_FILE" < /dev/null
