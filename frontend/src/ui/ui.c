@@ -56,6 +56,7 @@ void ui_config_defaults(struct ui_config *cfg)
 	cfg->update_helper = "/usr/bin/rsos-update";   /* used only if it is there */
 	cfg->smb_helper = "/usr/bin/rsos-smb";         /* the same */
 	cfg->bt_helper = "/usr/bin/rsos-bt";           /* the same */
+	cfg->stream_helper = "/usr/bin/rsos-stream";   /* the same */
 	cfg->data_partition_helper = "/usr/libexec/rsos/data-partition";
 	cfg->storage_helper = "/usr/bin/rsos-storage"; /* used only if it is there */
 	cfg->wpa_conf = "/data/rsos/wpa_supplicant.conf";
@@ -589,6 +590,10 @@ static void launch_req(struct ui *ui, struct game *g, struct ui_launch *req_in)
 	}
 	if (launch_msg[0])   /* INTEGRATION FIX: e.g. the game crashed after starting */
 		message_open(ui, launch_msg);
+	if (systems_is_steam(req.system)) {
+		ui_invalidate_snapshot(ui);     /* a PC, not a game: nothing to record */
+		return;
+	}
 	rg = real_game(ui, g);
 	gamedb_played(ui->db, rg ? rg : g, (int64_t)time(NULL));
 	if (rg && rg != g) {
@@ -608,6 +613,20 @@ static void do_launch(struct ui *ui, struct game *g, bool resume, bool start_fre
 	req.resume = resume;
 	req.start_fresh = start_fresh && !resume;
 	launch_req(ui, g, &req);
+}
+
+void ui_launch_stream(struct ui *ui, const char *addr, const char *name, const char *what)
+{
+	char a[64], n[128];
+	struct game g = { .path = a, .rel = a, .name = n, .system = "steam" };
+	struct ui_launch req;
+
+	strlcpy_(a, addr, sizeof(a));
+	strlcpy_(n, name, sizeof(n));
+	fill_launch(ui, &g, &req);
+	req.core = what;
+	req.core_source = NULL;
+	launch_req(ui, &g, &req);
 }
 
 /* ------------------------------------------------------ boot resume offer */

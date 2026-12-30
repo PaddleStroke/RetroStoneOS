@@ -1060,6 +1060,13 @@ uint16_t input_port_buttons(const struct input *in, int port)
 	return out;
 }
 
+uint16_t input_port_held(const struct input *in, int port)
+{
+	const struct pad *p = port_pad(in, port);
+
+	return p ? pad_buttons(p) : 0;
+}
+
 int16_t input_port_analog(const struct input *in, int port, int stick, int axis)
 {
 	const struct pad *p = port_pad(in, port);

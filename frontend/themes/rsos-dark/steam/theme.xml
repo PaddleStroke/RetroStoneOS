@@ -1,0 +1,10 @@
+<!-- RetroStoneOS rsos-dark: steam sets its accent color, icon (_art/icon-steam.svg, RetroStoneOS original art) and tagline. -->
+<theme>
+	<formatVersion>7</formatVersion>
+	<variables>
+		<accent>2cc4a4</accent>
+		<icon>icon-steam</icon>
+		<tagline>Streamed over your network</tagline>
+	</variables>
+	<include>./../theme.xml</include>
+</theme>

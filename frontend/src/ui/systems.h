@@ -70,7 +70,12 @@ bool systems_is_native(const char *system);
  * systems_load_cores(). */
 bool systems_is_movies(const char *system);
 void systems_set_movies(bool installed);
-/* False for the systems that start without an emulator (native, movies). */
+/* "steam": games streamed from a PC (docs/streaming.md). No files and no list:
+ * A on the carousel opens a screen of its own (steam_ui.c). In the carousel
+ * only when rsos-stream is installed: say so before systems_load_cores(). */
+bool systems_is_steam(const char *system);
+void systems_set_steam(bool installed);
+/* False for the systems that start without an emulator (native, movies, steam). */
 bool systems_needs_core(const char *system);
 /* "ports": the one carousel entry that lists the games of doom, cavestory and
  * native (and roms/ports). Those three are not shown on their own. */

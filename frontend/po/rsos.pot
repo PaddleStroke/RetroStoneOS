@@ -71,7 +71,7 @@ msgid "%s needs %s in %s"
 msgstr ""
 
 #. TRANSLATORS: toast over the last game picture while the saves are written
-#: src/host/host.c:468 src/ui/ui.c:1681
+#: src/host/host.c:468 src/ui/ui.c:1700
 msgid "Powering off..."
 msgstr ""
 
@@ -80,7 +80,7 @@ msgid "Player 1 controller disconnected: paused"
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the controller's name
-#: src/host/host.c:833 src/ui/ui.c:1225
+#: src/host/host.c:833 src/ui/ui.c:1244
 #, c-format
 msgid "Player 1: %s"
 msgstr ""
@@ -158,7 +158,7 @@ msgstr ""
 #. TRANSLATORS: shown 10 s before the automatic power-off (no input
 #. for the time set in Settings > Power); any button cancels it
 #. TRANSLATORS: over a paused film nobody touches
-#: src/host/host.c:1399 src/main.c:1484 src/ui/ui.c:1697 src/ui/ui.c:1704
+#: src/host/host.c:1399 src/main.c:1487 src/ui/ui.c:1716 src/ui/ui.c:1723
 msgid "Powering off in 10 s — press any button to cancel"
 msgstr ""
 
@@ -747,118 +747,137 @@ msgctxt "strftime"
 msgid "%Y-%m-%d %H:%M"
 msgstr ""
 
-#: src/main.c:1211
+#: src/main.c:1213
 msgid "The screen refused this refresh rate"
 msgstr ""
 
-#: src/main.c:2583
+#: src/main.c:2634
 msgid "This game cannot start: its launch script is missing."
 msgstr ""
 
 #. TRANSLATORS: %s is a system error message (in English)
-#: src/main.c:2653 src/main.c:3076
+#: src/main.c:2670 src/main.c:2758 src/main.c:3162
 #, c-format
 msgid "Cannot start the game process (%s)."
 msgstr ""
 
 #. TRANSLATORS: a native game (no emulator) ended with an
 #. error; %d is its exit code
-#: src/main.c:2663
+#: src/main.c:2680
 #, c-format
 msgid "The game ended with an error (%d). Its messages are in rsos/logs on the SD card."
 msgstr ""
 
+#. TRANSLATORS: on the empty screen while a stream starts; %s is the
+#. PC's name; Select, Start and X are buttons of the console
+#: src/main.c:2725
+#, c-format
+msgid ""
+"Steam is starting on %s...\n"
+"\n"
+"Select + Start: back to the menu\n"
+"Select + X: the Steam button\n"
+"Select + stick: the camera"
+msgstr ""
+
+#. TRANSLATORS: above the code, when Steam has forgotten this console;
+#. %s is the PC's name
+#: src/main.c:2731
+#, c-format
+msgid "Steam on %s asks for a code. Type this one there:"
+msgstr ""
+
 #. TRANSLATORS: a film's file is gone or its drive is not there
-#: src/main.c:2813
+#: src/main.c:2897
 msgid "This video cannot be opened."
 msgstr ""
 
 #. TRANSLATORS: %s = the video format (H.265), then the width and
 #. the height; HandBrake is a program for the PC
-#: src/main.c:2826
+#: src/main.c:2910
 #, c-format
 msgid "This video is too much for the console (%s, %dx%d). Convert it on a PC with HandBrake: H.264, 1080p or less."
 msgstr ""
 
 #. TRANSLATORS: over a film at its start: what the buttons do (two short
 #. lines, about 40 letters each)
-#: src/main.c:2832
+#: src/main.c:2916
 msgid ""
 "A: pause   Left/Right: 10 s   Up/Down: 1 min\n"
 "X: subtitles   Y: language   B: menu"
 msgstr ""
 
 #. TRANSLATORS: added to it for a film that may not run smoothly
-#: src/main.c:2835
+#: src/main.c:2919
 msgid ""
 "\n"
 "This video is heavy for the console: it may stutter."
 msgstr ""
 
 #. TRANSLATORS: %s is the system's error text
-#: src/main.c:2844
+#: src/main.c:2928
 #, c-format
 msgid "Cannot start the video player (%s)."
 msgstr ""
 
 #. TRANSLATORS: %d is the player's exit code
-#: src/main.c:2853
+#: src/main.c:2937
 #, c-format
 msgid "This video could not be played (%d). It may be damaged or in an unknown format."
 msgstr ""
 
-#: src/main.c:2887
+#: src/main.c:2973
 msgid "No emulator is installed for this game."
 msgstr ""
 
-#: src/main.c:2894
+#: src/main.c:2980
 msgid "This game cannot start (missing BIOS?)."
 msgstr ""
 
 #. TRANSLATORS: the automatic power-off (no input for a while)
 #. was stopped because the game's state could not be saved
-#: src/main.c:3091
+#: src/main.c:3177
 msgid "Automatic power-off cancelled: the game could not be saved."
 msgstr ""
 
-#: src/main.c:3103 src/ui/ui.c:587
+#: src/main.c:3189 src/ui/ui.c:588
 msgid "The game could not be started."
 msgstr ""
 
 #. TRANSLATORS: boot message: the SD card's data partition (games, saves)
-#: src/main.c:3188
+#: src/main.c:3274
 msgid "The data partition could not be restored. Your games and saves may need to be copied again."
 msgstr ""
 
-#: src/main.c:3192
+#: src/main.c:3278
 msgid "The data partition was unreadable and was reformatted."
 msgstr ""
 
-#: src/main.c:3195
+#: src/main.c:3281
 msgid "The data partition has errors: saving may fail. Back up your saves."
 msgstr ""
 
 #. TRANSLATORS: boot toast: the SD card's data partition is mounted read-only
 #. (its first-boot setup finishes at the next start)
-#: src/main.c:3203
+#: src/main.c:3289
 msgid "Storage is read-only until the console restarts"
 msgstr ""
 
-#: src/main.c:3208 src/ui/update_ui.c:1066
+#: src/main.c:3294 src/ui/update_ui.c:1066
 msgid "The last update didn't start; the previous version was restored."
 msgstr ""
 
-#: src/main.c:3214
+#: src/main.c:3300
 msgid "The SD card was checked after an unexpected power loss"
 msgstr ""
 
 #. TRANSLATORS: boot screen under the logo (first start, or after an update)
-#: src/main.c:3496
+#: src/main.c:3582
 msgid "Preparing the SD card, please wait..."
 msgstr ""
 
 #. TRANSLATORS: boot screen under the logo, after the power was cut
-#: src/main.c:3498
+#: src/main.c:3584
 msgid "Checking the SD card, please wait..."
 msgstr ""
 
@@ -886,7 +905,7 @@ msgstr ""
 msgid "connecting..."
 msgstr ""
 
-#: src/ui/bt_ui.c:169 src/ui/bt_ui.c:239 src/ui/screens.c:839
+#: src/ui/bt_ui.c:169 src/ui/bt_ui.c:239 src/ui/screens.c:839 src/ui/steam_ui.c:315
 msgid "please wait..."
 msgstr ""
 
@@ -919,7 +938,7 @@ msgstr ""
 msgid "Searching..."
 msgstr ""
 
-#: src/ui/bt_ui.c:243 src/ui/screens.c:866 src/ui/update_ui.c:930
+#: src/ui/bt_ui.c:243 src/ui/screens.c:866 src/ui/steam_ui.c:322 src/ui/update_ui.c:930
 #, c-format
 msgid "Cannot run %s"
 msgstr ""
@@ -940,16 +959,16 @@ msgstr ""
 msgid "CONNECT"
 msgstr ""
 
-#: src/ui/bt_ui.c:287
+#: src/ui/bt_ui.c:287 src/ui/steam_ui.c:370 src/ui/steam_ui.c:386
 msgid "FORGET"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short (CANCEL is selected)
 #. TRANSLATORS: dialog button, uppercase, short
-#: src/ui/bt_ui.c:288 src/ui/screens.c:2608 src/ui/screens.c:3387 src/ui/storage.c:1087
-#: src/ui/storage.c:1117 src/ui/storage.c:1125 src/ui/storage.c:1172 src/ui/storage.c:1229
-#: src/ui/storage.c:1242 src/ui/storage.c:1254 src/ui/storage.c:1450 src/ui/storage.c:1986
-#: src/ui/update_ui.c:535 src/ui/update_ui.c:973
+#: src/ui/bt_ui.c:288 src/ui/screens.c:2608 src/ui/screens.c:3387 src/ui/steam_ui.c:258
+#: src/ui/storage.c:1087 src/ui/storage.c:1117 src/ui/storage.c:1125 src/ui/storage.c:1172
+#: src/ui/storage.c:1229 src/ui/storage.c:1242 src/ui/storage.c:1254 src/ui/storage.c:1450
+#: src/ui/storage.c:1986 src/ui/update_ui.c:535 src/ui/update_ui.c:973
 msgid "CANCEL"
 msgstr ""
 
@@ -992,31 +1011,32 @@ msgid "Could not connect the controller. Switch it on and try again."
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the controller's name
-#: src/ui/bt_ui.c:374
+#. TRANSLATORS: toast; %s is the PC's name
+#: src/ui/bt_ui.c:374 src/ui/steam_ui.c:348
 #, c-format
 msgid "%s forgotten"
 msgstr ""
 
-#: src/ui/bt_ui.c:376 src/ui/bt_ui.c:380 src/ui/screens.c:1120 src/ui/storage.c:1838
-#: src/ui/transfer_ui.c:1942
+#: src/ui/bt_ui.c:376 src/ui/bt_ui.c:380 src/ui/screens.c:1120 src/ui/steam_ui.c:470
+#: src/ui/storage.c:1838 src/ui/transfer_ui.c:1942
 msgid "failed"
 msgstr ""
 
 #. TRANSLATORS: the favorite games collection in the system carousel
 #. (big text, uppercase in the built-in themes) and its list header
-#: src/ui/loader.c:653
+#: src/ui/loader.c:655
 msgid "Favorites"
 msgstr ""
 
 #. TRANSLATORS: the recently played games collection in the system
 #. carousel (big text, uppercase in the built-in themes) and its list header
-#: src/ui/loader.c:657
+#: src/ui/loader.c:659
 msgid "Last played"
 msgstr ""
 
 #. TRANSLATORS: toast when a system opened from the carousel has no
 #. game any more (removed while the console was off)
-#: src/ui/loader.c:1418
+#: src/ui/loader.c:1425
 msgid "No games found any more in this folder"
 msgstr ""
 
@@ -1045,7 +1065,8 @@ msgstr ""
 
 #. TRANSLATORS: dialog button, uppercase, short
 #. TRANSLATORS: storage task page button
-#: src/ui/menu.c:633 src/ui/screens.c:2055 src/ui/storage.c:560 src/ui/transfer_ui.c:279
+#: src/ui/menu.c:633 src/ui/screens.c:2055 src/ui/steam_ui.c:369 src/ui/storage.c:560
+#: src/ui/transfer_ui.c:279
 msgid "OK"
 msgstr ""
 
@@ -1163,7 +1184,7 @@ msgstr ""
 msgid "External"
 msgstr ""
 
-#: src/ui/screens.c:109 src/ui/ui.c:450 src/ui/ui.c:681
+#: src/ui/screens.c:109 src/ui/ui.c:451 src/ui/ui.c:700
 msgid "Could not save the settings"
 msgstr ""
 
@@ -1202,7 +1223,7 @@ msgstr ""
 msgid "Display"
 msgstr ""
 
-#: src/ui/screens.c:288 src/ui/ui.c:1427
+#: src/ui/screens.c:288 src/ui/ui.c:1446
 msgid "Brightness"
 msgstr ""
 
@@ -1700,9 +1721,10 @@ msgstr ""
 msgid "REBOOT NOW"
 msgstr ""
 
+#. TRANSLATORS: dialog button, uppercase, short: not now
 #. TRANSLATORS: dialog buttons, uppercase, short (LATER is selected)
-#: src/ui/screens.c:1364 src/ui/screens.c:1686 src/ui/storage.c:1187 src/ui/storage.c:1202
-#: src/ui/storage.c:1395 src/ui/ui.c:1174 src/ui/update_ui.c:898
+#: src/ui/screens.c:1364 src/ui/screens.c:1686 src/ui/steam_ui.c:447 src/ui/storage.c:1187
+#: src/ui/storage.c:1202 src/ui/storage.c:1395 src/ui/ui.c:1193 src/ui/update_ui.c:898
 msgid "LATER"
 msgstr ""
 
@@ -2419,6 +2441,189 @@ msgstr ""
 #. TRANSLATORS: the second question before formatting the storage
 #: src/ui/screens.c:3391
 msgid "Erase everything on the storage? All games, saves and settings on it are lost. This cannot be undone."
+msgstr ""
+
+#. TRANSLATORS: Steam streaming, error messages (up to about 5 lines
+#. of 40 letters); "Settings > Network" as in the menus
+#: src/ui/steam_ui.c:71
+msgid "The console is not in a network. Connect it in Settings > Network."
+msgstr ""
+
+#: src/ui/steam_ui.c:73
+msgid "The PC does not answer. Is it switched on, is Steam open, and is it in the same network?"
+msgstr ""
+
+#: src/ui/steam_ui.c:75
+msgid "Steam on the PC does not answer. Look at the PC's screen: Steam may be asking something there."
+msgstr ""
+
+#: src/ui/steam_ui.c:77
+msgid "Nobody is signed in to Steam on the PC."
+msgstr ""
+
+#: src/ui/steam_ui.c:79
+msgid "Steam on the PC is offline or set to invisible. Go online there and try again."
+msgstr ""
+
+#: src/ui/steam_ui.c:81
+msgid "Steam on the PC turned this console away. Pair again."
+msgstr ""
+
+#: src/ui/steam_ui.c:83
+msgid "Pairing did not work: the code was not typed into Steam in time, or it was a different one."
+msgstr ""
+
+#: src/ui/steam_ui.c:85
+msgid "Steam on the PC is busy with something else. Try again in a moment."
+msgstr ""
+
+#: src/ui/steam_ui.c:87
+msgid "The PC is locked. Unlock it first."
+msgstr ""
+
+#. TRANSLATORS: "Remote Play" is the name in Steam's settings
+#: src/ui/steam_ui.c:90
+msgid "Remote Play is switched off on the PC. Switch it on in Steam: Settings > Remote Play."
+msgstr ""
+
+#: src/ui/steam_ui.c:92
+msgid "Steam on the PC asks for a security code of its own. Remove it there: Settings > Remote Play."
+msgstr ""
+
+#: src/ui/steam_ui.c:94
+msgid "Steam on the PC wants to install its streaming drivers first. Look at the PC's screen."
+msgstr ""
+
+#: src/ui/steam_ui.c:96
+msgid "The game did not start on the PC."
+msgstr ""
+
+#: src/ui/steam_ui.c:98
+msgid "Steam agreed, but no picture came. A firewall on the PC may be in the way."
+msgstr ""
+
+#: src/ui/steam_ui.c:100
+msgid "The connection to the PC was lost."
+msgstr ""
+
+#: src/ui/steam_ui.c:102
+msgid "The console's video decoder did not start. Restart the console and try again."
+msgstr ""
+
+#: src/ui/steam_ui.c:104
+msgid "The stream could not be started."
+msgstr ""
+
+#. TRANSLATORS: the Steam section: the hint at the top (one line, short)
+#: src/ui/steam_ui.c:173
+msgid "Open Steam on your PC, in the same network"
+msgstr ""
+
+#. TRANSLATORS: Steam section: list headings: the PCs this
+#. console is paired with, the other ones that answer
+#: src/ui/steam_ui.c:186
+msgid "Your PCs"
+msgstr ""
+
+#: src/ui/steam_ui.c:186
+msgid "New"
+msgstr ""
+
+#. TRANSLATORS: Steam section: the value right of a PC
+#: src/ui/steam_ui.c:193
+msgid "ready"
+msgstr ""
+
+#. TRANSLATORS: a game runs on that PC
+#: src/ui/steam_ui.c:195
+msgid "a game is running"
+msgstr ""
+
+#. TRANSLATORS: not paired yet: A pairs with it
+#: src/ui/steam_ui.c:197
+msgid "pair"
+msgstr ""
+
+#. TRANSLATORS: a paired PC that does not answer
+#: src/ui/steam_ui.c:199
+msgid "not found"
+msgstr ""
+
+#: src/ui/steam_ui.c:203
+msgid "No network: Settings > Network"
+msgstr ""
+
+#. TRANSLATORS: Steam section: no PC answers yet, the search goes on
+#: src/ui/steam_ui.c:207
+msgid "Searching for PCs..."
+msgstr ""
+
+#. TRANSLATORS: %1$s is the PC's name, %2$s...%5$s are the four digits
+#. of the code, on a line of their own
+#: src/ui/steam_ui.c:269
+#, c-format
+msgid ""
+"Steam on %1$s asks for a code. Type this one there:\n"
+"\n"
+"%2$c  %3$c  %4$c  %5$c"
+msgstr ""
+
+#. TRANSLATORS: toast; %s is the PC's name
+#: src/ui/steam_ui.c:328
+#, c-format
+msgid "Asking %s..."
+msgstr ""
+
+#. TRANSLATORS: %s is the PC's name
+#: src/ui/steam_ui.c:368
+#, c-format
+msgid "%s does not answer. Switch it on and open Steam there."
+msgstr ""
+
+#. TRANSLATORS: before a stream starts: %s is the PC's name;
+#. Select, Start and X are buttons of the console
+#: src/ui/steam_ui.c:374
+#, c-format
+msgid ""
+"%s\n"
+"\n"
+"Select + Start: back to this menu\n"
+"Select + X: the Steam button\n"
+"Select + stick: the camera"
+msgstr ""
+
+#. TRANSLATORS: the
+#. same with a game running on that PC
+#: src/ui/steam_ui.c:379
+#, c-format
+msgid ""
+"A game is running on %s. Playing here takes over its screen.\n"
+"\n"
+"Select + Start: back to this menu\n"
+"Select + X: the Steam button\n"
+"Select + stick: the camera"
+msgstr ""
+
+#. TRANSLATORS: dialog buttons, uppercase, short: opens Steam on the
+#. PC (its Big Picture), shows the PC's desktop
+#: src/ui/steam_ui.c:384 src/ui/steam_ui.c:445
+msgid "PLAY"
+msgstr ""
+
+#: src/ui/steam_ui.c:385
+msgid "PC DESKTOP"
+msgstr ""
+
+#. TRANSLATORS: the Steam section's title: the name of the PC program
+#: src/ui/steam_ui.c:407 src/ui/systems.c:84
+msgctxt "system"
+msgid "Steam"
+msgstr ""
+
+#. TRANSLATORS: paired: %s is the PC's name
+#: src/ui/steam_ui.c:444
+#, c-format
+msgid "%s knows this console now."
 msgstr ""
 
 #. TRANSLATORS: storage task page, the step that runs
@@ -4220,141 +4425,141 @@ msgstr ""
 
 #. TRANSLATORS: toast after ALWAYS RESUME / NEVER ASK at boot; the
 #. path must match your translations of Settings and Games
-#: src/ui/ui.c:685
+#: src/ui/ui.c:704
 msgid "Setting saved: you can change it in Settings > Games"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short: continue the saved game /
 #. start the game from the beginning
-#: src/ui/ui.c:741 src/ui/ui.c:935
+#: src/ui/ui.c:760 src/ui/ui.c:954
 msgid "RESUME"
 msgstr ""
 
-#: src/ui/ui.c:742 src/ui/ui.c:936
+#: src/ui/ui.c:761 src/ui/ui.c:955
 msgid "START FRESH"
 msgstr ""
 
 #. TRANSLATORS: boot resume dialog buttons, uppercase, short: resume now and
 #. at every start from now on / start fresh now and never ask again (both
 #. saved in Settings > Games > Resume on boot)
-#: src/ui/ui.c:746
+#: src/ui/ui.c:765
 msgid "ALWAYS RESUME"
 msgstr ""
 
-#: src/ui/ui.c:747
+#: src/ui/ui.c:766
 msgid "NEVER ASK"
 msgstr ""
 
 #. TRANSLATORS: %s is a game name: continue it where it was left?
-#: src/ui/ui.c:750
+#: src/ui/ui.c:769
 #, c-format
 msgid "Resume %s?"
 msgstr ""
 
-#: src/ui/ui.c:837 src/ui/ui.c:940
+#: src/ui/ui.c:856 src/ui/ui.c:959
 msgid "No emulator is installed for this system."
 msgstr ""
 
-#: src/ui/ui.c:950
+#: src/ui/ui.c:969
 msgid "Files are being copied. Wait for the copy to finish, or cancel it."
 msgstr ""
 
-#: src/ui/ui.c:974
+#: src/ui/ui.c:993
 msgid "Resume where you left off?"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/ui.c:1173
+#: src/ui/ui.c:1192
 msgid "SETTINGS"
 msgstr ""
 
-#: src/ui/ui.c:1196
+#: src/ui/ui.c:1215
 #, c-format
 msgid "Controller connected: %s"
 msgstr ""
 
-#: src/ui/ui.c:1199
+#: src/ui/ui.c:1218
 #, c-format
 msgid "Controller removed: %s"
 msgstr ""
 
 #. TRANSLATORS: %s is the controller's name; "Settings > Controls" is
 #. the menu path: use your translations of "Settings" and "Controls"
-#: src/ui/ui.c:1209 src/ui/ui.c:1216
+#: src/ui/ui.c:1228 src/ui/ui.c:1235
 #, c-format
 msgid "New controller: %s (Settings > Controls)"
 msgstr ""
 
-#: src/ui/ui.c:1213
+#: src/ui/ui.c:1232
 #, c-format
 msgid "New controller: %s. Configure it in Settings > Controls?"
 msgstr ""
 
 #. TRANSLATORS: first boot, "Preparing your console": %s is a system name
-#: src/ui/ui.c:1271
+#: src/ui/ui.c:1290
 #, c-format
 msgid "Reading %s games"
 msgstr ""
 
 #. TRANSLATORS: first boot, while the game lists are read
-#: src/ui/ui.c:1395
+#: src/ui/ui.c:1414
 msgid "Preparing your console..."
 msgstr ""
 
-#: src/ui/ui.c:1667
+#: src/ui/ui.c:1686
 #, c-format
 msgid "Battery low (%d %%)"
 msgstr ""
 
-#: src/ui/ui.c:1676
+#: src/ui/ui.c:1695
 msgid "Battery empty, saving..."
 msgstr ""
 
-#: src/ui/ui.c:1681
+#: src/ui/ui.c:1700
 msgid "Restarting..."
 msgstr ""
 
 #. TRANSLATORS: the console is hot and runs slower to cool down
-#: src/ui/ui.c:1690
+#: src/ui/ui.c:1709
 msgid "Hot, slowing down"
 msgstr ""
 
 #. TRANSLATORS: charge screen (the console is off, on the charger)
-#: src/ui/ui.c:1733
+#: src/ui/ui.c:1752
 msgid "Charging"
 msgstr ""
 
-#: src/ui/ui.c:1738
+#: src/ui/ui.c:1757
 msgid "Fully charged"
 msgstr ""
 
-#: src/ui/ui.c:1740
+#: src/ui/ui.c:1759
 msgid "Charger unplugged"
 msgstr ""
 
-#: src/ui/ui.c:1743
+#: src/ui/ui.c:1762
 msgid "Not charging"
 msgstr ""
 
 #. TRANSLATORS: the big battery percentage of the charge screen ("80%")
 #. TRANSLATORS: battery level in the help bar ("%d %%" in French)
-#: src/ui/ui.c:1756 src/ui/widgets.c:750
+#: src/ui/ui.c:1775 src/ui/widgets.c:750
 #, c-format
 msgctxt "battery"
 msgid "%d%%"
 msgstr ""
 
 #. TRANSLATORS: charge screen: time until the battery is full (hours, minutes)
-#: src/ui/ui.c:1763
+#: src/ui/ui.c:1782
 #, c-format
 msgid "Full in %d h %02d min"
 msgstr ""
 
-#: src/ui/ui.c:1769
+#: src/ui/ui.c:1788
 msgid "Press the power button to start"
 msgstr ""
 
-#: src/ui/ui.c:1780
+#: src/ui/ui.c:1799
 msgid "Battery very low: plug in the charger"
 msgstr ""
 
@@ -4952,8 +5157,13 @@ msgstr ""
 msgid "Search: %s"
 msgstr ""
 
-#. TRANSLATORS: system carousel info bar, the Movies section
+#. TRANSLATORS: system carousel info bar, the Steam section
 #: src/ui/view_system.c:1073
+msgid "Games from your PC"
+msgstr ""
+
+#. TRANSLATORS: system carousel info bar, the Movies section
+#: src/ui/view_system.c:1076
 #, c-format
 msgid "%d video available"
 msgid_plural "%d videos available"
@@ -4962,7 +5172,7 @@ msgstr[1] ""
 
 #. TRANSLATORS: system carousel info bar (uppercase in most themes);
 #. the whole bar is ~50 characters wide at 640x480
-#: src/ui/view_system.c:1077
+#: src/ui/view_system.c:1080
 #, c-format
 msgid "%d game available"
 msgid_plural "%d games available"
@@ -4970,7 +5180,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. TRANSLATORS: system carousel info bar, after "N games available, "
-#: src/ui/view_system.c:1082
+#: src/ui/view_system.c:1085
 #, c-format
 msgid "%d favorite"
 msgid_plural "%d favorites"
@@ -4979,7 +5189,7 @@ msgstr[1] ""
 
 #. TRANSLATORS: system carousel info bar: "%1$s" is "N games
 #. available", "%2$s" is "M favorites" ("12 games available, 3 favorites")
-#: src/ui/view_system.c:1085
+#: src/ui/view_system.c:1088
 #, c-format
 msgctxt "system info"
 msgid "%s, %s"
@@ -4987,7 +5197,7 @@ msgstr ""
 
 #. TRANSLATORS: the carousel with no game at all; keep the path
 #. /data/roms/<system>/ as it is. Wrapped on up to 3 lines.
-#: src/ui/view_system.c:1129
+#: src/ui/view_system.c:1132
 msgid "No games found. Copy ROMs to /data/roms/<system>/"
 msgstr ""
 

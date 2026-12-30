@@ -76,6 +76,7 @@
 #define BOOT_OK_PATH      "/usr/bin/rsos-boot-ok"
 #define NET_HELPER_PATH   "/usr/bin/rsos-net"
 #define VIDEO_PLAYER_PATH "/usr/bin/rsos-video"  /* the Movies section, if installed */
+#define STREAM_PATH "/usr/bin/rsos-steam"         /* the Steam section, if installed */
 #define VIDEO_PLACE_DIR   "/data/rsos/movies"    /* where each film was left */
 #define VIDEO_SOCKET_PATH "/run/rsos/video.sock"
 #define VIDEO_PROBE_MS    6000   /* what a file is: longer, and it is simply tried */
@@ -184,6 +185,7 @@ static struct {
 	bool in_game;
 	bool native;                /* the game is a native one (host_launch_native: a process group) */
 	bool video;                 /* and it is the player with a film (video_run) */
+	bool slept;                 /* the console slept while it ran (launch_stream) */
 	struct video_remote remote; /* its command socket */
 	bool video_hdmi;            /* a TV was plugged in when it started */
 	int video_hdmi_n;           /* times in a row this was no longer so */
@@ -1357,6 +1359,7 @@ static void pw_sleep(bool enter, void *user)
 			native_backlight(false);
 		} else {
 			native_backlight(true);
+			M.slept = true;
 			kill(-c, SIGCONT);
 		}
 		return;
@@ -1999,7 +2002,7 @@ static bool has_resume(const struct ui_launch *req, void *user)
 	const char *core_path = req->core_path;
 
 	(void)user;
-	if (systems_is_native(req->system))
+	if (systems_is_native(req->system) || systems_is_steam(req->system))
 		return false;
 	if (systems_is_movies(req->system))
 		return video_has_place(P(VIDEO_PLACE_DIR), req->rom_path);
@@ -2561,6 +2564,55 @@ static int game_saves(const struct ui_launch *req, bool remove, void *user)
 }
 
 /*
+ * Runs script as a program of its own (a native game, a stream): the display,
+ * the sound and the pads are handed over and taken back. Returns
+ * host_launch_native()'s result.
+ */
+static int native_run(const struct ui_launch *req, const char *script, const char *dir, const char *const *env,
+		      int *exit_code)
+{
+	bool suspended;
+	int r;
+
+	if (M.in) {
+		input_set_mode(M.in, INPUT_MODE_GAME);
+		input_set_docked(M.in, true);
+	}
+	if (M.power_ok)
+		power_set_game_running(true);
+	suspended = scr_suspend() == 0;
+	if (!suspended) {
+		mlog("display_suspend failed: closing the display for the game");
+		scr_shutdown();
+	}
+	M.in_game = M.native = true;
+	M.combo_since = M.term_sent_at = M.poweroff_sent_at = 0;
+	M.game_busy = M.resume_recorded = false;
+	M.game_nostate = true;          /* no resume state: the idle power-off waits */
+	idle_busy_check(true);
+	M.game_log_checked_at = 0;
+	mlog("launch native %s (%s)", req->game_name, req->rom_path);
+
+	r = host_launch_native(script, dir, env, P(GAME_LOG_PATH), launch_idle, (void *)req, -1, exit_code);
+
+	native_backlight(true);         /* asleep when it was stopped */
+	M.in_game = M.native = false;
+	M.game_buttons = 0;
+	M.game_nostate = false;
+	idle_busy_check(true);
+	/* the menu comes back, also to show "Powering off..." */
+	restore_display_after_game(suspended);
+	if (M.in) {
+		input_set_docked(M.in, M.out.type == DISPLAY_OUTPUT_HDMI);
+		input_drain();
+		input_set_mode(M.in, INPUT_MODE_UI);
+	}
+	if (M.power_ok)
+		power_set_game_running(false);
+	return r;
+}
+
+/*
  * A native game (system "native", docs/native-games.md): its launch script
  * runs with /bin/sh in the script's folder, in its own process group, with
  * the display, sound and pads handed over as for a libretro game. It has
@@ -2575,7 +2627,6 @@ static int launch_native(const struct ui_launch *req)
 	const char *env[12];
 	const char *slash;
 	struct settings *s;
-	bool suspended;
 	int r, exit_code = -1, ne = 0, ret = 0;
 
 	slash = strrchr(req->rom_path, '/');
@@ -2613,41 +2664,7 @@ static int launch_native(const struct ui_launch *req)
 	settings_close(s);
 	env[ne] = NULL;
 
-	if (M.in) {
-		input_set_mode(M.in, INPUT_MODE_GAME);
-		input_set_docked(M.in, true);
-	}
-	if (M.power_ok)
-		power_set_game_running(true);
-	suspended = scr_suspend() == 0;
-	if (!suspended) {
-		mlog("display_suspend failed: closing the display for the game");
-		scr_shutdown();
-	}
-	M.in_game = M.native = true;
-	M.combo_since = M.term_sent_at = M.poweroff_sent_at = 0;
-	M.game_busy = M.resume_recorded = false;
-	M.game_nostate = true;          /* no resume state: the idle power-off waits */
-	idle_busy_check(true);
-	M.game_log_checked_at = 0;
-	mlog("launch native %s (%s)", req->game_name, req->rom_path);
-
-	r = host_launch_native(req->rom_path, dir, env, P(GAME_LOG_PATH), launch_idle, (void *)req, -1, &exit_code);
-
-	native_backlight(true);         /* asleep when it was stopped */
-	M.in_game = M.native = false;
-	M.game_buttons = 0;
-	M.game_nostate = false;
-	idle_busy_check(true);
-	/* the menu comes back, also to show "Powering off..." */
-	restore_display_after_game(suspended);
-	if (M.in) {
-		input_set_docked(M.in, M.out.type == DISPLAY_OUTPUT_HDMI);
-		input_drain();
-		input_set_mode(M.in, INPUT_MODE_UI);
-	}
-	if (M.power_ok)
-		power_set_game_running(false);
+	r = native_run(req, req->rom_path, dir, env, &exit_code);
 
 	if (r < 0) {
 		set_msg(req, _("Cannot start the game process (%s)."), strerror(-r));
@@ -2687,6 +2704,73 @@ static bool save_name(const struct ui_launch *req, char *name, size_t n, void *u
 	}
 	host_game_name(core_path, req->rom_path, name, n);
 	return save_name_used(req->system, req->rom_path, core_path, name, true, other, sizeof(other));
+}
+
+/*
+ * A stream from a PC (system "steam", docs/streaming.md): rom_path is its
+ * address, core what to show. rsos-stream has the screen, the sound and the
+ * pads, as a native game has; asleep it is frozen, and Steam lets go of it
+ * after a while. Its exit status says why it ended (stream/why.h).
+ */
+static int launch_stream(const struct ui_launch *req)
+{
+	char e_pc[96], e_what[32], e_state[PATH_MAX + 24], e_hint[400], e_code[400], e_lang[64], hint[320];
+	const char *env[10], *why;
+	bool hdmi = M.out.type == DISPLAY_OUTPUT_HDMI;
+	struct settings *s;
+	int r, exit_code = -1, ne = 0;
+
+	/* TRANSLATORS: on the empty screen while a stream starts; %s is the
+	 * PC's name; Select, Start and X are buttons of the console */
+	snprintf(hint, sizeof(hint), _("Steam is starting on %s...\n\nSelect + Start: back to the menu\nSelect + X: the Steam button\n"
+		 "Select + stick: the camera"),
+		 req->game_name);
+	snprintf(e_hint, sizeof(e_hint), "RSOS_STREAM_HINT=%s", hint);
+	/* TRANSLATORS: above the code, when Steam has forgotten this console;
+	 * %s is the PC's name */
+	snprintf(hint, sizeof(hint), _("Steam on %s asks for a code. Type this one there:"), req->game_name);
+	snprintf(e_code, sizeof(e_code), "RSOS_STREAM_CODE=%s", hint);
+	snprintf(e_pc, sizeof(e_pc), "RSOS_STREAM_PC=%s", req->rom_path);
+	snprintf(e_what, sizeof(e_what), "RSOS_STREAM_WHAT=%s", req->core && *req->core ? req->core : "steam");
+	snprintf(e_state, sizeof(e_state), "RSOS_STREAM_STATE=%s", P("/data/rsos/stream"));
+	snprintf(e_lang, sizeof(e_lang), "RSOS_LANG=%s", i18n_language());
+	env[ne++] = e_hint;
+	env[ne++] = e_code;
+	env[ne++] = e_pc;
+	env[ne++] = e_what;
+	env[ne++] = e_state;
+	env[ne++] = e_lang;
+	/* the panel has 640x480; a TV gets more, within what the video engine
+	 * decodes at 60 pictures a second */
+	env[ne++] = hdmi ? "RSOS_STREAM_SIZE=1280x720" : "RSOS_STREAM_SIZE=640x480";
+	s = settings_open(M.settings_path);
+	if (!settings_get_bool(s, "audio_bluetooth", true))
+		env[ne++] = "RSOS_STREAM_NO_BT=1";
+	settings_close(s);
+	env[ne] = NULL;
+
+	M.slept = false;
+	r = native_run(req, P(STREAM_PATH), "/", env, &exit_code);
+	if (M.shutdown_req && !M.shutdown_at)
+		M.shutdown_at = now_ms() + SHUTDOWN_MSG_MS;
+	M.need_redraw = true;
+	if (r < 0) {
+		set_msg(req, _("Cannot start the game process (%s)."), strerror(-r));
+		mlog("host_launch_native: %s", strerror(-r));
+	} else {
+		mlog("stream ended: %d", exit_code);
+		/* ended by hand, by the power-off, or while the console slept:
+		 * nothing to explain */
+		if (exit_code == 0 || exit_code >= 128 || M.slept || M.term_sent_at || M.poweroff_sent_at || M.quit ||
+		    M.shutdown_req || !(why = ui_stream_error(exit_code)))
+			r = 0;
+		else {
+			set_msg(req, "%s", why);
+			r = -1;
+		}
+	}
+	M.poweroff_sent_at = 0;
+	return r;
 }
 
 /* One run of the player, on the output in use now. */
@@ -2879,6 +2963,8 @@ static int launch_game(const struct ui_launch *req, void *user)
 		return launch_native(req);
 	if (systems_is_movies(req->system))
 		return launch_video(req);
+	if (systems_is_steam(req->system))
+		return launch_stream(req);
 	/* The UI picked the core (game > system > default); host_pick_core()
 	 * only when it has no library path. */
 	if (!core_path || !*core_path || access(core_path, R_OK) != 0) {
@@ -3802,6 +3888,7 @@ int main(int argc, char **argv)
 	ui_config_defaults(&uc);
 	board_apply_ui(board_get(), &uc);
 	systems_set_movies(access(P(VIDEO_PLAYER_PATH), R_OK) == 0);
+	systems_set_steam(access(P(STREAM_PATH), R_OK) == 0 && access(P("/usr/bin/rsos-stream"), X_OK) == 0);
 	if (M.root && *M.root) {
 		uc.roms_dir = P("/data/roms");
 		uc.builtin_games_dir = P("/usr/share/rsos/games");
@@ -3814,6 +3901,7 @@ int main(int argc, char **argv)
 		uc.power_supply_dir = P("/sys/class/power_supply");
 		uc.backlight_dir = P("/sys/class/backlight");
 		uc.wpa_conf = P("/data/rsos/wpa_supplicant.conf");
+		uc.stream_helper = P("/usr/bin/rsos-stream");
 	}
 	if (M.headless)
 		uc.net_helper = "/bin/false";

@@ -132,7 +132,7 @@ TARGET_FINALIZE_HOOKS += RSOS_WRITE_LICENSES_TXT
 # kernel headers, older than the final stateless decoder API: the four media
 # headers of our 6.18 kernel (make headers_install) go first.
 ################################################################################
-ifeq ($(BR2_PACKAGE_RSOS_VIDEO),y)
+ifneq ($(BR2_PACKAGE_RSOS_VIDEO)$(BR2_PACKAGE_RSOS_STREAM),)
 FFMPEG_CONF_OPTS += --enable-v4l2-request \
 	--extra-cflags=-I$(BR2_EXTERNAL_RETROSTONE_PATH)/package/rsos-video/linux-headers
 endif

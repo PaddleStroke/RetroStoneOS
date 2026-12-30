@@ -236,6 +236,8 @@ static struct lres *load_one(struct loader *L, int sidx)
 	r->sidx = sidx;
 	if (!sd)
 		return r;
+	if (systems_is_steam(sd->name))
+		return r;                /* no files */
 	if (!strcmp(sd->name, "ports")) {
 		load_ports(L, r);
 		return r;
@@ -705,6 +707,11 @@ static int wanted(struct ui *ui, struct want *w, int max)
 	for (int s = 0; s < L->nsys && n < max; s++) {
 		bool show = L->done[s] ? L->lists[s] != NULL : L->snap_count[s] > 0;
 
+		/* Steam has no list; without any game the carousel says how to
+		 * get some instead */
+		if (systems_is_steam(systems_get(s)->name))
+			show = n > 0;
+
 		if (show) {
 			w[n].sidx = s;
 			w[n++].name = systems_get(s)->name;
@@ -737,7 +744,7 @@ static int entry_update(struct ui *ui, struct sysent *se)
 		int s = se->sidx;
 
 		gl = L->done[s] ? L->lists[s] : NULL;
-		count = gl ? gl->n : L->snap_count[s];
+		count = gl ? gl->n : MAX(L->snap_count[s], 0);
 		nfav = gl ? count_fav(gl) : L->snap_nfav[s];
 		if (gl && strcmp(se->rom_dir, gl->rom_dir)) {
 			/* the games now come from another folder (alias): its

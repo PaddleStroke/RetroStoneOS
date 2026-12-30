@@ -93,6 +93,10 @@ BR2_PACKAGE_FFMPEG_SWSCALE=y
 BR2_PACKAGE_MPV=y
 BR2_PACKAGE_RSOS_VIDEO=y
 
+# Steam section (docs/streaming.md): games from a PC over the network; ihslib
+# speaks Steam's protocol, FFmpeg (above) and Opus decode
+BR2_PACKAGE_RSOS_STREAM=y
+
 # Bring-up tools
 BR2_PACKAGE_EVTEST=y
 BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y

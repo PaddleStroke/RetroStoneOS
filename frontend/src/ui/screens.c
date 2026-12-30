@@ -1099,7 +1099,7 @@ void screens_job_done(struct ui *ui, const struct hw_job_result *r)
 		storage_job_done(ui, r);
 		return;
 	}
-	if (bt_job_done(ui, r))
+	if (bt_job_done(ui, r) || steam_job_done(ui, r))
 		return;
 	if (r->tag >= JOB_WIFI && r->tag <= JOB_BT) {
 		int i = r->tag - JOB_WIFI;

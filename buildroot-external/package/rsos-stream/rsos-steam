@@ -1,0 +1,27 @@
+#!/bin/sh
+# rsos-steam - a stream from the menu's Steam section (docs/streaming.md):
+# rsos-stream with what the menu (frontend/src/main.c, launch_stream()) sets:
+#   RSOS_STREAM_PC      the PC's address
+#   RSOS_STREAM_WHAT    steam (Big Picture), desktop, or a game's number
+#   RSOS_STREAM_SIZE    of the pictures: 640x480, 1280x720 on a TV
+#   RSOS_STREAM_STATE   folder with this console's key and those of the PCs
+#   RSOS_STREAM_NO_BT   1: no Bluetooth headphones
+#   RSOS_STREAM_HINT    text while Steam starts (the buttons)
+#   RSOS_STREAM_CODE    text above a pairing code
+# Its exit status says why it ended (frontend/src/stream/why.h).
+
+# the video engine's driver: loaded at the first stream, never at boot
+if [ ! -e /dev/video0 ]; then
+	modprobe -q sunxi-cedrus
+	i=0
+	while [ ! -e /dev/video0 ] && [ $i -lt 20 ]; do
+		sleep 0.1
+		i=$((i + 1))
+	done
+fi
+
+set --
+[ -n "$RSOS_STREAM_SIZE" ] && set -- "$@" --size "$RSOS_STREAM_SIZE"
+[ "$RSOS_STREAM_NO_BT" = 1 ] && set -- "$@" --no-bluetooth
+exec rsos-stream --menu --state "${RSOS_STREAM_STATE:-/data/rsos/stream}" "$@" \
+	play "$RSOS_STREAM_PC" "${RSOS_STREAM_WHAT:-steam}"

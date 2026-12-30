@@ -1,0 +1,6 @@
+# Locally calculated: Buildroot's archive of the git commit
+sha256  bf2625045d3d5c1c71832b4c5a1fc2ebf2c83c42551a7b13f79088ef09741d0b  ihslib-b831ca1407ecfb85b340ab7c1dc28dfdc1513a4c-git4.tar.gz
+# Licences
+sha256  e3a994d82e644b03a792a930f574002658412f62407f5fee083f2555c5f23118  LICENSE
+sha256  8d85c1057d742e597985c7d4e6320b015a9139385cff4cbae06ffc0ebe89afee  src/session/LLVM-LICENSE.txt
+sha256  2d1d028bd27f8c85bc970d720519d2069ca6213fcb26b9dea444a7c39d24bbb3  rsos/protobuf-c/LICENSE-protobuf-c.txt
