@@ -35,6 +35,13 @@ int hw_env_set_overlay(const char *env_path, const char *name, bool on);
 int hw_write_wpa(const char *path, const char *ssid, const char *psk);
 /* Reads back the SSID of that file ("" if none). */
 void hw_read_wpa_ssid(const char *path, char *ssid, size_t n);
+enum hw_wpa_known {
+	HW_WPA_UNKNOWN,    /* not in the file (or only one of another kind) */
+	HW_WPA_KNOWN,      /* one of the networks of a file made by hand */
+	HW_WPA_OURS,       /* the network of a file hw_write_wpa() wrote */
+};
+/* Does the file know this network, open or with a password? */
+enum hw_wpa_known hw_wpa_find(const char *path, const char *ssid, bool secured);
 
 /* --------------------------------------------------------------- jobs */
 #define HW_MAX_JOBS 8

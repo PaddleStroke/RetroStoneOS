@@ -6,9 +6,13 @@
 #       bt=0|1 in /data/rsos/settings.ini (-n: do not save). status prints
 #       "on" or "off" (the current hardware state, not the saved setting).
 #   rsos-net wifi scan <file>
-#       The WiFi networks around (WiFi is switched on first if it is off),
-#       strongest first, one per line: <signal 0-100> TAB <secured 0|1> TAB
-#       <name>. Hidden networks (no name) are left out.
+#       The WiFi networks around, strongest first, one per line:
+#       <signal 0-100> TAB <kind> TAB <name>. The kind: 0 open, 1 with a
+#       password (WPA/WPA2-PSK), 2 one that cannot be joined here (WEP,
+#       WPA3 only, a company's with a user name), after the others. An open
+#       and a secured network of the same name are two lines. Hidden networks
+#       (no name) are left out. If WiFi is off it is only powered for the
+#       search: nothing is joined or saved, and it is off again afterwards.
 #   rsos-net apply-early
 #       Early boot (rcS, in the background): if WiFi is off, unbind the mmc3
 #       SDIO host so the pwrseq drops WL_REG_ON and the chip is unpowered.
@@ -172,7 +176,8 @@ wifi_mac() {
 }
 
 # ---------------------------------------------------------------- WiFi
-wifi_on() {
+# wifi_power: the chip, its driver and the interface; no network
+wifi_power() {
 	mkdir -p "$RUN_DIR"
 	if [ -n "$WIFI_MMC" ] && [ ! -e "$MMC_DRV/$WIFI_MMC" ]; then
 		echo "$WIFI_MMC" > "$MMC_DRV/bind" || return 1
@@ -184,6 +189,12 @@ wifi_on() {
 	fi
 	wifi_mac
 	ip link set "$WIFI_IF" up
+	return 0
+}
+
+wifi_on() {
+	wifi_power || return 1
+	kill_pidfile "$RUN_DIR/wpa_scan.pid"     # of a search that was killed
 	if [ -f "$WPA_CONF" ]; then
 		if [ ! -f "$RUN_DIR/wpa_supplicant.pid" ]; then
 			# -O: the control socket (wifi_scan) also with a file that names none
@@ -196,24 +207,42 @@ wifi_on() {
 	fi
 }
 
-# wifi_scan <file>: see the top. wpa_cli prints "bssid TAB frequency TAB
-# signal (dBm) TAB flags TAB name" after a header line; the signal becomes
-# 0-100 (-100 dBm -> 0, -50 dBm and more -> 100), each name keeps its best.
+# wifi_scan <file>: see the top
 wifi_scan() {
 	[ -n "$1" ] || usage
+	kill_pidfile "$RUN_DIR/wpa_scan.pid"     # of a search that was killed
+	_off=
 	if [ "$(wifi_status)" != on ]; then
-		wifi_on || { msg "wifi: could not switch on"; wifi_off; return 1; }
-		setting_set wifi 1
+		_off=1
+	elif [ "$(setting_get wifi)" != 1 ] && [ ! -f "$RUN_DIR/wpa_supplicant.pid" ]; then
+		_off=1     # left powered by a search that was killed
 	fi
-	_own=
+	trap 'wifi_scan_end; exit 1' HUP INT TERM
+	wifi_scan_run "$1"
+	_r=$?
+	wifi_scan_end
+	trap - HUP INT TERM
+	return $_r
+}
+
+# wifi_scan_end: WiFi as it was before the search
+wifi_scan_end() {
+	kill_pidfile "$RUN_DIR/wpa_scan.pid"
+	[ -z "$_off" ] || wifi_off
+}
+
+wifi_scan_run() {
+	if [ -n "$_off" ] && ! wifi_power; then
+		msg "wifi: could not switch on"
+		return 1
+	fi
 	if [ ! -f "$RUN_DIR/wpa_supplicant.pid" ]; then
-		# no network chosen yet: one that knows none, only for this search
+		# not joined to a network: one that knows none, only for this search
 		mkdir -p "$RUN_DIR"
 		echo "ctrl_interface=$WPA_CTRL" > "$RUN_DIR/scan.conf"
 		ip link set "$WIFI_IF" up
 		wpa_supplicant -B -i "$WIFI_IF" -c "$RUN_DIR/scan.conf" \
 			-P "$RUN_DIR/wpa_scan.pid" > /dev/null 9>&- || return 1
-		_own=1
 	fi
 	_r=0
 	if wpa_cli -p "$WPA_CTRL" -i "$WIFI_IF" scan > /dev/null 2>&1; then
@@ -228,28 +257,44 @@ wifi_scan() {
 		msg "WiFi scan failed"
 		_r=1
 	fi
-	[ -z "$_own" ] || kill_pidfile "$RUN_DIR/wpa_scan.pid"
 	return $_r
 }
 
+# wifi_list: the results of "wpa_cli scan_results" as the lines of "wifi
+# scan". It prints "bssid TAB frequency TAB signal (dBm) TAB flags TAB name"
+# after a header line; the signal becomes 0-100 (-100 dBm -> 0, -50 dBm and
+# more -> 100), and each name and kind keeps its best. Flags are like
+# [WPA2-PSK-CCMP], [WPA2-PSK+SAE-CCMP] (WPA2 and WPA3), [WPA2-SAE-CCMP] (WPA3
+# only), [WPA2-EAP-CCMP] (a company's), [WEP]; none of these: open. Only plain
+# PSK is what the menu's wpa_supplicant.conf (and the chip) can join.
 wifi_list() {
 	awk -F '\t' '
 		NR > 1 && NF >= 5 && $5 != "" && $5 !~ /^(\\x00)+$/ {
 			q = 2 * ($3 + 100)
 			if (q > 100) q = 100
 			if (q < 0) q = 0
-			if (!($5 in best) || q > best[$5]) {
-				best[$5] = q
-				sec[$5] = ($4 ~ /WPA|RSN|WEP|SAE/) ? 1 : 0
-			}
+			k = 0
+			if ($4 ~ /WPA|RSN|WEP|SAE|OSEN/)
+				k = ($4 ~ /[-+]PSK(\+|-[CTGN]|\])/) ? 1 : 2
+			if (!((k "\t" $5) in best) || q > best[k "\t" $5])
+				best[k "\t" $5] = q
 		}
-		END { for (n in best) printf "%d\t%d\t%s\n", best[n], sec[n], n }' |
-		sort -t "$(printf '\t')" -k1,1nr
+		END {
+			for (n in best) {
+				k = substr(n, 1, 1)
+				# the same name with a kind that can be joined says enough
+				if (k == 2 && ("1" substr(n, 2)) in best)
+					continue
+				printf "%d\t%d\t%s\n", k == 2, best[n], n
+			}
+		}' |
+		sort -t "$(printf '\t')" -k1,1n -k2,2nr -k3 | cut -f 2-
 }
 
 wifi_off() {
 	kill_pidfile "$RUN_DIR/udhcpc.$WIFI_IF.pid"
 	kill_pidfile "$RUN_DIR/wpa_supplicant.pid"
+	kill_pidfile "$RUN_DIR/wpa_scan.pid"
 	[ -e "/sys/class/net/$WIFI_IF" ] && ip link set "$WIFI_IF" down
 	module_loaded "$WIFI_MODULE" && modprobe -r "$WIFI_MODULE"
 	# Unbinding the SDIO host powers the module down (WL_REG_ON low).

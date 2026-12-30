@@ -393,7 +393,8 @@ check-ui: $(UIPREVIEW)
 	cmp $(UI_CHECK_DIR)/net/two.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	test ! -e $(UI_CHECK_DIR)/net/same.log
 	@echo "check-ui: WiFi networks (tests/fake-rsos-net.sh): one with a password, then with WiFi off an open"
-	@echo "          one with quotes in its name; a name with a line break is not offered"
+	@echo "          one with quotes in its name; a name with a line break is not offered; an open network"
+	@echo "          with the name of a secured one is a row of its own; one that cannot be joined does nothing"
 	cp tests/fake-rsos-net.sh $(UI_CHECK_DIR)/net/join
 	cp tests/fake-rsos-net.sh $(UI_CHECK_DIR)/net/open
 	chmod +x $(UI_CHECK_DIR)/net/join $(UI_CHECK_DIR)/net/open
@@ -402,10 +403,34 @@ check-ui: $(UIPREVIEW)
 		--keys "start down down a down a jobs expect:menu:WiFi_networks|Search_again down expect:|Home_Net a wait:300 \
 			expect:osk:Password_for_Home_Net| type:short start wait:300 expect:dialog:A_WiFi_password a wait:300 \
 			a wait:300 type:pass_word start sleep:800 expect:menu:WiFi_networks|Home_Net \
-			down expect:|Cafe down expect:|Other_network"
+			down expect:|Cafe down expect:|Home_Net down expect:|Office a sleep:300 \
+			expect:menu:WiFi_networks|Office down expect:|Other_network"
 	grep -q 'ssid="Home Net"$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	grep -q 'psk="pass word"$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/join.log)" = "-n wifi off wifi on "
+	@echo "          the saved one that does not connect: its password again, or as it was"
+	cp $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf $(UI_CHECK_DIR)/net/one.conf
+	RSOS_WIFI_SCAN=$(UI_CHECK_DIR)/net/scan.txt $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
+		--net-helper $(UI_CHECK_DIR)/net/join \
+		--keys "start down down a down a jobs down expect:|Home_Net a wait:300 expect:osk:Password_for_Home_Net| \
+			select wait:300 expect:menu:WiFi_networks|Home_Net"
+	cmp $(UI_CHECK_DIR)/net/one.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	test "$$(wc -l < $(UI_CHECK_DIR)/net/join.log)" = 2
+	@echo "          a file made by hand with more networks: choosing any of them leaves it alone,"
+	@echo "          WiFi on (it restarts) and off (it is switched on)"
+	printf 'country=DE\nnetwork={\n\tssid="Work"\n\tpsk="workpassword"\n}\nnetwork={\n\tssid="Home Net"\n\tpsk="homepassword"\n}\n' \
+		> $(UI_CHECK_DIR)/net/hand.conf
+	cp $(UI_CHECK_DIR)/net/hand.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	for on in 1 0; do cp $(UI_CHECK_DIR)/net/open $(UI_CHECK_DIR)/net/hand$$on; \
+		printf "wifi=$$on\n" > $(UI_CHECK_DIR)/net/data/rsos/settings.ini; \
+		RSOS_WIFI_SCAN=$(UI_CHECK_DIR)/net/scan.txt $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
+			--net-helper $(UI_CHECK_DIR)/net/hand$$on \
+			--keys "start down down a down a jobs down expect:|Home_Net a sleep:800 \
+				expect:menu:WiFi_networks|Home_Net" || exit 1; \
+		cmp $(UI_CHECK_DIR)/net/hand.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf || exit 1; \
+	done
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/hand1.log)" = "-n wifi off wifi on "
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/hand0.log)" = "wifi on "
 	printf 'wifi=0\n' > $(UI_CHECK_DIR)/net/data/rsos/settings.ini
 	RSOS_WIFI_SCAN=$(UI_CHECK_DIR)/net/scan.txt $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
 		--net-helper $(UI_CHECK_DIR)/net/open \

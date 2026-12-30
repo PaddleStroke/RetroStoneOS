@@ -976,11 +976,16 @@ static void psk_done(struct ui *ui, const char *text, bool ok, void *user)
 
 /* ------------------------------------------------------ WiFi network list
  * Settings > Network > WiFi network: the networks around (rsos-net wifi
- * scan, which switches WiFi on if needed), strongest first; choosing one asks
- * for its password when it has one, writes wpa_supplicant.conf and restarts
- * WiFi (wifi_restart()). "Other network..." is the name typed by hand
- * (ssid_done(): a hidden network, or none). */
+ * scan; with WiFi off only the search runs, WiFi stays off), strongest first;
+ * choosing one asks for its password when it has one, writes
+ * wpa_supplicant.conf and switches WiFi on or restarts it (wifi_restart()).
+ * One that is saved already leaves that file alone. An open network and one
+ * with a password are two rows even with the same name; the ones that cannot
+ * be joined (WEP, WPA3 only, a company's) are greyed out. "Other network..."
+ * is the name typed by hand (ssid_done(): a hidden network, or none). */
 #define WIFI_MAX 40
+
+enum { WIFI_OPEN, WIFI_SECURED, WIFI_UNSUPPORTED };    /* as rsos-net writes it */
 
 static struct {
 	struct menu *m;               /* the open list (NULL: closed) */
@@ -989,7 +994,7 @@ static struct {
 	int n;
 	char ssid[WIFI_MAX][64];
 	int signal[WIFI_MAX];         /* 0-100 */
-	bool secured[WIFI_MAX];
+	int kind[WIFI_MAX];           /* WIFI_* */
 	char pick[64];                /* the network being joined */
 } W;
 
@@ -1048,7 +1053,7 @@ static void wifi_read(void)
 		if (!wifi_unescape(name, W.ssid[W.n], sizeof(W.ssid[W.n])))
 			continue;
 		W.signal[W.n] = atoi(line);
-		W.secured[W.n] = atoi(sec) != 0;
+		W.kind[W.n] = atoi(sec);
 		W.n++;
 	}
 	fclose(f);
@@ -1075,12 +1080,13 @@ static void wifi_refresh(struct ui *ui, struct menu *m)
 {
 	char cur[64], ip[64];
 	struct menu_item *it;
-	bool on, has_ip;
+	bool on, has_ip, secured;
 
 	settings_reload(ui->settings);
 	on = settings_get_bool(ui->settings, "wifi", false);
 	has_ip = on && hw_iface_ipv4(true, ip, sizeof(ip));
 	hw_read_wpa_ssid(ui->cfg.wpa_conf, cur, sizeof(cur));
+	secured = hw_wpa_find(ui->cfg.wpa_conf, cur, true) != HW_WPA_UNKNOWN;
 	if ((it = menu_find(m, ID_WSCAN)))
 		strlcpy_(it->value, W.job ?
 			 /* TRANSLATORS: Settings > Network > WiFi network: the search runs */
@@ -1088,7 +1094,10 @@ static void wifi_refresh(struct ui *ui, struct menu *m)
 	for (int i = 0; i < W.n; i++) {
 		if (!(it = menu_find(m, ID_WNET0 + i)))
 			continue;
-		if (cur[0] && !strcmp(cur, W.ssid[i]) && on)
+		if (W.kind[i] == WIFI_UNSUPPORTED)
+			/* TRANSLATORS: a WiFi network of a kind the console cannot join */
+			strlcpy_(it->value, _("not supported"), sizeof(it->value));
+		else if (cur[0] && !strcmp(cur, W.ssid[i]) && on && (W.kind[i] == WIFI_SECURED) == secured)
 			strlcpy_(it->value, has_ip ?
 				 /* TRANSLATORS: Settings > Network > WiFi network: this network is in use */
 				 _("connected") :
@@ -1098,7 +1107,7 @@ static void wifi_refresh(struct ui *ui, struct menu *m)
 			/* TRANSLATORS: a WiFi network in the list: "secured · 78%" (needs a password) or
 			 * "open · 40%" (none); the number is the signal strength */
 			snprintf(it->value, sizeof(it->value), "%s \xc2\xb7 %d%%",
-				 W.secured[i] ? _("secured") : _("open"), W.signal[i]);
+				 W.kind[i] == WIFI_SECURED ? _("secured") : _("open"), W.signal[i]);
 	}
 }
 
@@ -1114,8 +1123,10 @@ static void wifi_build(struct ui *ui, struct menu *m)
 	if (W.n) {
 		/* TRANSLATORS: Settings > Network > WiFi network: section header */
 		menu_add(m, MI_HEADER, 0, _("Networks around"));
-		for (int i = 0; i < W.n; i++)
-			menu_add(m, MI_ACTION, ID_WNET0 + i, W.ssid[i]);
+		for (int i = 0; i < W.n; i++) {
+			it = menu_add(m, MI_ACTION, ID_WNET0 + i, W.ssid[i]);
+			it->disabled = W.kind[i] == WIFI_UNSUPPORTED;
+		}
 	} else if (!W.job) {
 		/* TRANSLATORS: Settings > Network > WiFi network: the search found nothing */
 		it = menu_add(m, MI_INFO, ID_WNONE, _("No network found"));
@@ -1131,16 +1142,9 @@ static void wifi_build(struct ui *ui, struct menu *m)
 	wifi_refresh(ui, m);
 }
 
-static void wifi_connect(struct ui *ui, const char *ssid, const char *psk, bool secured)
+/* Joins with wpa_supplicant.conf as it is. */
+static void wifi_join(struct ui *ui, const char *ssid)
 {
-	if (secured && strlen(psk) < 8) {
-		message_open(ui, _("A WiFi password has at least 8 characters."));
-		return;
-	}
-	if (hw_write_wpa(ui->cfg.wpa_conf, ssid, psk) < 0) {
-		ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
-		return;
-	}
 	if (settings_get_bool(ui->settings, "wifi", false))
 		wifi_restart(ui);
 	else
@@ -1149,6 +1153,41 @@ static void wifi_connect(struct ui *ui, const char *ssid, const char *psk, bool 
 	ui_toastf(ui, _("Connecting to %s..."), ssid);
 	if (W.m)
 		wifi_refresh(ui, W.m);
+}
+
+static void wifi_connect(struct ui *ui, const char *ssid, const char *psk, bool secured)
+{
+	if (secured && strlen(psk) < 8) {
+		message_open(ui, _("A WiFi password has at least 8 characters."));
+		return;
+	}
+	if (hw_write_wpa(ui->cfg.wpa_conf, ssid, psk) < 0)
+		ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
+	else
+		wifi_join(ui, ssid);
+}
+
+/* A saved network: its file, perhaps made by hand with more networks, stays
+ * as it is. Nothing to do while it is connected, else WiFi starts (again).
+ * Only one that the menu saved and that does not connect with WiFi on asks
+ * for its password (false): perhaps it was mistyped. */
+static bool wifi_known(struct ui *ui, const char *ssid, bool secured)
+{
+	enum hw_wpa_known k = hw_wpa_find(ui->cfg.wpa_conf, ssid, secured);
+	char cur[64], ip[64];
+	bool on = settings_get_bool(ui->settings, "wifi", false);
+
+	if (k == HW_WPA_UNKNOWN)
+		return false;
+	if (on && hw_iface_ipv4(true, ip, sizeof(ip))) {
+		hw_read_wpa_ssid(ui->cfg.wpa_conf, cur, sizeof(cur));
+		if (!strcmp(cur, ssid))
+			return true;
+	} else if (on && secured && k == HW_WPA_OURS && !ui->net_busy[0]) {
+		return false;
+	}
+	wifi_join(ui, ssid);
+	return true;
 }
 
 static void wifi_psk_done(struct ui *ui, const char *text, bool ok, void *user)
@@ -1173,8 +1212,11 @@ static void wifi_item(struct ui *ui, struct menu *m, struct menu_item *it, int d
 	} else if (it->id >= ID_WNET0 && it->id < ID_WNET0 + W.n) {
 		int i = it->id - ID_WNET0;
 
+		if (W.kind[i] == WIFI_UNSUPPORTED ||
+		    wifi_known(ui, W.ssid[i], W.kind[i] == WIFI_SECURED))
+			return;
 		strlcpy_(W.pick, W.ssid[i], sizeof(W.pick));
-		if (!W.secured[i]) {
+		if (W.kind[i] == WIFI_OPEN) {
 			wifi_connect(ui, W.pick, "", false);
 			return;
 		}
