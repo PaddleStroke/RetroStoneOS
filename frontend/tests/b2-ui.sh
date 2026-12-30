@@ -192,7 +192,7 @@ done
 (cd "$W/data/saves/nes" && printf x > "super mario bros.rtc" && printf x > "Super Mario Bros_save.adf" &&
 	mkdir "Super Mario Bros" && printf x > "Super Mario Bros/prbmsav0.dsg")
 # ENTER: Rename is the 3rd item from the end (then Play time, File)
-pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up expect:|Rename_this_game a wait:300 \
+pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up up expect:|Rename_this_game a wait:300 \
 	type:Mario_1 start wait:500"
 t "renamed" [ -f "$W/data/roms/nes/Mario 1.nes" ]
 t "its save, backup, states and cover followed" sh -c "cd '$W/data' && for f in 'saves/nes/Mario 1.srm' \
@@ -213,7 +213,7 @@ echo "b2-ui: Rename this game: the Amiga's save disks follow (Game_save.adf, Gam
 rm -rf "$W/data/roms/nes/"* "$W/data/saves/nes/"*
 S=$W/data/saves/nes
 ren() { # ren NAME: the only game of the list gets this name
-	pv "a wait:500 select wait:300 up up up expect:|Rename_this_game a wait:300 type:$1 start wait:500"
+	pv "a wait:500 select wait:300 up up up up expect:|Rename_this_game a wait:300 type:$1 start wait:500"
 }
 printf 'NES' > "$W/data/roms/nes/Turrican.nes"
 for f in Turrican_save.adf "Turrican - Disk2_save.adf" "Turrican II_save.adf"; do printf '%s' "$f" > "$S/$f"; done
