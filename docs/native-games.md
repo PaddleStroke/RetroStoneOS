@@ -51,7 +51,7 @@ A program that the exFAT partition does not mark executable can be started throu
 
 The built-in controls are three input devices (the buttons, the shoulder buttons, the optional analog stick):
 a game that reads only one SDL game controller would see only one of them, and SDL does not take the stick for a
-joystick at all. **`rsos-gamepad`** (RetroStone2, build 18 or newer) merges them into one standard virtual
+joystick at all. **`rsos-gamepad`** (RetroStone2) merges them into one standard virtual
 gamepad, "RetroStoneOS Gamepad" (uinput): the buttons by position (bottom = SDL "a", left = "x"), L1/R1 the
 shoulders, L2/R2 the triggers, the optional C/Z the stick clicks, the D-pad as hat 0, the stick as the left stick
 (centred while it is not fitted, as in the menu). A launch script for an SDL game starts it and gives SDL its

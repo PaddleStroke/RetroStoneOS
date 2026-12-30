@@ -59,7 +59,7 @@ author's licence recorded. Port build scripts stay in `ports/` and are linked fr
 not downloaded.
 
 ## Server side
-- `store/` directory in the fork (or a separate repo): `entries/*.toml` -> `make-catalog.py` -> `catalog.json`,
+- A repository of its own for the catalog: `entries/*.toml` -> `make-catalog.py` -> `catalog.json`,
   hashes the files, signs with the store key. GitHub Actions publishes to Pages.
 - Entry files are mirrored on our release page so a third-party site vanishing does not break a download.
 
@@ -67,12 +67,11 @@ not downloaded.
 1. Catalog format + `make-catalog.py` + signing + host tests (golden catalog, tamper cases).
 2. `rsos-store` helper: list/get/verify; tests with a local HTTP server and malicious archives.
 3. UI screen using `rsos-uipreview` for screenshots, then hardware test over the Dev SSH card.
-4. Seed catalog with ~10 licence-checked titles; release as a fork build (0.1.5.21).
-5. Upstream PR as its own feature (maintainer asked one feature per PR), after the fork build is hw-tested.
+4. Seed catalog with ~10 licence-checked titles; hardware test.
 
 ## Open points
-- Store key custody and the fork vs upstream catalog URL (build option, like the OTA repo).
-- Whether upstream wants a store at all; fork build works either way.
+- Who keeps the store's key, and which catalog a build uses by default (build options `RSOS_STORE_URL` and
+  `RSOS_STORE_PUBKEY`).
 - Cover size/format limits for catalog images (match the current 640x480 title style).
 
 ## Implementation notes (as built, milestones 1-2)

@@ -11,7 +11,7 @@ to yourself: never upload it, share it or put it in a release.
 
 ## How to get a native port (step by step)
 
-1. **Update the console** to a RetroStoneOS with **Ports** in the menu (build 20 or newer; Settings > System update). The
+1. **Update the console** to a RetroStoneOS with **Ports** in the menu (Settings > System update). The
    libultraship ports (Star Fox 64, Ocarina of Time, Majora's Mask, Mario Kart 64) also need `rsos-gamepad` and the port libraries in the
    RetroStone2 configs (Ogg/Vorbis, Opus, libzip, tinyxml2, spdlog, SDL2_net).
 2. **Set up the build on a PC** with Linux or Windows + WSL (Ubuntu):
@@ -41,16 +41,15 @@ to yourself: never upload it, share it or put it in a release.
 
 ## HDMI, pads and the Ports list
 
-* **One Ports list** (RetroStoneOS 0.1.5.24): Doom, Cave Story and the native games are in a single **Ports** entry of the
+* **One Ports list**: Doom, Cave Story and the native games are in a single **Ports** entry of the
   menu; each game starts as it always did (a `.sh` launch script natively, a `.wad` in the Doom engine, an `.exe` in the
   Cave Story engine).
-* **HDMI** (0.1.5.23, sound 0.1.5.28): a native port follows HDMI exactly like a libretro game: plug a TV or monitor in and the game is
+* **HDMI**: a native port follows HDMI exactly like a libretro game: plug a TV or monitor in and the game is
   on it with the built-in screen off, unplug it and the game is back on the built-in screen, without restarting. The
   game always renders 640x480; the display engine scales it, so it never sees a resolution change. The sound
   follows the picture: the TV's sound while the game is on HDMI, the speaker when it is not.
 * **A real N64 pad** plays like the built-in buttons in every port: each port has a `<name>.layout` file next to its
-  launch script (in this folder, and in [RetroStone-Ports](https://github.com/KurdtNervanna/RetroStone-Ports) for
-  Perfect Dark and Smash 64) that says which control the game reads for each N64 function. Edit it on the card to
+  launch script (in this folder) that says which control the game reads for each N64 function. Edit it on the card to
   change it; see [docs/native-games.md](../docs/native-games.md), "Layouts".
 
 ## Other N64 PC ports: can they run here?

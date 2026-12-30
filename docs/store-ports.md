@@ -1,6 +1,6 @@
 # Store: installing ports from the user's own ROM - design
 
-Status: implemented in this fork (design written 2026-11-06; see "Status" at the end for what is built). Extends [store-design.md](store-design.md). Scope: the store carries
+Status: implemented (design written 2026-11-06; see "Status" at the end for what is built). Extends [store-design.md](store-design.md). Scope: the store carries
 **only the ports built for this console** (curated, signed by the maintainer, each one tested on hardware). The store never
 holds or downloads any game data: the data is made on the console from a ROM the player already has.
 
@@ -76,7 +76,7 @@ Failure never touches an installed copy: an update stages beside it and swaps at
 - **Update** replaces program and launcher. The made archive (`oot.o2r`) is kept unless the catalog's `rom.archive_format`
   changed; then the page asks for the ROM again ("This update needs your game data prepared again").
 
-## Port changes needed (in RetroStone-Ports)
+## Port changes needed
 - A headless extraction entry for each Torch/ZAPD port (`soh.elf --rsos-extract <rom> <outdir>`: no window, no popups, exit
   code, one-line progress, run before SDL initialises). The measured run used the GUI path; headless should also save
   memory (no GL, no ImGui).
@@ -102,7 +102,7 @@ this list (flat while there are fewer than ~20 entries).
 4. Port page in the Store UI and preview tests with a fake helper.
 5. Extraction test per port on the console: Majora's Mask, Star Fox 64, Mario Kart 64, Smash (memory is unknown for these).
 6. Copy-ROM ports (Perfect Dark, GoldenEye).
-7. Package build automation (self-hosted runner on the home server or a local script) and the signed catalog.
+7. Package build automation (a runner or a local script) and the signed catalog.
 8. Carousel tile (online only).
 
 ## Open questions
@@ -114,7 +114,7 @@ this list (flat while there are fewer than ~20 entries).
 ## Status (2026-11-06)
 Measured on the console (all five extractors, byte-identical archives except Majora's Mask, which also plays): Ocarina of Time
 200 s / 757 MB peak, Majora's Mask 384 s / 342 MB, Star Fox 64 857 s / 267 MB, Mario Kart 64 199 s / 684 MB, Smash 25 s / 114 MB.
-Headless extraction patches live in RetroStone-Ports (`*-extract.patch`, Smash uses `smash/build-torch-arm.sh`).
+Each of these ports has a headless extraction patch (`*-extract.patch`); Smash 64 uses a separate extractor.
 
 Built: `rsos-store find-rom` and `install-port` (guarded extractor, atomic commit, mandatory cleanup, per-file install record; 62 host
 checks in `store_test.sh`) and the port page in Settings > Game store (`ui/store_ui.c`): searches the ROM, shows the game, the question
@@ -124,8 +124,7 @@ leaving the screen cancels an install; no idle power-off meanwhile. Preview test
 Since then (2026-11-13): the store is live. The signed catalog and the packages are in
 [KurdtNervanna/RetroStoneOS-Store](https://github.com/KurdtNervanna/RetroStoneOS-Store) with eight ports (Ocarina of Time,
 Majora's Mask, Star Fox 64, Mario Kart 64, Smash 64 and Super Mario 64: the game data is extracted from the player's ROM;
-Perfect Dark and GoldenEye 007: the ROM is copied), and the fork's releases ship the Settings > Game store screen. A Star Fox 64 install from the
-store was confirmed on a RetroStone2 with fork build 0.1.5.30.
+Perfect Dark and GoldenEye 007: the ROM is copied). A Star Fox 64 install from the store was confirmed on a RetroStone2.
 
 Not built yet: the carousel tile (online only). A full install on the console has been confirmed for Star Fox 64 only; the other
 ports' installs have not all been repeated through the store on hardware. The legal review in "Open questions" is still open.
