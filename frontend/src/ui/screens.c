@@ -1242,7 +1242,7 @@ static void open_lists(struct ui *ui)
 	/* TRANSLATORS: Settings > Game lists: which pictures Download game covers gets */
 	it = menu_add(m, MI_CHOICE, ID_COVERKIND, _("Picture style"));
 	set_choices(it, g_coverkind_labels, 2,
-		    index_of(g_coverkind_keys, 2, settings_get(ui->settings, "covers_kind", "titles")));
+		    index_of(g_coverkind_keys, 2, settings_get(ui->settings, "covers_kind", "boxarts")));
 	/* TRANSLATORS: Settings > Game lists: pick a picture for each game that has none */
 	menu_add(m, MI_ACTION, ID_COVERPICK, _("Choose missing covers"));
 	/* TRANSLATORS: Settings > Game lists: one entry per multi-disc game (.m3u playlists) */

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Tests of rsos-covers' "Choose cover" for a system, without a network: the
-# server's list of names comes from the cache folder.
+# Tests of rsos-covers' "Choose cover" (--suggest), without a network: the
+# server's lists of names come from the cache folder.
 #   choose_cover_test.sh <rsos-covers> <new work dir>
 set -u
 C=$1
@@ -10,32 +10,39 @@ pass=0
 fail=0
 check() { if [ "$2" = "$3" ]; then pass=$((pass + 1)); else echo "  FAIL: $1: '$2', not '$3'"; fail=$((fail + 1)); fi; }
 
-# the Ports section ("native"): games of the Nintendo 64
-cat > "$W/cache/native-boxarts.txt" <<'EOF'
-Legend of Zelda, The - Majora's Mask (USA)
-Legend of Zelda, The - Ocarina of Time (USA)
-Mario Kart 64 (USA)
-Mario Party (USA)
-Rush 2 - Extreme Racing USA (USA)
-San Francisco Rush - Extreme Racing (USA)
-Super Mario 64 (USA)
-Wave Race 64 (USA)
+cat > "$W/cache/snes-titles.txt" <<'EOF'
+Fire _ Ice (World)
+Star Quest II - The Return (USA)
+Star Quest III (USA)
+Wizard's Tower, The (USA)
+Wizard's Tower, The (Japan)
+Wizard's Tower 2 (USA)
 EOF
-cp "$W/cache/native-boxarts.txt" "$W/cache/native-titles.txt"
+cat > "$W/cache/snes-boxarts.txt" <<'EOF'
+Fire _ Ice (World)
+Star Quest (USA)
+Star Quest III (USA)
+Wizard's Tower, The (USA)
+EOF
 
-# first <system> <game>: the best name; every question has a list of its own
-first() {
-	"$C" --cache "$W/cache" --suggest "$1" "$2" "$W/$2.list" > "$W/$2.out" 2> "$W/$2.err"
-	head -n 1 "$W/$2.list" 2> /dev/null | cut -f 2
+# names <kind> <system> <words>: the names for them, "kind/name|kind/name|..."
+n=0
+names() {
+	"$C" --kind "$1" --cache "$W/cache" --suggest "$2" "$3" "$W/list" > "$W/out" 2> "$W/err" || return
+	tr '\t\n' '/|' < "$W/list"
 }
-check "Wave Race" "$(first native 'Wave Race 64')" "Wave Race 64 (USA)"
-check "it says that it worked" "$(cut -d ' ' -f 1 "$W/Wave Race 64.out")" ok
-check "Rush 2" "$(first native 'Rush 2')" "Rush 2 - Extreme Racing USA (USA)"
-check "Majora's Mask" "$(first native "Majora's Mask")" "Legend of Zelda, The - Majora's Mask (USA)"
-check "Ocarina of Time" "$(first native 'Ocarina of Time')" "Legend of Zelda, The - Ocarina of Time (USA)"
-check "Mario Kart" "$(first native 'Mario Kart 64')" "Mario Kart 64 (USA)"
-check "an unknown system has none" "$(first no-such-system Tetris)" ""
-check "and says so" "$(cat "$W/Tetris.out")" "error system"
+first() { names "$@" | cut -d '|' -f 1; }
+check "the name itself" "$(first titles snes "Wizard's Tower, The (Japan)")" "titles/Wizard's Tower, The (Japan)"
+check "it says that it worked" "$(cut -d ' ' -f 1 "$W/out")" ok
+check "a few words" "$(first titles snes 'wizard tower 2')" "titles/Wizard's Tower 2 (USA)"
+check "without the &" "$(first titles snes 'Fire and Ice')" "titles/Fire _ Ice (World)"
+check "the very title of the other kind comes first" "$(first titles snes 'Star Quest')" "boxarts/Star Quest (USA)"
+check "then the names of this kind, each once" "$(names titles snes 'Star Quest')" \
+	"boxarts/Star Quest (USA)|titles/Star Quest III (USA)|titles/Star Quest II - The Return (USA)|"
+check "one kind is enough when it has the title" "$(names boxarts snes 'Star Quest' | grep -c titles/)" 0
+check "nothing close" "$(names titles snes 'Something else')" ""
+check "an unknown system has none" "$(names titles no-such-system Tetris)" ""
+check "and says so" "$(cat "$W/out")" "error system"
 
 echo "choose_cover_test: $pass ok, $fail failed"
 [ $fail -eq 0 ]
