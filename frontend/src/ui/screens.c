@@ -479,16 +479,16 @@ struct wstep {
 
 /*
  * One list of steps per kind of controller (input.h, enum input_pad_type),
- * in the controller's own words. Only the buttons the menu cannot do
- * without are required; any other step is skipped by pressing a button
- * already set, or by waiting.
+ * in the controller's own words. The buttons no pad of the kind can do
+ * without are waited for (d-pad, A, B, Select, Start); any other step is
+ * skipped by pressing a button already set, or by waiting.
  */
 /* TRANSLATORS: controller set-up wizard: what to press now (big text, one line) */
 static const struct wstep g_steps_modern[] = {
-	{ "dpup", N_("Press D-pad UP"), true, false },
-	{ "dpdown", N_("Press D-pad DOWN"), true, false },
-	{ "dpleft", N_("Press D-pad LEFT"), true, false },
-	{ "dpright", N_("Press D-pad RIGHT"), true, false },
+	{ "dpup", N_("Press D-pad UP"), false, false },
+	{ "dpdown", N_("Press D-pad DOWN"), false, false },
+	{ "dpleft", N_("Press D-pad LEFT"), false, false },
+	{ "dpright", N_("Press D-pad RIGHT"), false, false },
 	{ "b", N_("Press the RIGHT face button (A)"), false, false },
 	{ "a", N_("Press the BOTTOM face button (B)"), false, false },
 	{ "y", N_("Press the TOP face button (X)"), true, false },
@@ -497,8 +497,8 @@ static const struct wstep g_steps_modern[] = {
 	{ "rightshoulder", N_("Press R1"), true, false },
 	{ "lefttrigger", N_("Press L2"), true, false },
 	{ "righttrigger", N_("Press R2"), true, false },
-	{ "back", N_("Press SELECT"), true, false },
-	{ "start", N_("Press START"), true, false },
+	{ "back", N_("Press SELECT"), false, false },
+	{ "start", N_("Press START"), false, false },
 	{ "leftstick", N_("Press the left stick (L3)"), true, false },
 	{ "rightstick", N_("Press the right stick (R3)"), true, false },
 	{ "leftx", N_("Push the left stick RIGHT"), true, true },
@@ -510,10 +510,10 @@ static const struct wstep g_steps_modern[] = {
 /* N64, in the database's names for it (input.h): the C buttons on the
  * right stick halves, Z on lefttrigger; no Select (Z + Start held) */
 static const struct wstep g_steps_n64[] = {
-	{ "dpup", N_("Press D-pad UP"), true, false },
-	{ "dpdown", N_("Press D-pad DOWN"), true, false },
-	{ "dpleft", N_("Press D-pad LEFT"), true, false },
-	{ "dpright", N_("Press D-pad RIGHT"), true, false },
+	{ "dpup", N_("Press D-pad UP"), false, false },
+	{ "dpdown", N_("Press D-pad DOWN"), false, false },
+	{ "dpleft", N_("Press D-pad LEFT"), false, false },
+	{ "dpright", N_("Press D-pad RIGHT"), false, false },
 	{ "a", N_("Press A"), false, false },
 	{ "b", N_("Press B"), false, false },
 	{ "lefttrigger", N_("Press Z (the trigger underneath)"), true, false },
@@ -531,10 +531,10 @@ static const struct wstep g_steps_n64[] = {
 /* GameCube, by label (input.h): Z on rightshoulder, L / R on the triggers,
  * the C stick on the right stick; no Select (Z + Start held) */
 static const struct wstep g_steps_gc[] = {
-	{ "dpup", N_("Press D-pad UP"), true, false },
-	{ "dpdown", N_("Press D-pad DOWN"), true, false },
-	{ "dpleft", N_("Press D-pad LEFT"), true, false },
-	{ "dpright", N_("Press D-pad RIGHT"), true, false },
+	{ "dpup", N_("Press D-pad UP"), false, false },
+	{ "dpdown", N_("Press D-pad DOWN"), false, false },
+	{ "dpleft", N_("Press D-pad LEFT"), false, false },
+	{ "dpright", N_("Press D-pad RIGHT"), false, false },
 	{ "a", N_("Press A (the big button)"), false, false },
 	{ "b", N_("Press B"), false, false },
 	{ "x", N_("Press X"), true, false },
@@ -663,6 +663,12 @@ static void wiz_record(struct ui *ui, struct wizard *w, const char *elem)
 	w->step_t0 = ui->now;
 }
 
+/* An optional step nobody answered: on to the next one */
+static bool wiz_waited(const struct wizard *w, int64_t now)
+{
+	return w->step < w->nsteps && w->steps[w->step].optional && now - w->step_t0 > WIZ_SKIP_MS;
+}
+
 static bool wiz_update(struct ui *ui, struct screen *scr)
 {
 	struct wizard *w = (struct wizard *)scr;
@@ -678,8 +684,7 @@ static bool wiz_update(struct ui *ui, struct screen *scr)
 		wiz_record(ui, w, elem);
 		redraw = true;
 	}
-	if (w->step < w->nsteps && w->steps[w->step].optional &&
-	    ui->now - w->step_t0 > WIZ_SKIP_MS) {
+	if (wiz_waited(w, ui->now)) {
 		w->step++;
 		w->step_t0 = ui->now;
 		redraw = true;
@@ -727,13 +732,8 @@ static const struct screen_ops wiz_ops = {
 	.opaque = false,
 };
 
-static void wizard_open(struct ui *ui, int slot, enum input_pad_type type)
+static void wiz_set_type(struct wizard *w, enum input_pad_type type)
 {
-	struct wizard *w = xcalloc(1, sizeof(*w));
-	struct input_device_info di;
-
-	w->base.ops = &wiz_ops;
-	w->slot = slot;
 	w->type = type;
 	if (type == IN_PAD_N64) {
 		w->steps = g_steps_n64;
@@ -745,6 +745,16 @@ static void wizard_open(struct ui *ui, int slot, enum input_pad_type type)
 		w->steps = g_steps_modern;
 		w->nsteps = (int)ARRAY_SIZE(g_steps_modern);
 	}
+}
+
+static void wizard_open(struct ui *ui, int slot, enum input_pad_type type)
+{
+	struct wizard *w = xcalloc(1, sizeof(*w));
+	struct input_device_info di;
+
+	w->base.ops = &wiz_ops;
+	w->slot = slot;
+	wiz_set_type(w, type);
 	w->step_t0 = ui->now;
 	if (ui->cfg.input) {
 		input_device_info(ui->cfg.input, slot, &di);
