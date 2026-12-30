@@ -123,8 +123,9 @@ COVERS_TEST = $(UPD_BUILD)/test-covers
 $(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/tests/covers_fake.o
 	$(CC) $(LDFLAGS) -o $@ $^
 
-check-covers: $(COVERS_TEST)
+check-covers: $(COVERS_TEST) $(COVERS_BIN)
 	sh $(UPD_DIR)/src/update/tests/covers_test.sh $(COVERS_TEST) $(abspath $(UPD_BUILD))
+	sh $(UPD_DIR)/src/update/tests/choose_cover_test.sh $(COVERS_BIN) $(abspath $(BUILDDIR))/covers-check/$$(date +%s%N)
 
 $(UPD_TEST): $(UPD_OBJS) $(UPD_BUILD)/src/update/tests/test_update.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_LIBS)
