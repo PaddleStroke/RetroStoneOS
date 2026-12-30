@@ -2991,7 +2991,8 @@ static void game_item(struct ui *ui, struct menu *m, struct menu_item *it, int d
 		gamedb_save(ui->db);
 		break;
 	case ID_SYSCORE:
-		snprintf(key, sizeof(key), "core.%s", g->system);
+		/* Ports: the choice is the one of the system the game runs as */
+		snprintf(key, sizeof(key), "core.%s", systems_effective(g->system, g->path));
 		save_setting(ui, key, it->val == 0 ? "" : g_core_ids[it->val], false);
 		break;
 	case ID_LAUNCH:
@@ -3037,7 +3038,8 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 	struct menu_item *it;
 	char key[64];
 	const char *sys_core;
-	const struct sysdef *sd = systems_find(g->system);
+	const char *system = systems_effective(g->system, g->path);
+	const struct sysdef *sd = systems_find(system);
 	struct game_ref *ref = xcalloc(1, sizeof(*ref));
 
 	strlcpy_(ref->system, g->system, sizeof(ref->system));
@@ -3058,7 +3060,7 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 		strlcpy_(it->value, q, sizeof(it->value));
 	}
 	/* core choices: [0] = inherit */
-	snprintf(key, sizeof(key), "core.%s", g->system);
+	snprintf(key, sizeof(key), "core.%s", system);
 	sys_core = settings_get(ui->settings, key, "");
 	/* TRANSLATORS: core for this game: the one chosen for the whole system */
 	snprintf(g_default_label, sizeof(g_default_label), "%s", _("System default"));
@@ -3097,7 +3099,7 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 			char l[96];
 
 			/* TRANSLATORS: %s is a system name ("Core for all Game Boy games") */
-			snprintf(l, sizeof(l), _("Core for all %s games"), sd ? C_("system", sd->fullname) : g->system);
+			snprintf(l, sizeof(l), _("Core for all %s games"), sd ? C_("system", sd->fullname) : system);
 			it = menu_add(m, MI_CHOICE, ID_SYSCORE, l);
 		}
 		set_choices(it, labels, nc + 1, sel);

@@ -266,63 +266,63 @@ msgstr ""
 msgid "No GPU found (lima)"
 msgstr ""
 
-#: src/host/launch.c:427
+#: src/host/launch.c:439
 msgid "The game was stopped"
 msgstr ""
 
 #. TRANSLATORS: shown by the menu after a crash; %s is the
 #. signal name in English ("Segmentation fault")
-#: src/host/launch.c:432
+#: src/host/launch.c:444
 #, c-format
 msgid "The emulator crashed (%s). Game saves up to a few seconds ago are kept."
 msgstr ""
 
-#: src/host/launch.c:448
+#: src/host/launch.c:460
 msgid "Could not start the game"
 msgstr ""
 
-#: src/host/launch.c:461
+#: src/host/launch.c:473
 msgid "The emulator stopped responding. Game saves up to a few seconds ago are kept."
 msgstr ""
 
-#: src/host/launch.c:465
+#: src/host/launch.c:477
 msgid "Cannot start the game process"
 msgstr ""
 
-#: src/host/launch.c:470
+#: src/host/launch.c:482
 #, c-format
 msgid "The emulator failed (code %d)"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Scaling values (right-aligned on a 640 px row)
-#: src/host/menu.c:110 src/ui/screens.c:3115 src/ui/screens.c:3119
+#: src/host/menu.c:110 src/ui/screens.c:3117 src/ui/screens.c:3121
 msgctxt "scaling"
 msgid "Integer"
 msgstr ""
 
-#: src/host/menu.c:111 src/ui/screens.c:3120
+#: src/host/menu.c:111 src/ui/screens.c:3122
 msgctxt "scaling"
 msgid "Stretch"
 msgstr ""
 
-#: src/host/menu.c:111 src/ui/screens.c:3116 src/ui/screens.c:3118
+#: src/host/menu.c:111 src/ui/screens.c:3118 src/ui/screens.c:3120
 msgctxt "scaling"
 msgid "Aspect"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > CPU profile values: the emulator's own
 #. setting / full speed / slower and cooler, saves battery
-#: src/host/menu.c:126 src/ui/screens.c:3128
+#: src/host/menu.c:126 src/ui/screens.c:3130
 msgctxt "cpu profile"
 msgid "Performance"
 msgstr ""
 
-#: src/host/menu.c:127 src/ui/screens.c:3129
+#: src/host/menu.c:127 src/ui/screens.c:3131
 msgctxt "cpu profile"
 msgid "Battery saver"
 msgstr ""
 
-#: src/host/menu.c:127 src/ui/screens.c:3127
+#: src/host/menu.c:127 src/ui/screens.c:3129
 msgctxt "cpu profile"
 msgid "Automatic"
 msgstr ""
@@ -415,13 +415,13 @@ msgid "Core options"
 msgstr ""
 
 #. TRANSLATORS: game options: how the picture fills the screen, for this game
-#: src/host/menu.c:218 src/ui/screens.c:3125
+#: src/host/menu.c:218 src/ui/screens.c:3127
 msgid "Scaling"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: how fast the processor runs for this game
 #. TRANSLATORS: game options: how fast the processor runs for this game
-#: src/host/menu.c:222 src/ui/screens.c:3135
+#: src/host/menu.c:222 src/ui/screens.c:3137
 msgid "CPU profile"
 msgstr ""
 
@@ -906,7 +906,7 @@ msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short (CANCEL is selected)
 #. TRANSLATORS: dialog button, uppercase, short
-#: src/ui/bt_ui.c:288 src/ui/screens.c:2588 src/ui/screens.c:3330 src/ui/storage.c:1037
+#: src/ui/bt_ui.c:288 src/ui/screens.c:2588 src/ui/screens.c:3332 src/ui/storage.c:1037
 #: src/ui/storage.c:1067 src/ui/storage.c:1075 src/ui/storage.c:1122 src/ui/storage.c:1179
 #: src/ui/storage.c:1192 src/ui/storage.c:1204 src/ui/storage.c:1338 src/ui/update_ui.c:535
 #: src/ui/update_ui.c:973
@@ -983,7 +983,7 @@ msgstr ""
 #. TRANSLATORS: first-boot language picker: help bar, one short word each
 #. TRANSLATORS: help bar labels (uppercase, short: ~10 characters)
 #: src/ui/menu.c:99 src/ui/menu.c:471 src/ui/menu.c:474 src/ui/screens.c:2035
-#: src/ui/screens.c:3207 src/ui/storage.c:560 src/ui/view_gamelist.c:1005
+#: src/ui/screens.c:3209 src/ui/storage.c:560 src/ui/view_gamelist.c:1005
 #: src/ui/view_system.c:115 src/ui/view_system.c:119
 msgid "choose"
 msgstr ""
@@ -992,7 +992,7 @@ msgstr ""
 msgid "change"
 msgstr ""
 
-#: src/ui/menu.c:99 src/ui/menu.c:471 src/ui/menu.c:474 src/ui/screens.c:3207
+#: src/ui/menu.c:99 src/ui/menu.c:471 src/ui/menu.c:474 src/ui/screens.c:3209
 #: src/ui/storage.c:560 src/ui/view_system.c:115 src/ui/view_system.c:119
 msgid "select"
 msgstr ""
@@ -2075,7 +2075,7 @@ msgstr[1] ""
 #. TRANSLATORS: title of the search keyboard (nothing typed yet)
 #. TRANSLATORS: game options: find games of this list by name (the
 #. keyboard opens; the list shows the matches as you type)
-#: src/ui/screens.c:2260 src/ui/screens.c:2294 src/ui/screens.c:3057
+#: src/ui/screens.c:2260 src/ui/screens.c:2294 src/ui/screens.c:3059
 msgid "Search this list"
 msgstr ""
 
@@ -2181,148 +2181,148 @@ msgid "This game is not in the list any more"
 msgstr ""
 
 #. TRANSLATORS: the game is one of the favorites (on/off)
-#: src/ui/screens.c:3049
+#: src/ui/screens.c:3051
 msgid "Favorite"
 msgstr ""
 
 #. TRANSLATORS: core for this game: the one chosen for the whole system
-#: src/ui/screens.c:3064
+#: src/ui/screens.c:3066
 msgid "System default"
 msgstr ""
 
 #. TRANSLATORS: a core (emulator) name, marked as not finished
-#: src/ui/screens.c:3068
+#: src/ui/screens.c:3070
 #, c-format
 msgid "%s (experimental)"
 msgstr ""
 
 #. TRANSLATORS: the default core of a system, with its name
-#: src/ui/screens.c:3073 src/ui/screens.c:3114
+#: src/ui/screens.c:3075 src/ui/screens.c:3116
 #, c-format
 msgid "Default (%s)"
 msgstr ""
 
 #. TRANSLATORS: no core
 #. TRANSLATORS: value: no card in the slot
-#: src/ui/screens.c:3075 src/ui/storage.c:934
+#: src/ui/screens.c:3077 src/ui/storage.c:934
 msgid "none"
 msgstr ""
 
 #. TRANSLATORS: "core" = the emulator used to run the game
-#: src/ui/screens.c:3089
+#: src/ui/screens.c:3091
 msgid "Core for this game"
 msgstr ""
 
 #. TRANSLATORS: %s is a system name ("Core for all Game Boy games")
-#: src/ui/screens.c:3100
+#: src/ui/screens.c:3102
 #, c-format
 msgid "Core for all %s games"
 msgstr ""
 
-#: src/ui/screens.c:3105
+#: src/ui/screens.c:3107
 msgid "Core"
 msgstr ""
 
-#: src/ui/screens.c:3106
+#: src/ui/screens.c:3108
 msgid "none installed"
 msgstr ""
 
 #. TRANSLATORS: start the game
-#: src/ui/screens.c:3139
+#: src/ui/screens.c:3141
 msgid "Launch"
 msgstr ""
 
 #. TRANSLATORS: game options: take the game out of the lists (Settings >
 #. Game lists > Show hidden games brings it back)
-#: src/ui/screens.c:3142
+#: src/ui/screens.c:3144
 msgid "Hide this game"
 msgstr ""
 
 #. TRANSLATORS: game options: delete the game's file from the SD card (asks first)
-#: src/ui/screens.c:3148
+#: src/ui/screens.c:3150
 msgid "Delete this game"
 msgstr ""
 
 #. TRANSLATORS: game options: change the game's file name (covers are found by it)
-#: src/ui/screens.c:3151
+#: src/ui/screens.c:3153
 msgid "Rename this game"
 msgstr ""
 
 #. TRANSLATORS: game options: the time spent playing this game
-#: src/ui/screens.c:3153
+#: src/ui/screens.c:3155
 msgid "Play time"
 msgstr ""
 
 #. TRANSLATORS: the game's file name
-#: src/ui/screens.c:3156
+#: src/ui/screens.c:3158
 msgid "File"
 msgstr ""
 
 #. TRANSLATORS: storage problem screen (the data partition of the SD card could not be read)
-#: src/ui/screens.c:3186
+#: src/ui/screens.c:3188
 msgid "The SD card reports read errors: it may be failing."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen; %s is a file system name ("ntfs", "ext4")
-#: src/ui/screens.c:3189
+#: src/ui/screens.c:3191
 #, c-format
 msgid "The data partition uses a format this console does not use (%s)."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen; %s is a file system name ("exfat")
-#: src/ui/screens.c:3192
+#: src/ui/screens.c:3194
 #, c-format
 msgid "The data partition (%s) could not be opened: it may be damaged."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen
-#: src/ui/screens.c:3195
+#: src/ui/screens.c:3197
 msgid "The data partition could not be opened: it may be damaged."
 msgstr ""
 
 #. TRANSLATORS: title of the screen shown instead of the menu when the storage
 #. (the SD card's data partition: games, saves) cannot be read
-#: src/ui/screens.c:3214
+#: src/ui/screens.c:3216
 msgid "The storage could not be read"
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: formatted, the console restarts
-#: src/ui/screens.c:3219
+#: src/ui/screens.c:3221
 msgid "Done. Restarting..."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen, while the format runs
-#: src/ui/screens.c:3221
+#: src/ui/screens.c:3223
 msgid "Formatting the storage, please wait. Do not turn the console off."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen, after what happened
-#: src/ui/screens.c:3226
+#: src/ui/screens.c:3228
 msgid "Nothing was erased: your games and saves may still be recoverable. Turn the console off and read the SD card on a PC to copy them."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: the format did not work; %d is its exit code
-#: src/ui/screens.c:3232
+#: src/ui/screens.c:3234
 #, c-format
 msgid "The storage could not be formatted (error %d)."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: power off, to read the SD card on a computer
-#: src/ui/screens.c:3251
+#: src/ui/screens.c:3253
 msgid "Turn off (to back up on a PC)"
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: erase the data partition and start again
-#: src/ui/screens.c:3253
+#: src/ui/screens.c:3255
 msgid "Format the storage (erases everything)"
 msgstr ""
 
-#: src/ui/screens.c:3330
+#: src/ui/screens.c:3332
 msgid "FORMAT"
 msgstr ""
 
 #. TRANSLATORS: the second question before formatting the storage
-#: src/ui/screens.c:3334
+#: src/ui/screens.c:3336
 msgid "Erase everything on the storage? All games, saves and settings on it are lost. This cannot be undone."
 msgstr ""
 

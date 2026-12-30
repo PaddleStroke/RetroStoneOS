@@ -8,7 +8,11 @@ as Doom, an `.exe` as Cave Story (their libretro cores). Favorites and play stat
 
 ## On the SD card
 
-One launch script per game in `roms/native/` (subfolders are fine), with the game's own files next to it:
+**Only start scripts you trust.** A launch script and its game run as root, like everything on the console: they can
+read and change every file on it, not only their own.
+
+One launch script per game **directly in** `roms/native/`, with the game's own files in a folder next to it. Only
+these scripts are listed. What is inside the folders belongs to the games, also other `.sh`, `.wad` or `.exe` files:
 
 ```
 roms/native/
@@ -19,7 +23,7 @@ roms/native/
 ```
 
 The script runs with `/bin/sh` in **its own folder** (the working directory), so it can use relative paths. It
-should end with `exec` so the game is the process the menu watches:
+should end with `exec` so the game is the process the menu watches (then its exit code is known too):
 
 ```sh
 #!/bin/sh
@@ -30,10 +34,17 @@ exec ./mygame
 A program that the exFAT partition does not mark executable can be started through the dynamic loader:
 `exec /lib/ld-linux-armhf.so.3 ./mygame`.
 
+A script without `exec` works too: when the game is asked to quit, the shell ends first and the game still has up to
+8 s to save. When the script itself is done, whatever it left running is asked to end the same way.
+
 ## What the game gets
 
+SDL2 (with the HDMI switching below) and `rsos-gamepad` are only in the **RetroStone2** image so far. The Ports list
+and the launch are the same on every board, but on the others a game must bring its own SDL2, or use the display, the
+sound and the pads directly.
+
 * The display, the sound and the pads, as a libretro game does: the menu drops DRM master before the launch and
-  takes it back afterwards. **SDL2** is installed with the KMS/DRM video driver (GLES2 on the Mali-400 through
+  takes it back afterwards. **SDL2** (RetroStone2) is installed with the KMS/DRM video driver (GLES2 on the Mali-400 through
   Mesa's lima) and ALSA; the menu sets `SDL_VIDEODRIVER=kmsdrm` and `SDL_AUDIODRIVER=alsa`.
 * **HDMI**: like a libretro game, the game is on the TV or monitor while HDMI is plugged in (the built-in screen is off) and
   back on the built-in screen when it is unplugged, live. The SDL2 of the image does this (docs/display-design.md,
@@ -68,8 +79,8 @@ itself from `/dev/input` (their names start with "RetroStone2").
 
 ## What the menu does around it
 
-* **Select + Start** held for one second quits the game (SIGTERM to its process group, SIGKILL if it is still
-  there 5 s later). A native game has no in-game menu of ours.
+* **Select + Start** held for one second quits the game (SIGTERM to its process group; still held
+  4 s later: SIGKILL). A native game has no in-game menu of ours.
 * **Sleep** (power key): the game is frozen (SIGSTOP) and the backlight goes off; waking continues it.
 * **Power-off**: the game gets SIGTERM, then SIGKILL after 8 s. There is no save state: the game must save on
   its own.
@@ -77,4 +88,5 @@ itself from `/dev/input` (their names start with "RetroStone2").
 * An exit code other than 0 (and other than a stop by Select+Start or the menu) shows "The game ended with an
   error".
 
-`make check-frontend` (steps 2a-2c) covers the launch, the environment, the error message and the process group.
+`make check-frontend` (steps 2a-2c) covers the launch, the environment, the error message and the process group,
+`make check-host` what a script leaves running.

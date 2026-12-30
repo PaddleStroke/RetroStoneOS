@@ -1392,7 +1392,7 @@ static void pw_shutdown(enum power_reason why, void *user)
 	if (M.ui)
 		ui_power_event(M.ui, why == POWER_REASON_REBOOT ? UI_PWR_REBOOT : UI_PWR_SHUTDOWN);
 	if (M.in_game && M.native && c > 0) {
-		/* no save state: the game saves on its own (sm64: at each star);
+		/* no save state: the game saves on its own;
 		 * SIGCONT in case it was asleep */
 		kill(-c, SIGTERM);
 		kill(-c, SIGCONT);
