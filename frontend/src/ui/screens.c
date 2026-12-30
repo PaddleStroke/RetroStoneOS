@@ -2653,16 +2653,17 @@ static void delete_saves_answer(struct ui *ui, int choice, void *user)
  * files), so it runs here and is waited for. */
 static bool game_delete_by_store(struct ui *ui, const char *path)
 {
-	const char *helper = ui->cfg.store_helper, *roms = ui->cfg.roms_dir ? ui->cfg.roms_dir : "/data/roms";
-	char native[600];
-	size_t l;
+	const char *helper = ui->cfg.store_helper, *slash = strrchr(path, '/');
+	char roms[600];
+	size_t l = slash ? (size_t)(slash - path) : 0;
 	pid_t pid;
 	int st;
 
-	snprintf(native, sizeof(native), "%s/native/", roms);
-	l = strlen(native);
-	if (!helper || access(helper, X_OK) < 0 || strncmp(path, native, l) || strchr(path + l, '/') ||
-	    ui_store_busy(ui))
+	/* <roms>/native/<launcher>, on whichever drive (rsos-store knows the console's) */
+	if (l < 8 || l - 7 >= sizeof(roms) || strncmp(path + l - 7, "/native", 7))
+		return false;
+	snprintf(roms, sizeof(roms), "%.*s", (int)(l - 7), path);
+	if (!helper || access(helper, X_OK) < 0 || ui_store_busy(ui))
 		return false;
 	pid = fork();
 	if (pid < 0)

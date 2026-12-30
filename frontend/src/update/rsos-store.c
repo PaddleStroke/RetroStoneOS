@@ -21,6 +21,12 @@
  * another --roms (a test install into a scratch folder) the record is <roms>/.rsos-store/installed.tsv,
  * so that install never shows up in the menu's store as installed, nor a remove there touches it.
  *
+ * The console's other drives (<media>/<drive>/roms, --media DIR, default /run/rsos/media) are roms folders of
+ * the console too, each with its own record. A game is looked up on all of them: list shows it, get /
+ * install-port update it and remove deletes it where it is, find-rom finds ROMs there. When "Move games
+ * between drives" moved a game's files, its lines follow into the record of the drive that has them now
+ * (libs_follow, at every run). None of this for a scratch --roms. --main DIR stands for /data/roms (tests).
+ *
  * Output: lines "type<TAB>key=value<TAB>..." (\\ \t \n escaped), the same shape as rsos-update --machine:
  *   entry  id name system version author license desc size kind installed update
  *   progress phase=download|verify|install done total
@@ -74,7 +80,16 @@ struct cfg {
 	char scan[4][512];
 	int nscan;
 	char rom_arg[512];
+	char main_roms[512], media[512];
 };
+
+/* the console's roms folders: /data/roms first, then the other drives' (empty for a scratch --roms) */
+struct lib {
+	char roms[512], record[1100];
+};
+#define LIB_MAX 6
+static struct lib L[LIB_MAX];
+static int nlib;
 
 static struct cfg C;
 static volatile int g_cancel;
@@ -592,13 +607,13 @@ static bool roms_is_default(void)
 	char a[PATH_MAX], b[PATH_MAX];
 	size_t l;
 
-	if (realpath(C.roms, a) && realpath("/data/roms", b))
+	if (realpath(C.roms, a) && realpath(C.main_roms, b))
 		return !strcmp(a, b);
 	cpy(a, sizeof(a), C.roms);
 	l = strlen(a);
 	while (l > 1 && a[l - 1] == '/')
 		a[--l] = 0;
-	return !strcmp(a, "/data/roms");
+	return !strcmp(a, C.main_roms);
 }
 
 static bool installed_version(const char *id, char *ver, size_t vn)
@@ -679,6 +694,185 @@ static int installed_update(const char *id, const char *version, char **paths, i
 	return rc;
 }
 
+/* ------------------------------------------------- the console's drives */
+static void lib_add(const char *roms, const char *record)
+{
+	if (nlib == LIB_MAX)
+		return;
+	cpy(L[nlib].roms, sizeof(L[0].roms), roms);
+	cpy(L[nlib].record, sizeof(L[0].record), record);
+	nlib++;
+}
+
+static void lib_use(int i)
+{
+	cpy(C.roms, sizeof(C.roms), L[i].roms);
+	cpy(C.record, sizeof(C.record), L[i].record);
+}
+
+/* Fills L; stays empty when --roms is none of the console's own folders. */
+static void libs_init(void)
+{
+	char rec[1100], roms[512], a[PATH_MAX], b[PATH_MAX];
+	struct dirent *de;
+	bool known;
+	DIR *d;
+
+	snprintf(rec, sizeof(rec), "%s/installed.tsv", C.state);
+	lib_add(C.main_roms, rec);
+	known = roms_is_default();
+	if ((d = opendir(C.media))) {
+		while ((de = readdir(d))) {
+			struct stat st;
+
+			if (de->d_name[0] == '.' ||
+			    snprintf(roms, sizeof(roms), "%s/%s/roms", C.media, de->d_name) >= (int)sizeof(roms) ||
+			    stat(roms, &st) < 0 || !S_ISDIR(st.st_mode))
+				continue;
+			snprintf(rec, sizeof(rec), "%s/.rsos-store/installed.tsv", roms);
+			lib_add(roms, rec);
+			if (realpath(C.roms, a) && realpath(roms, b) && !strcmp(a, b))
+				known = true;
+		}
+		closedir(d);
+	}
+	if (!known)
+		nlib = 0;
+}
+
+/* ID's recorded paths in the record in use */
+static int installed_paths(const char *id, char ***out)
+{
+	char line[1500], **v = NULL;
+	FILE *f = fopen(C.record, "r");
+	int n = 0;
+
+	while (f && fgets(line, sizeof(line), f)) {
+		char *a = strtok(line, "\t"), *b = strtok(NULL, "\t"), *p = strtok(NULL, "\n"), **nv;
+
+		if (!a || !b || !p || strcmp(a, id) || !safe_relpath(p))
+			continue;
+		if (!(nv = realloc(v, sizeof(*v) * (size_t)(n + 1))))
+			break;
+		v = nv;
+		if (!(v[n] = strdup(p)))
+			break;
+		n++;
+	}
+	if (f)
+		fclose(f);
+	*out = v;
+	return n;
+}
+
+static int present(const char *roms, char **paths, int n)
+{
+	char full[1700];
+	struct stat st;
+	int k = 0;
+
+	for (int i = 0; i < n; i++) {
+		snprintf(full, sizeof(full), "%s/%s", roms, paths[i]);
+		k += lstat(full, &st) == 0;
+	}
+	return k;
+}
+
+/* the path that is the game: a port's launcher, else the first one */
+static int main_path(char **paths, int n)
+{
+	for (int i = 0; i < n; i++) {
+		size_t l = strlen(paths[i]);
+
+		if (l > 3 && !strcmp(paths[i] + l - 3, ".sh"))
+			return i;
+	}
+	return 0;
+}
+
+/* A game whose launcher is gone from its drive and whose files are all on another one was moved there: its
+ * lines go to that drive's record (written first, so that a power cut never loses them). A drive that is not
+ * plugged in, or a copy on both, changes nothing. */
+static void libs_follow(void)
+{
+	char roms[512], record[1100], line[1500], last[128] = "", (*ids)[128] = NULL;
+
+	cpy(roms, sizeof(roms), C.roms);
+	cpy(record, sizeof(record), C.record);
+	for (int i = 0; i < nlib && nlib > 1; i++) {
+		FILE *f = fopen(L[i].record, "r");
+		int n = 0;
+
+		if (!f)
+			continue;
+		last[0] = 0;
+		while (fgets(line, sizeof(line), f)) {
+			char *a = strtok(line, "\t"), (*ni)[128];
+
+			if (!a || !strcmp(a, last) || !rsu_safe_token(a))
+				continue;
+			if (!(ni = realloc(ids, sizeof(*ids) * (size_t)(n + 1))))
+				break;
+			ids = ni;
+			cpy(ids[n++], sizeof(ids[0]), a);
+			cpy(last, sizeof(last), a);
+		}
+		fclose(f);
+		for (int k = 0; k < n; k++) {
+			char **paths, ver[64], iv[64];
+			int np;
+
+			lib_use(i);
+			np = installed_paths(ids[k], &paths);
+			if (np > 0 && installed_version(ids[k], ver, sizeof(ver)) &&
+			    !present(L[i].roms, paths + main_path(paths, np), 1)) {
+				for (int j = 0; j < nlib; j++) {
+					if (j == i || present(L[j].roms, paths, np) != np)
+						continue;
+					lib_use(j);
+					if (installed_version(ids[k], iv, sizeof(iv)) ||
+					    installed_update(ids[k], ver, paths, np) == 0) {
+						lib_use(i);
+						installed_update(ids[k], "", NULL, 0);
+						fprintf(stderr, "rsos-store: %s moved to %s\n", ids[k], L[j].roms);
+					}
+					break;
+				}
+			}
+			for (int j = 0; j < np; j++)
+				free(paths[j]);
+			free(paths);
+		}
+	}
+	free(ids);
+	cpy(C.roms, sizeof(C.roms), roms);
+	cpy(C.record, sizeof(C.record), record);
+}
+
+/* The version of ID on the drive in use, else on any of the console's. With use: that drive is used from now on. */
+static bool lib_installed(const char *id, char *ver, size_t vn, bool use)
+{
+	char roms[512], record[1100];
+
+	if (installed_version(id, ver, vn))
+		return true;
+	cpy(roms, sizeof(roms), C.roms);
+	cpy(record, sizeof(record), C.record);
+	for (int i = 0; i < nlib; i++) {
+		lib_use(i);
+		if (installed_version(id, ver, vn)) {
+			if (!use) {
+				cpy(C.roms, sizeof(C.roms), roms);
+				cpy(C.record, sizeof(C.record), record);
+			}
+			return true;
+		}
+	}
+	cpy(C.roms, sizeof(C.roms), roms);
+	cpy(C.record, sizeof(C.record), record);
+	return false;
+}
+
 static void rm_tree(const char *path)
 {
 	struct stat st;
@@ -757,7 +951,7 @@ static int cmd_list(const char *system)
 			continue;
 		if (system && strcmp(system, e.system))
 			continue;
-		inst = installed_version(e.id, iv, sizeof(iv));
+		inst = lib_installed(e.id, iv, sizeof(iv), false);
 		printf("entry");
 		field("id", e.id);
 		field("name", e.name);
@@ -792,9 +986,13 @@ static int cmd_installed(void)
 	FILE *f;
 	int n = 0;
 
-	installed_path(path, sizeof(path));
-	f = fopen(path, "r");
-	if (f) {
+	for (int i = 0; i < (nlib ? nlib : 1); i++) {
+		if (nlib)
+			lib_use(i);
+		installed_path(path, sizeof(path));
+		f = fopen(path, "r");
+		if (!f)
+			continue;
 		while (fgets(line, sizeof(line), f)) {
 			char *a = strtok(line, "\t"), *b = strtok(NULL, "\t");
 
@@ -1314,7 +1512,7 @@ static int cmd_remove(const char *id)
 
 	if (!rsu_safe_token(id))
 		return fail("notfound", "bad id");
-	if (!installed_version(id, iv, sizeof(iv)))
+	if (!lib_installed(id, iv, sizeof(iv), true))
 		return fail("notfound", "%s is not installed from the store", id);
 	n = installed_remove(id);
 	replaced_remove(id);
@@ -1332,9 +1530,16 @@ static int cmd_remove_path(const char *arg)
 {
 	char path[1100], line[1500], id[128] = "";
 	const char *rel = arg;
-	size_t rl = strlen(C.roms);
+	size_t rl;
 	FILE *f;
 
+	for (int i = 0; i < nlib; i++) {
+		size_t l = strlen(L[i].roms);
+
+		if (!strncmp(arg, L[i].roms, l) && arg[l] == '/')
+			lib_use(i);
+	}
+	rl = strlen(C.roms);
 	while (rl > 1 && C.roms[rl - 1] == '/')
 		rl--;
 	if (!strncmp(arg, C.roms, rl) && arg[rl] == '/')
@@ -1529,10 +1734,14 @@ static bool rom_matches(const struct rominfo *r, const char *path, char sha[41])
  * every drive, and anything given with --scan (a USB drive's root and its n64 folder) */
 static bool find_rom(const struct rominfo *r, char *path_out, size_t pn, char sha[41])
 {
-	const char *bases[5];
-	int nb = 0;
+	const char *bases[5 + LIB_MAX];
+	int nb = 0, nroms;
 
 	bases[nb++] = C.roms;
+	for (int i = 0; i < nlib; i++)
+		if (strcmp(L[i].roms, C.roms))
+			bases[nb++] = L[i].roms;
+	nroms = nb;
 	for (int i = 0; i < C.nscan; i++)
 		bases[nb++] = C.scan[i];
 	for (int b = 0; b < nb; b++) {
@@ -1541,7 +1750,7 @@ static bool find_rom(const struct rominfo *r, char *path_out, size_t pn, char sh
 			DIR *d;
 			struct dirent *de;
 
-			if (s < 0 && b == 0)
+			if (s < 0 && b < nroms)
 				continue;       /* the games folder itself holds system folders, not ROMs */
 			if (s < 0)
 				cpy(dir, sizeof(dir), bases[b]);
@@ -2102,6 +2311,8 @@ int main(int argc, char **argv)
 	bool url_given = false, http_given = false;
 
 	cpy(C.roms, sizeof(C.roms), "/data/roms");
+	cpy(C.main_roms, sizeof(C.main_roms), "/data/roms");
+	cpy(C.media, sizeof(C.media), "/run/rsos/media");
 	cpy(C.state, sizeof(C.state), "/data/rsos/store");
 	cpy(C.pubkey, sizeof(C.pubkey), "/usr/share/rsos/store.pub");
 	cpy(C.url, sizeof(C.url), STORE_URL);
@@ -2113,6 +2324,10 @@ int main(int argc, char **argv)
 
 		if (v && !strcmp(a, "--roms")) {
 			cpy(C.roms, sizeof(C.roms), v), i++;
+		} else if (v && !strcmp(a, "--main")) {
+			cpy(C.main_roms, sizeof(C.main_roms), v), i++;
+		} else if (v && !strcmp(a, "--media")) {
+			cpy(C.media, sizeof(C.media), v), i++;
 		} else if (v && !strcmp(a, "--state")) {
 			cpy(C.state, sizeof(C.state), v), i++;
 		} else if (v && !strcmp(a, "--pubkey")) {
@@ -2154,6 +2369,13 @@ int main(int argc, char **argv)
 		snprintf(C.record, sizeof(C.record), "%s/installed.tsv", C.state);
 	else
 		snprintf(C.record, sizeof(C.record), "%s/.rsos-store/installed.tsv", C.roms);
+	libs_init();
+	libs_follow();
+	if (arg && nlib && (!strcmp(cmd, "get") || !strcmp(cmd, "install-port"))) {
+		char iv[64];
+
+		lib_installed(arg, iv, sizeof(iv), true);       /* an update goes where the game is */
+	}
 	signal(SIGTERM, on_term);
 	signal(SIGINT, on_term);
 	signal(SIGPIPE, SIG_IGN);

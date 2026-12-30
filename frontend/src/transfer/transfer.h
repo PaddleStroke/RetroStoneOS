@@ -234,6 +234,8 @@ struct transfer_plan {
 	int nunknown;
 
 	int skipped_names;             /* names that could not be made valid */
+	bool port_left;                /* something in roms/native could not be planned: a
+					* move then leaves the ports on the source, whole */
 
 	struct transfer_item *items;   /* private */
 	int nitems, cap;
@@ -350,7 +352,9 @@ struct transfer_import_opts {
 	 * because it differed and the run was not cancelled (then nothing is
 	 * deleted). Never gamelist.xml, never a link, never a file that is
 	 * its own copy (same device and inode); a folder with a file whose
-	 * bytes differ keeps all its files (.cue + .bin stay together).
+	 * bytes differ keeps all its files (.cue + .bin stay together), and
+	 * the ports (roms/native) move whole or not at all, with their hidden
+	 * folders and saves. The game store follows by itself (rsos-store).
 	 * false (default): a copy. */
 	bool move_games;
 	/* Differing files. "All" answers are remembered separately for saves

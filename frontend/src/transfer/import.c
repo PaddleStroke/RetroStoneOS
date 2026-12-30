@@ -19,7 +19,10 @@
  * imported too.
  *
  * Saves and states found next to the ROMs (RetroPie kept .srm/.state
- * there) go to /data/saves/<system>/ and /data/states/<system>/.
+ * there) go to /data/saves/<system>/ and /data/states/<system>/. Not in
+ * roms/native (Ports): a port is a program with a folder of its own, so
+ * everything in it stays together and keeps its place, hidden folders
+ * (sm64ex/.data), the saves the port writes and deep data folders too.
  *
  * Copy rules: identical files (same size and mtime within 2 s, or same
  * content) are skipped and counted as "already there". A file that exists
@@ -42,6 +45,7 @@
 
 #define RESERVE_BYTES (64ull << 20)   /* keep free on /data for saves/states */
 #define MAX_DEPTH 6
+#define PORT_DEPTH 24                 /* a port's own folders (roms/native) */
 #define TREE_DEPTH 4                  /* library search below the stick root */
 
 struct transfer_item {
@@ -55,11 +59,52 @@ struct transfer_item {
 	uint8_t kind;        /* enum transfer_kind */
 	uint8_t action;      /* enum transfer_action */
 	bool game;           /* a ROM that is a game (not gamelist.xml, media...) */
+	bool port;           /* a file of roms/native */
+	bool port_save;      /* ... that looks like a save: treated as one when it differs */
 };
 
 static bool savelike(enum transfer_kind k)
 {
 	return k == TRANSFER_SAVE || k == TRANSFER_STATE || k == TRANSFER_CONFIG;
+}
+
+static bool item_save(const struct transfer_item *it)
+{
+	return savelike((enum transfer_kind)it->kind) || it->port_save;
+}
+
+static bool is_port_system(const char *id)
+{
+	return id && !strcmp(id, "native");
+}
+
+/* Never part of a port: macOS's and Windows's droppings, our own temporary files. */
+static bool port_junk(const char *name)
+{
+	size_t l = strlen(name);
+
+	return (l > 10 && !strcmp(name + l - 10, ".rsos-part")) || !strcmp(name, ".") || !strcmp(name, "..") || !strncmp(name, "._", 2) ||
+	       !strcmp(name, ".DS_Store") || !strncmp(name, ".rsos-", 6) ||
+	       (name[0] != '.' && tr_is_junk(name));
+}
+
+/* A port's save by its name or its folder: default.sav, sm64_save_file.bin, Save/global.sav, saves/save_0.json */
+static bool port_save_name(const char *rel)
+{
+	const char *base = strrchr(rel, '/');
+
+	base = base ? base + 1 : rel;
+	return tr_is_save_name(base) || strcasestr(base, "save") || !strncasecmp(rel, "save/", 5) ||
+	       !strncasecmp(rel, "saves/", 6) || strcasestr(rel, "/save/") || strcasestr(rel, "/saves/");
+}
+
+/* transfer_name_sanitize() for a port's file: hidden names are allowed */
+static int port_name_sanitize(const char *in, char *out, size_t n)
+{
+	if (in[0] != '.')
+		return transfer_name_sanitize(in, out, n);
+	out[0] = '.';
+	return in[1] == '.' ? -EINVAL : transfer_name_sanitize(in + 1, out + 1, n - 1);
 }
 
 /* Files of a ROM folder that are not games: gamelist.xml, scraped media,
@@ -200,30 +245,42 @@ static int walk(struct transfer_plan *p, const char *src_dir, const char *dst_pr
 {
 	DIR *d;
 	struct dirent *de;
+	bool port = kind == TRANSFER_ROM && is_port_system(sys_id);
 	int r = 0;
 
-	if (depth > MAX_DEPTH)
+	if (depth > (port ? PORT_DEPTH : MAX_DEPTH)) {
+		p->port_left |= port;
 		return 0;
+	}
 	d = opendir(src_dir);
-	if (!d)
+	if (!d) {
+		p->port_left |= port;
 		return 0;
+	}
 	while ((de = readdir(d)) && r == 0) {
 		char src[TRANSFER_PATH_MAX], name[TR_NAME_SIZE], nrel[TRANSFER_PATH_MAX], dst[TRANSFER_PATH_MAX];
 		struct stat st;
 
-		if (tr_is_junk(de->d_name))
+		if (port ? port_junk(de->d_name) : tr_is_junk(de->d_name))
 			continue;
 		if (tr_snprintf(src, sizeof(src), "%s/%s", src_dir, de->d_name) < 0 ||
-		    lstat(src, &st) < 0)
+		    lstat(src, &st) < 0) {
+			p->port_left |= port;
 			continue;
-		if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode))
+		}
+		if (!S_ISDIR(st.st_mode) && !S_ISREG(st.st_mode)) {
+			p->port_left |= port;
 			continue;                        /* no symlinks, devices... */
-		if (transfer_name_sanitize(de->d_name, name, sizeof(name)) < 0) {
+		}
+		if ((port ? port_name_sanitize(de->d_name, name, sizeof(name)) :
+			    transfer_name_sanitize(de->d_name, name, sizeof(name))) < 0) {
 			p->skipped_names++;
+			p->port_left |= port;
 			continue;
 		}
 		if (tr_snprintf(nrel, sizeof(nrel), "%s%s%s", rel, rel[0] ? "/" : "", name) < 0) {
 			p->skipped_names++;
+			p->port_left |= port;
 			continue;
 		}
 		if (S_ISDIR(st.st_mode)) {
@@ -232,7 +289,24 @@ static int walk(struct transfer_plan *p, const char *src_dir, const char *dst_pr
 		}
 		if (savelike(kind) && strlen(name) > 4 && tr_str_ieq(name + strlen(name) - 4, ".bak"))
 			continue;                        /* a backup's safety copies stay there */
-		if (kind == TRANSFER_ROM && tr_is_save_name(name)) {
+		if (port) {
+			/* every component was checked on the way down */
+			if (tr_snprintf(dst, sizeof(dst), "%s/%s", dst_prefix, nrel) < 0) {
+				p->skipped_names++;
+				p->port_left = true;
+				continue;
+			}
+			r = add_item(p, src, dst, &st, kind, sys);
+			if (r == 0) {
+				struct transfer_item *it = &p->items[p->nitems - 1];
+				size_t l = strlen(name);
+
+				/* the launcher is the game, the rest is its data */
+				it->game = depth == 0 && l > 3 && tr_str_ieq(name + l - 3, ".sh");
+				it->port = true;
+				it->port_save = port_save_name(nrel);
+			}
+		} else if (kind == TRANSFER_ROM && tr_is_save_name(name)) {
 			if (tr_snprintf(dst, sizeof(dst), "saves/%s/%s", sys_id, name) == 0)
 				r = add_item(p, src, dst, &st, TRANSFER_SAVE, sys);
 		} else if (kind == TRANSFER_ROM && tr_is_state_name(name)) {
@@ -369,7 +443,7 @@ static void classify(struct transfer_plan *p, struct transfer_item *it)
 	b = open(it->src, O_RDONLY | O_CLOEXEC);
 	if (a < 0 || b < 0)
 		same = -EIO;
-	else if (save && it->size <= (16u << 20))
+	else if (item_save(it) && it->size <= (16u << 20))
 		same = tr_same_content(a, b);
 	else
 		same = tr_same_sampled(a, b, it->size);
@@ -1088,7 +1162,7 @@ static bool fatal_errno(int e)
 static int decide(struct run *r, const struct transfer_item *it, const struct stat *dst,
 		  volatile int *cancel)
 {
-	bool save = savelike(it->kind);
+	bool save = item_save(it);
 	enum transfer_dup *pol = save ? &r->dup_saves : &r->dup_files;
 	struct transfer_question q;
 	enum transfer_answer a;
@@ -1192,7 +1266,7 @@ static int copy_item(int rootfd, struct transfer_item *it, struct run *r, volati
 			if (e == 0) {
 				r->pr->bytes_done += it->size;
 				r->pr->kept++;
-				if (savelike(it->kind))
+				if (item_save(it))
 					r->pr->conflicts_kept++;
 			}
 			goto out;
@@ -1215,7 +1289,7 @@ static int copy_item(int rootfd, struct transfer_item *it, struct run *r, volati
 		r->pr->bytes_done = before;
 		goto out;
 	}
-	e = tr_copier_commit(&r->cp, &sink, it->mtime_s, it->mtime_ns, have_dst && savelike(it->kind));
+	e = tr_copier_commit(&r->cp, &sink, it->mtime_s, it->mtime_ns, have_dst && item_save(it));
 	if (e == 0) {
 		e = 1;
 		if (have_dst)
@@ -1239,6 +1313,7 @@ out:
  * with its copy on the destination */
 struct move_ent {
 	char *src, *dst;
+	bool port;
 };
 
 struct move_list {
@@ -1250,6 +1325,7 @@ struct move_list {
 	 * ends up split over two drives */
 	char **held;
 	int nheld, capheld;
+	bool hold_ports;                    /* a port's file stays: so do all of roms/native */
 	bool broken;                        /* out of memory: nothing is deleted */
 };
 
@@ -1262,7 +1338,7 @@ static bool move_never(const char *src)
 	return !strcasecmp(b ? b + 1 : src, "gamelist.xml");
 }
 
-static void move_add(struct move_list *m, const char *src, const char *root, const char *rel)
+static void move_add(struct move_list *m, const char *src, const char *root, const char *rel, bool port)
 {
 	char dst[TRANSFER_PATH_MAX * 2];
 
@@ -1282,6 +1358,7 @@ static void move_add(struct move_list *m, const char *src, const char *root, con
 	snprintf(dst, sizeof(dst), "%s/%s", root, rel);
 	m->v[m->n].src = strdup(src);
 	m->v[m->n].dst = strdup(dst);
+	m->v[m->n].port = port;
 	if (!m->v[m->n].src || !m->v[m->n].dst) {
 		free(m->v[m->n].src);
 		free(m->v[m->n].dst);
@@ -1344,6 +1421,22 @@ static int move_unlink(const struct move_ent *e)
 	if (ss.st_dev == ds.st_dev && ss.st_ino == ds.st_ino)
 		return -EEXIST;
 	return unlink(e->src) == 0 ? 0 : -errno;
+}
+
+/* The folders a moved port leaves empty go too, up to roms/native itself. */
+static void move_prune(const char *src)
+{
+	char d[TRANSFER_PATH_MAX], *sl;
+
+	tr_strlcpy(d, src, sizeof(d));
+	while ((sl = strrchr(d, '/')) && sl != d) {
+		const char *b;
+
+		*sl = 0;
+		b = strrchr(d, '/');
+		if (!b || tr_str_ieq(b + 1, "native") || tr_str_ieq(b + 1, "nativegames") || rmdir(d) < 0)
+			break;
+	}
 }
 
 /* src and <root>/<rel> hold the same bytes (move_games, an item the plan
@@ -1466,10 +1559,12 @@ static int run_import(struct transfer_plan *p, const struct transfer_import_opts
 			/* "the same" was decided from the size and the date: before the
 			 * source may go, the bytes must be the same too */
 			if (o->move_games && it->kind == TRANSFER_ROM) {
-				if (same_bytes(it->src, p->dst_root, it->dst))
-					move_add(&mv, it->src, p->dst_root, it->dst);
-				else
+				if (same_bytes(it->src, p->dst_root, it->dst)) {
+					move_add(&mv, it->src, p->dst_root, it->dst, it->port);
+				} else {
 					move_hold(&mv, it->src);
+					mv.hold_ports |= it->port;
+				}
 			}
 		} else if ((e = copy_item(rootfd, it, r, cancel)) >= 0) {
 			if (e == 1)
@@ -1478,7 +1573,7 @@ static int run_import(struct transfer_plan *p, const struct transfer_import_opts
 			 * because it differed: the kept counter did not move) */
 			if (o->move_games && it->kind == TRANSFER_ROM) {
 				if (pr->kept == kept_before)
-					move_add(&mv, it->src, p->dst_root, it->dst);
+					move_add(&mv, it->src, p->dst_root, it->dst, it->port);
 				else
 					move_hold(&mv, it->src);
 			}
@@ -1534,10 +1629,16 @@ done:
 			tr_log("import: move refused, the source is the destination (%s)", p->src_root);
 		} else {
 			for (int i = 0; i < mv.n; i++) {
-				int e = move_is_held(&mv, mv.v[i].src) ? -EBUSY : move_unlink(&mv.v[i]);
+				/* a port is one piece: a file of it that could not be
+				 * planned or that differs keeps them all */
+				bool held = mv.v[i].port ? mv.hold_ports || p->port_left :
+					    move_is_held(&mv, mv.v[i].src);
+				int e = held ? -EBUSY : move_unlink(&mv.v[i]);
 
 				if (e == 0) {
 					pr->moved++;
+					if (mv.v[i].port)
+						move_prune(mv.v[i].src);
 				} else {
 					pr->move_held++;
 					tr_log("import: move: %s stays: %s", mv.v[i].src,

@@ -322,6 +322,55 @@ done
 check "nothing escaped" "[ ! -e $W/evil.txt ] && [ ! -e /tmp/evil.txt ] && [ ! -e $W/roms/snes/big.bin ] && [ ! -e $W/roms/snes/ln ]"
 check "staging cleaned" "[ -z \"\$(ls -A $W/roms | grep '^\\.store')\" ]"
 
+# --- the console's other drives: a game moved to one (Move games between drives) is followed
+M=$W/con
+mkdir -p "$M/data/roms/n64" "$M/data/state" "$M/media/m2/roms/n64" "$M/media/emmc/roms" "$W/out2"
+SM="$ST --allow-http --pubkey $W/store.pub --url $BASE/con.json --state $M/data/state --main $M/data/roms --media $M/media"
+python3 - <<'EOF'
+import hashlib, json, os
+W, PORT = os.environ["W"], os.environ["PORT"]
+def f(p): return open(f"{W}/e/{p}", "rb").read()
+def e(id, ver, payload, **kw):
+    d = f(payload)
+    open(f"{W}/out/files/con-{payload}", "wb").write(d)
+    r = dict(id=id, name=id, system="native", version=ver, author="a", license="x", source="x", desc="d", kind="port",
+             size=len(d), unpacked=len(d) * 4 + 100000, sha256=hashlib.sha256(d).hexdigest(),
+             url=f"http://127.0.0.1:{PORT}/files/con-{payload}")
+    r.update(kw)
+    return r
+rom = dict(sha1=[open(f"{W}/rom.sha1").read().strip()], name="Game", system=["n64"], mode="copy", dest="copygame",
+           copy_as="rom.z64", output=["rom.z64"], need_ram_mb=1, need_disk_mb=1, est_min=1)
+for n, v in (("con", "1.0"), ("con2", "2.0")):
+    json.dump({"format": 1, "entries": [e("cport", v, "copy-port.tar", launcher="Copy Game.sh", arch="armhf", rom=rom)]},
+              open(f"{W}/out/{n}.json", "w"))
+EOF
+for n in con con2; do "$MK" signfile -s "$W/store.key" -o "$W/out/$n.json.sig" "$W/out/$n.json" > /dev/null; done
+cp "$W/game.z64" "$M/media/m2/roms/n64/"
+OUT=$($SM --roms $M/data/roms find-rom cport)
+check "drives: a ROM on another drive is found" "echo \"\$OUT\" | grep -q 'media/m2/roms/n64/game.z64'"
+OUT=$($SM --roms $M/data/roms install-port cport)
+check "drives: port installed on the first" "[ -f '$M/data/roms/native/Copy Game.sh' ] && [ -f $M/data/roms/native/copygame/rom.z64 ]"
+cp -r "$M/data/roms/native" "$M/media/m2/roms/"
+$SM --roms $M/data/roms list > /dev/null 2>&1
+check "drives: on both: the record stays" "grep -q cport $M/data/state/installed.tsv && [ ! -e $M/media/m2/roms/.rsos-store/installed.tsv ]"
+echo save > "$M/media/m2/roms/native/copygame/game.sav"
+rm -r "$W/con/data/roms/native"
+OUT=$($SM --roms $M/data/roms list 2> /dev/null)
+check "drives: moved: still installed" "echo \"\$OUT\" | grep -q 'id=cport.*installed=1.0.update=0'"
+check "drives: moved: the record followed" "grep -q cport $M/media/m2/roms/.rsos-store/installed.tsv && ! grep -q cport $M/data/state/installed.tsv"
+SM2=$(echo "$SM" | sed 's/con.json/con2.json/')
+OUT=$($SM2 --roms $M/data/roms list 2> /dev/null)
+check "drives: moved: an update is offered" "echo \"\$OUT\" | grep -q 'id=cport.*installed=1.0.update=1'"
+$SM2 --roms $M/data/roms install-port cport > /dev/null 2>&1
+check "drives: the update goes where the game is, the save stays" "grep -q '^cport.2.0' $M/media/m2/roms/.rsos-store/installed.tsv && [ ! -e $M/data/roms/native/copygame ] && [ -f $M/media/m2/roms/native/copygame/game.sav ]"
+mv "$M/media/m2" "$M/unplugged"
+$SM2 --roms $M/data/roms list > /dev/null 2>&1
+mv "$M/unplugged" "$M/media/m2"
+OUT=$($SM2 --roms $M/data/roms installed)
+check "drives: a drive unplugged and back changes nothing" "echo \"\$OUT\" | grep -q 'id=cport.version=2.0'"
+$SM2 --roms $M/media/m2/roms remove-path "$M/media/m2/roms/native/Copy Game.sh" > /dev/null
+check "drives: Delete removes the whole port there, not its save" "[ ! -e '$M/media/m2/roms/native/Copy Game.sh' ] && [ ! -e $M/media/m2/roms/native/copygame/rom.z64 ] && [ -f $M/media/m2/roms/native/copygame/game.sav ]"
+
 # offline: the last verified catalog (state) is used
 kill $SRV 2> /dev/null
 sleep 1

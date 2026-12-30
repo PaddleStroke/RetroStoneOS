@@ -44,6 +44,8 @@ A program that the exFAT partition does not mark executable can be started throu
   follows: SDL's ALSA backend plays on the HDMI sound card while the game is on HDMI and on the speaker otherwise
   (a device the game chose itself, or `AUDIODEV`, is left alone). With Bluetooth headphones connected when the game
   starts, the menu sets `AUDIODEV=plug:bluealsa` and it plays to them (docs/bluetooth-audio.md).
+* **Settings > Storage > Move games between drives** moves the ports whole: hidden folders, saves and all, or none of
+  them when something cannot be moved. The game store finds what it installed on the other drive.
 * `HOME=/data/rsos/native-home` (the root file system is read-only), with `XDG_CONFIG_HOME` and
   `XDG_DATA_HOME` under it. A game that saves next to itself (its working directory) keeps its saves on the card.
 * `RSOS_GAME_DIR` (the script's folder) and `RSOS_LANG` (the menu's language, e.g. `en`).
