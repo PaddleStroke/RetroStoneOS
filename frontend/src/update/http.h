@@ -32,6 +32,7 @@ struct http_resp {
 	int64_t length;               /* body bytes announced, -1 unknown */
 	int64_t range_start;          /* 206: offset of the first byte, else 0 */
 	int64_t total;                /* the whole resource's size when known, else -1 */
+	int retry_after;              /* 429, 503: "Retry-After: <seconds>", else 0 */
 	char url[2048];               /* the final URL (after redirects) */
 };
 

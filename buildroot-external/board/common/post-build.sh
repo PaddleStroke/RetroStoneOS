@@ -142,6 +142,8 @@ mkdir -p "$TARGET/usr/share/rsos"
 	for s in $EXTRA_ROM_FOLDERS; do
 		echo "$s"
 	done
+	# the Movies section (docs/movies.md)
+	[ ! -f "$TARGET/usr/bin/rsos-video" ] || echo movies
 } | sort -u > "$TARGET/usr/share/rsos/rom-folders"
 
 # --- README.txt of the data partition (seed image and first boot). Normally

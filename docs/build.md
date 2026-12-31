@@ -300,7 +300,8 @@ first boot). Only on the long paths (conversion, resume, check, repair):
 The `roms/<system>` folder list is generated at build time by `post-build.sh`
 into `/usr/share/rsos/rom-folders`: every system in the `systems =` line of the
 `[core]` section of `/usr/share/rsos/cores/*.ini`, plus `atari2600` and
-`pcengine`. The same list is used for the seed.
+`pcengine`, and `movies` when the video player is in the image
+([movies.md](movies.md)). The same list is used for the seed.
 
 **Test**: `board/retrostone2/tests/data-partition-test.sh` (root, in WSL, after
 a build) writes `sdcard.img` to fake 2 GiB and 1 GiB cards on loop devices and

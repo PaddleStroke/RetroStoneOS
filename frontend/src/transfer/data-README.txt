@@ -19,6 +19,7 @@ Where things go
       arcade   (MAME 2003-Plus = MAME 0.78 romsets, .zip)
       fbneo    (FinalBurn Neo romsets, .zip)
       neogeo   (FinalBurn Neo romsets + neogeo.zip)
+      movies   (films and videos: H.264 up to 1080p plays best)
     Sub-folders are fine (for example one folder per multi-disc game).
     Zipped cartridge games (.zip) work. Disc games: .cue + .bin, .chd, .pbp,
     .m3u for multi-disc.

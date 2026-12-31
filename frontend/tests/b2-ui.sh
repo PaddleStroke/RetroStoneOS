@@ -192,7 +192,7 @@ done
 (cd "$W/data/saves/nes" && printf x > "super mario bros.rtc" && printf x > "Super Mario Bros_save.adf" &&
 	mkdir "Super Mario Bros" && printf x > "Super Mario Bros/prbmsav0.dsg")
 # ENTER: Rename is the 3rd item from the end (then Play time, File)
-pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up expect:|Rename_this_game a wait:300 \
+pv "a wait:500 expect:game=Super_Mario_Bros select wait:300 up up up up expect:|Rename_this_game a wait:300 \
 	type:Mario_1 start wait:500"
 t "renamed" [ -f "$W/data/roms/nes/Mario 1.nes" ]
 t "its save, backup, states and cover followed" sh -c "cd '$W/data' && for f in 'saves/nes/Mario 1.srm' \
@@ -213,7 +213,7 @@ echo "b2-ui: Rename this game: the Amiga's save disks follow (Game_save.adf, Gam
 rm -rf "$W/data/roms/nes/"* "$W/data/saves/nes/"*
 S=$W/data/saves/nes
 ren() { # ren NAME: the only game of the list gets this name
-	pv "a wait:500 select wait:300 up up up expect:|Rename_this_game a wait:300 type:$1 start wait:500"
+	pv "a wait:500 select wait:300 up up up up expect:|Rename_this_game a wait:300 type:$1 start wait:500"
 }
 printf 'NES' > "$W/data/roms/nes/Turrican.nes"
 for f in Turrican_save.adf "Turrican - Disk2_save.adf" "Turrican II_save.adf"; do printf '%s' "$f" > "$S/$f"; done
@@ -266,6 +266,22 @@ ren Zelda_II
 t "a state cannot follow: not renamed, the others back" sh -c "cd '$W/data' && [ -e roms/nes/Zelda.nes ] && \
 	[ -e saves/nes/Zelda.srm ] && [ -e states/nes/Zelda.state1 ] && [ -e 'states/nes/$x' ]"
 
+echo "b2-ui: Group multi-disc games: only complete sets, numbered from 1"
+P=$W/discs
+mkdir -p "$P/data/roms/psx" "$P/data/rsos" "$P/usr/share/rsos/cores"
+printf '[core]\nid = c_psx\nsystems = psx\nextensions = cue,m3u\n' > "$P/usr/share/rsos/cores/c_psx.ini"
+for g in "Long Game (USA) (Disc 1)" "Long Game (USA) (Disc 2)" "Word Game CD1" "Word Game CD2" "Word Game CD3" \
+	"Demo Disc 1" "Demo Disc 2" "Demo Disc 7" "Late Game (Disc 2)" "Late Game (Disc 3)" \
+	"Part Game (Disc 1 of 3)" "Part Game (Disc 2 of 3)" "Whole Game (Disc 1 of 2)" "Whole Game (Disc 2 of 2)" \
+	"Zero Disc 0" "Zero Disc 1" "Single (Disc 1)"; do
+	printf 'x' > "$P/data/roms/psx/$g.cue"
+done
+"$UIP" --root "$P" --quiet --keys "start down down down down a wait:300 expect:menu:Game_lists up \
+	expect:|Group_multi-disc_games a wait:800 expect:dialog:3_multi-disc_games_grouped" > "$P/pv.out" 2>&1
+t "three games grouped" sh -c "! grep 'EXPECT FAILED' '$P/pv.out'"
+t "the right ones" [ "$(cd "$P/data/roms/psx" && ls ./*.m3u | tr '\n' '|')" = \
+	"./Long Game (USA).m3u|./Whole Game.m3u|./Word Game.m3u|" ]
+t "their discs in order" [ "$(tr '\n' '|' < "$P/data/roms/psx/Word Game.m3u")" = "Word Game CD1.cue|Word Game CD2.cue|Word Game CD3.cue|" ]
 echo "b2-ui: Ports: the core for the whole system is Doom's or Cave Story's, not one of the list"
 P=$W/ports
 mkdir -p "$P/data/roms/doom" "$P/data/rsos" "$P/usr/share/rsos/cores"

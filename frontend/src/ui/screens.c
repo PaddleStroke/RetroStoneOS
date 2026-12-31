@@ -50,6 +50,7 @@ enum {
 enum {
 	ID_SEARCHALL = 400, ID_RESUMEBOOT, ID_FFSPEED, ID_SHOWHIDDEN, ID_SORT, ID_RUMBLE,
 	ID_GSCALE = 410, ID_GCPU, ID_GSEARCH, ID_GHIDE, ID_GDELETE, ID_GPLAYTIME, ID_GRENAME,
+	ID_GCOVER = 470, ID_COVERKIND, ID_COVERPICK, ID_GFILMS,
 	ID_WSCAN = 420, ID_WOTHER, ID_WNONE, ID_WNET0 = 430,
 };
 
@@ -1544,7 +1545,7 @@ void screens_job_done(struct ui *ui, const struct hw_job_result *r)
 		smb_job_done(ui, r);
 		return;
 	}
-	if (r->tag == UI_JOB_STORAGE || r->tag == UI_JOB_STORAGE_TASK) {
+	if (r->tag == UI_JOB_STORAGE || r->tag == UI_JOB_STORAGE_TASK || r->tag == UI_JOB_COVERPICK) {
 		storage_job_done(ui, r);
 		return;
 	}
@@ -1623,6 +1624,11 @@ static const char *const g_sort_modes[] = { "name", "playtime", "lastplayed" };
  * played first (play time), the most recently played first */
 static const char *const g_sort_labels[] = { N_("Name"), N_("Most played"), N_("Recently played") };
 
+static const char *const g_coverkind_keys[] = { "titles", "boxarts" };
+/* TRANSLATORS: Settings > Game lists > Picture style: the game's title screen
+ * (like the RetroStone games), or the picture of its box */
+static const char *const g_coverkind_labels[] = { N_("Title screen"), N_("Box art") };
+
 static void lists_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir)
 {
 	(void)m;
@@ -1653,6 +1659,14 @@ static void lists_item(struct ui *ui, struct menu *m, struct menu_item *it, int 
 		if (dir == 0)
 			covers_start(ui);
 		break;
+	case ID_COVERKIND:
+		save_setting(ui, "covers_kind", g_coverkind_keys[it->val], false);
+		covers_restyle(ui);
+		break;
+	case ID_COVERPICK:
+		if (dir == 0)
+			covers_missing_open(ui);
+		break;
 	case ID_DISCS:
 		if (dir == 0)
 			discs_group(ui);
@@ -1677,8 +1691,14 @@ static void open_lists(struct ui *ui)
 	it = menu_add(m, MI_TOGGLE, ID_SHOWHIDDEN, _("Show hidden games"));
 	it->on = settings_get_bool(ui->settings, "show_hidden", false);
 	menu_add(m, MI_ACTION, ID_REFRESH, _("Refresh game lists"));
-	/* TRANSLATORS: Settings > Game lists: box pictures from the libretro thumbnail server */
+	/* TRANSLATORS: Settings > Game lists: pictures from the libretro thumbnail server */
 	menu_add(m, MI_ACTION, ID_COVERS, _("Download game covers"));
+	/* TRANSLATORS: Settings > Game lists: which pictures Download game covers gets */
+	it = menu_add(m, MI_CHOICE, ID_COVERKIND, _("Picture style"));
+	set_choices(it, g_coverkind_labels, 2,
+		    index_of(g_coverkind_keys, 2, settings_get(ui->settings, "covers_kind", "boxarts")));
+	/* TRANSLATORS: Settings > Game lists: pick a picture for each game that has none */
+	menu_add(m, MI_ACTION, ID_COVERPICK, _("Choose missing covers"));
 	/* TRANSLATORS: Settings > Game lists: one entry per multi-disc game (.m3u playlists) */
 	menu_add(m, MI_ACTION, ID_DISCS, _("Group multi-disc games"));
 	m->on_item = lists_item;
@@ -3388,7 +3408,8 @@ static void rename_done(struct ui *ui, const char *text, bool ok, void *user)
 		const char *const buttons[] = { _("SEARCH"), _("NO"), NULL };
 
 		/* TRANSLATORS: after Rename this game */
-		dialog_open(ui, _("Look for a cover with the new name now?"), buttons, rename_cover_answer, NULL);
+		dialog_open(ui, systems_is_movies(g_ren.esys) ? _("Look for a poster with the new name now?") :
+			    _("Look for a cover with the new name now?"), buttons, rename_cover_answer, NULL);
 	}
 }
 
@@ -3476,6 +3497,29 @@ static void game_item(struct ui *ui, struct menu *m, struct menu_item *it, int d
 		if (!dir)
 			game_rename_ask(ui, g);
 		break;
+	case ID_GCOVER:
+		if (!dir) {
+			char sys[32], root[1024], path[1024], name[96];
+			size_t lp = strlen(g->path), lr = strlen(g->rel);
+
+			if (lr + 1 >= lp)
+				break;
+			/* copies: the options menu (and g) goes first, the lists may
+			 * be reloaded once a picture is chosen */
+			strlcpy_(sys, systems_effective(g->system, g->path), sizeof(sys));
+			snprintf(root, sizeof(root), "%.*s", (int)(lp - lr - 1), g->path);
+			strlcpy_(path, g->path, sizeof(path));
+			strlcpy_(name, g->name ? g->name : g->rel, sizeof(name));
+			ui_pop(ui);
+			cover_choose(ui, sys, root, path, name);
+		}
+		return;
+	case ID_GFILMS:
+		if (!dir) {
+			ui_pop(ui);           /* frees m: the lists are loaded again later */
+			covers_start_films(ui);
+		}
+		return;
 	case ID_GDELETE:
 		if (dir == 0)
 			game_delete_ask(ui, g);
@@ -3495,6 +3539,7 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 	const char *system = systems_effective(g->system, g->path);
 	const struct sysdef *sd = systems_find(system);
 	struct game_ref *ref = xcalloc(1, sizeof(*ref));
+	bool film = systems_is_movies(g->system);
 
 	strlcpy_(ref->system, g->system, sizeof(ref->system));
 	strlcpy_(ref->path, g->path, sizeof(ref->path));
@@ -3513,6 +3558,9 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 		it = menu_add(m, MI_ACTION, ID_GSEARCH, _("Search this list"));
 		strlcpy_(it->value, q, sizeof(it->value));
 	}
+	/* a film has no emulator: no core, scaling or CPU profile */
+	if (film)
+		goto common;
 	/* core choices: [0] = inherit */
 	snprintf(key, sizeof(key), "core.%s", system);
 	sys_core = settings_get(ui->settings, key, "");
@@ -3591,20 +3639,29 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 		it = menu_add(m, MI_CHOICE, ID_GCPU, _("CPU profile"));
 		set_choices(it, labels2, 3, sel);
 	}
+common:
 	/* TRANSLATORS: start the game */
 	menu_add(m, MI_ACTION, ID_LAUNCH, _("Launch"));
 	/* TRANSLATORS: game options: take the game out of the lists (Settings >
 	 * Game lists > Show hidden games brings it back) */
-	it = menu_add(m, MI_TOGGLE, ID_GHIDE, _("Hide this game"));
+	it = menu_add(m, MI_TOGGLE, ID_GHIDE, film ? _("Hide this video") : _("Hide this game"));
 	it->on = g->hidden;
 	/* not for a game of a read-only folder of the system (the RetroStone VC
 	 * games): it is part of the system, hiding it is the way */
 	if (!game_is_builtin(ui, g))
 		/* TRANSLATORS: game options: delete the game's file from the SD card (asks first) */
-		menu_add(m, MI_ACTION, ID_GDELETE, _("Delete this game"));
+		menu_add(m, MI_ACTION, ID_GDELETE, film ? _("Delete this video") : _("Delete this game"));
 	if (!game_is_builtin(ui, g))
 		/* TRANSLATORS: game options: change the game's file name (covers are found by it) */
-		menu_add(m, MI_ACTION, ID_GRENAME, _("Rename this game"));
+		menu_add(m, MI_ACTION, ID_GRENAME, film ? _("Rename this video") : _("Rename this game"));
+	/* a picture of the game's own (gamelist.xml) is not replaced */
+	if (!game_is_builtin(ui, g) &&
+	    (!g->image || strstr(g->image, "/media/covers/")))
+		/* TRANSLATORS: game options: pick this game's picture from the cover server, or your own */
+		menu_add(m, MI_ACTION, ID_GCOVER, film ? _("Poster and description") : _("Choose cover"));
+	if (film)
+		/* TRANSLATORS: a video's options: download them for every video that has none */
+		menu_add(m, MI_ACTION, ID_GFILMS, _("Get all posters and descriptions"));
 	/* TRANSLATORS: game options: the time spent playing this game */
 	it = menu_add(m, MI_INFO, ID_GPLAYTIME, _("Play time"));
 	ui_format_playtime(g->playtime, it->value, sizeof(it->value));

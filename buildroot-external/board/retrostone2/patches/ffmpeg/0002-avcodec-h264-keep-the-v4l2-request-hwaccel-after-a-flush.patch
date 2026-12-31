@@ -1,0 +1,34 @@
+From: RetroStoneOS <noreply@8bcraft.com>
+Subject: [PATCH] avcodec/h264: keep the V4L2 request hwaccel after a flush
+
+h264_decode_flush() marks the context as not initialised, so the first
+picture after a seek asks for the pixel format again. For the V4L2 request
+hwaccel this closes the video node and opens it anew, and reserves a whole
+set of pictures (3 MB each at 1080p) while the old ones are still queued or
+shown. A few seeks in a row do not fit in the 96 MB of contiguous memory of
+the RetroStone2: the hwaccel fails and the film goes on in software.
+The stream is the same: keep the hwaccel and its buffers. Another picture
+size, bit depth or chroma format still starts it anew.
+---
+--- a/libavcodec/h264_slice.c
++++ b/libavcodec/h264_slice.c
+@@ -1129,6 +1129,10 @@
+ 
+     if (!h->context_initialized || must_reinit || needs_reinit) {
+         int flush_changes = h->context_initialized;
++        /* The same stream after a flush (a seek): the V4L2 request hwaccel
++         * and its buffers are kept. */
++        int keep_hwaccel = !h->context_initialized && !must_reinit && !needs_reinit &&
++                           h->avctx->hwaccel && h->avctx->pix_fmt == AV_PIX_FMT_DRM_PRIME;
+         h->context_initialized = 0;
+         if (sl != h->slice_ctx) {
+             av_log(h->avctx, AV_LOG_ERROR,
+@@ -1145,7 +1149,7 @@
+         if (flush_changes)
+             ff_h264_flush_change(h);
+ 
+-        if ((ret = get_pixel_format(h, 1)) < 0)
++        if ((ret = get_pixel_format(h, !keep_hwaccel)) < 0)
+             return ret;
+         h->avctx->pix_fmt = ret;
+ 
