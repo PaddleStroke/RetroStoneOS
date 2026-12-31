@@ -214,9 +214,13 @@ int host_launch(const char *core_path, const char *rom_path, const char *system,
  * NULL-terminated) added to this process's environment. Output appended to
  * log_path. idle() runs every ~100 ms, and at once when wake_fd can be read
  * (idle() reads it; -1 = none); true kills the group (SIGKILL).
+ * The script may be gone before its game (one that does not end with "exec":
+ * SIGTERM to the group ends the shell at once): what is left of the group is
+ * asked to end and gets HOST_NATIVE_GRACE_MS to save, then SIGKILL.
  * No status pipe, no save states: *exit_code = the exit status, or 128 +
  * the signal. Returns 0, or -errno if fork/exec failed.
  */
+#define HOST_NATIVE_GRACE_MS 8000
 int host_launch_native(const char *script, const char *cwd, const char *const *env,
 		       const char *log_path, bool (*idle)(void *), void *user, int wake_fd, int *exit_code);
 

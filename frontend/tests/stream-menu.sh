@@ -25,6 +25,8 @@ menu() {
 calls() { grep -c "^$1" "$D/fake/calls.log"; }
 
 WITHOUT=--movies menu without "wait:800 right wait:900 a wait:600 expect:list:nes"
+# Left and Right in a game list step over Steam, which has none
+menu lists "wait:800 a wait:900 expect:list:movies right wait:900 expect:list:nes left wait:900 expect:list:movies"
 menu list "$OPEN expect:menu:Steam|Living_Room down expect:|Old_Laptop down expect:|GAMING-PC down expect:|Living_Room \
 	b sleep:500 wait:300 expect:carousel"
 [ "$(calls 'watch FILE')" = 1 ] || fail "the search was started $(calls 'watch FILE') times"

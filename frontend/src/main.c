@@ -1437,7 +1437,7 @@ static void pw_shutdown(enum power_reason why, void *user)
 	if (M.ui)
 		ui_power_event(M.ui, why == POWER_REASON_REBOOT ? UI_PWR_REBOOT : UI_PWR_SHUTDOWN);
 	if (M.in_game && M.native && c > 0) {
-		/* no save state: the game saves on its own (sm64: at each star);
+		/* no save state: the game saves on its own;
 		 * SIGCONT in case it was asleep */
 		kill(-c, SIGTERM);
 		kill(-c, SIGCONT);
@@ -1940,16 +1940,16 @@ static bool launch_idle(void *user)
 	if (M.video)
 		video_buttons(!M.power_ok || power_get_mode() == POWER_MODE_NORMAL, c);
 	/* Hang kill switch: the game quits on Select+Start at once; if it is
-	 * still there after HANG_KILL_MS of holding them, it is stuck. */
+	 * still there after HANG_KILL_MS of holding them, it is stuck. A pad
+	 * without Select (an N64 pad) holds Z+Start instead. */
 	if (M.in) {
-		const uint16_t combo = (1u << IN_SELECT) | (1u << IN_START);
 		bool awake = !M.power_ok || power_get_mode() == POWER_MODE_NORMAL;
 
 		if (!M.video)
 			input_drain();
 		if (awake)
 			pads_activity(true);
-		if (awake && (input_any_buttons(M.in) & combo) == combo) {
+		if (awake && input_quit_combo_held(M.in)) {
 			if (!M.combo_since) {
 				M.combo_since = t;
 			} else if (M.native && !M.term_sent_at && c > 0 && t - M.combo_since >= NATIVE_QUIT_MS) {

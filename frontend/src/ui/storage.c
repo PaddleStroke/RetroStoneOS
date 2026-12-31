@@ -164,11 +164,11 @@ static bool has_overlay(const char *name)
 	return false;
 }
 
-/* Settings > Game lists > Picture style: "titles" (title screens, 4:3, like
- * the RetroStone games' pictures) or "boxarts" */
+/* Settings > Game lists > Picture style: "boxarts" (the default) or "titles"
+ * (title screens, 4:3, like the RetroStone games' pictures) */
 static const char *covers_kind(struct ui *ui)
 {
-	return strcmp(settings_get(ui->settings, "covers_kind", "titles"), "boxarts") ? "titles" : "boxarts";
+	return strcmp(settings_get(ui->settings, "covers_kind", "boxarts"), "titles") ? "boxarts" : "titles";
 }
 
 static bool booted_from_emmc(void)
@@ -1329,7 +1329,8 @@ static void covers_confirm(struct ui *ui, int choice, void *user)
 }
 
 /* The request of the cover task: the games without a picture, and with
- * replace also those whose picture is a download (a .jpg in media/covers;
+ * replace also those whose picture may be a download (a .jpg in media/covers:
+ * rsos-covers looks into it and leaves the player's own and the chosen ones;
  * a .png there is the player's own); the videos without a poster, a
  * description or a length (they have no picture style: not with replace). films_only:
  * just those. The count of all of them, -1 if it cannot be written. */
@@ -1405,7 +1406,7 @@ void covers_restyle(struct ui *ui)
 	S.covers_films = false;
 	/* TRANSLATORS: Settings > Game lists > Picture style was changed */
 	dialog_select(dialog_open(ui, _("Download the pictures of your games again in this style? Pictures you "
-					"added yourself stay."), buttons, restyle_confirm, NULL), 0);
+					"added or chose yourself stay."), buttons, restyle_confirm, NULL), 0);
 }
 
 static void covers_ask(struct ui *ui, bool films_only)
@@ -1459,7 +1460,9 @@ static void covers_ask(struct ui *ui, bool films_only)
 			snprintf(t, sizeof(t), _("Download pictures for %d games (%d systems) from the libretro thumbnail "
 						 "server, as RetroArch does (style: %s)? Games that already have a "
 						 "picture keep it. This can take a few minutes."), n - nfilms,
-				 nsys - (nfilms > 0), strcmp(covers_kind(ui), "titles") ? _("box art") : _("title screen"));
+				 nsys - (nfilms > 0),
+				 /* TRANSLATORS: a picture style, in a sentence and after a name in Choose cover */
+				 strcmp(covers_kind(ui), "titles") ? _("box art") : _("title screen"));
 		if (nfilms && !S.covers_films) {
 			size_t l = strlen(t);
 
@@ -1486,7 +1489,7 @@ struct disc {
 	char key[1024];              /* folder + name without "(Disc N)" */
 	char file[256];              /* the disc's file name */
 	char base[256];              /* the .m3u's name, without .m3u */
-	int num;
+	int num, of;                 /* "Disc 1 of 3": 1, 3 (of: 0 when it is not said) */
 };
 
 static int cmp_disc(const void *a, const void *b)
@@ -1501,8 +1504,9 @@ static int cmp_disc(const void *a, const void *b)
  * 2).cue" -> "Name (USA)", also "[Disc 2]", "(Disk 2 of 3)", and as plain
  * words: "Name Disc 2.cue", "Name - CD2.chd", "Name_Disc_2 (USA).cue" ->
  * "Name", "Name (USA)". False when there is none (a word "Disc", "Disk" or
- * "CD" with a number, not at the start of the name). */
-static bool disc_tag(const char *file, char *base, size_t n, int *num)
+ * "CD" with a number, not at the start of the name). *of: the count, 0 when
+ * the name does not say it. */
+static bool disc_tag(const char *file, char *base, size_t n, int *num, int *of)
 {
 	const char *ext = strrchr(file, '.'), *tag = NULL, *after = NULL;
 	size_t l;
@@ -1513,7 +1517,7 @@ static bool disc_tag(const char *file, char *base, size_t n, int *num)
 		bool br = *p == '(' || *p == '[';
 		const char *q = br ? p + 1 : p;
 		size_t kw;
-		int d;
+		int d, total = 0;
 
 		/* plain words start after a space, a dash or an underscore */
 		if (!br && p[-1] != ' ' && p[-1] != '-' && p[-1] != '_')
@@ -1529,9 +1533,11 @@ static bool disc_tag(const char *file, char *base, size_t n, int *num)
 		d = atoi(q);
 		while (isdigit((unsigned char)*q))
 			q++;
-		if ((!strncasecmp(q, " of ", 4) || !strncasecmp(q, "_of_", 4)) && isdigit((unsigned char)q[4]))
+		if ((!strncasecmp(q, " of ", 4) || !strncasecmp(q, "_of_", 4)) && isdigit((unsigned char)q[4])) {
+			total = atoi(q + 4);
 			for (q += 4; isdigit((unsigned char)*q); q++)
 				;
+		}
 		if (br) {
 			if (*q != ')' && *q != ']')
 				continue;
@@ -1540,6 +1546,7 @@ static bool disc_tag(const char *file, char *base, size_t n, int *num)
 			continue;                     /* "CD2X": not a disc */
 		}
 		*num = d;
+		*of = total;
 		tag = p;
 		after = q;
 	}
@@ -1557,6 +1564,19 @@ static bool disc_tag(const char *file, char *base, size_t n, int *num)
 		snprintf(base + bl, n - bl, "%.*s", (int)(ext - after), after);
 	}
 	return l > 0;
+}
+
+/* Are these (sorted) the discs of one game? Numbered from 1, none missing:
+ * "Demo Disc 1", "Demo Disc 2" and "Demo Disc 7" are three things that happen
+ * to have a number, and a game without all its discs cannot be finished. */
+static bool discs_complete(const struct disc *d, int n)
+{
+	if (d[0].num != 1 || d[n - 1].num < 2)
+		return false;
+	for (int i = 0; i < n; i++)
+		if ((i && d[i].num > d[i - 1].num + 1) || d[i].of > d[n - 1].num)
+			return false;
+	return true;
 }
 
 void discs_group(struct ui *ui)
@@ -1578,14 +1598,14 @@ void discs_group(struct ui *ui)
 			const char *slash = g->path ? strrchr(g->path, '/') : NULL;
 			const char *ext;
 			char base[256];
-			int num;
+			int num, of;
 
 			if (!slash || !strncmp(g->path, "/usr/", 5))
 				continue;
 			ext = strrchr(slash, '.');
 			if (ext && !strcasecmp(ext, ".m3u"))
 				continue;
-			if (!disc_tag(slash + 1, base, sizeof(base), &num))
+			if (!disc_tag(slash + 1, base, sizeof(base), &num, &of))
 				continue;
 			if (n == cap) {
 				cap = cap ? cap * 2 : 64;
@@ -1595,6 +1615,7 @@ void discs_group(struct ui *ui)
 			strlcpy_(d[n].file, slash + 1, sizeof(d[n].file));
 			strlcpy_(d[n].base, base, sizeof(d[n].base));
 			d[n].num = num;
+			d[n].of = of;
 			n++;
 		}
 	}
@@ -1608,10 +1629,10 @@ void discs_group(struct ui *ui)
 			j++;
 		snprintf(m3u, sizeof(m3u), "%s.m3u", d[i].key);
 		snprintf(tmp, sizeof(tmp), "%s.tmp", m3u);
-		/* two discs at least, and never over an existing playlist; a
+		/* all its discs, two at least, and never over an existing playlist; a
 		 * temporary file, synced, then renamed: never a half-written
 		 * playlist after a power cut */
-		if (j - i >= 2 && access(m3u, F_OK) != 0 && (f = fopen(tmp, "w"))) {
+		if (discs_complete(d + i, j - i) && access(m3u, F_OK) != 0 && (f = fopen(tmp, "w"))) {
 			bool ok = true;
 
 			for (int k = i; k < j; k++)
@@ -1827,7 +1848,6 @@ static void cp_build(struct ui *ui, struct menu *m)
 	char ip[64], t[160];
 	bool net = hw_has_ipv4(ip, sizeof(ip));
 
-	(void)ui;
 	m->n = 0;
 	/* TRANSLATORS: a game's Choose cover: type words to look for */
 	it = menu_add(m, MI_ACTION, ID_CP_SEARCH, _("Search by name..."));
@@ -1854,9 +1874,10 @@ static void cp_build(struct ui *ui, struct menu *m)
 			if (CP.getting && CP.get_row == i)
 				/* TRANSLATORS: Choose cover: this picture is being downloaded */
 				strlcpy_(it->value, _("downloading..."), sizeof(it->value));
-			else if (!CP.film && strcmp(CP.kind[i], "titles"))
-				/* TRANSLATORS: Choose cover: this one is a box picture, not a title screen */
-				strlcpy_(it->value, _("box art"), sizeof(it->value));
+			else if (!CP.film && strcmp(CP.kind[i], covers_kind(ui)))
+				/* a name that only the other style has */
+				strlcpy_(it->value, strcmp(CP.kind[i], "titles") ? _("box art") : _("title screen"),
+					 sizeof(it->value));
 		}
 	} else if (!CP.job) {
 		/* TRANSLATORS: Choose cover: the search found nothing close */
@@ -2020,6 +2041,8 @@ static void cp_job_done(struct ui *ui, const struct hw_job_result *r)
 				  _("Poster and description saved") :
 				  /* TRANSLATORS: toast after choosing a picture in Choose cover */
 				  _("Picture saved"));
+		} else if (strstr(r->out, "error nospace")) {
+			ui_toastf(ui, "%s", _("The storage is full."));
 		} else {
 			/* TRANSLATORS: Choose cover: the download failed */
 			ui_toastf(ui, "%s", _("The picture could not be downloaded."));

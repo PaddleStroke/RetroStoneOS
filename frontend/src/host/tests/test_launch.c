@@ -730,6 +730,90 @@ static void test_native_wake(const char *dir, const char *log)
 	close(p[1]);
 }
 
+/* A native game's script: see host_launch_native() */
+struct native_run {
+	char dir[512], ready[600];
+	int signal;           /* sent to the group once <dir>/ready is there (0: none) */
+	int kill_after_ms;    /* then idle() asks for SIGKILL after this long (0: never) */
+	int64_t sent_at;
+};
+
+static int64_t test_ms(void)
+{
+	struct timespec ts;
+
+	clock_gettime(CLOCK_MONOTONIC, &ts);
+	return (int64_t)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+
+static bool native_idle(void *user)
+{
+	struct native_run *n = user;
+
+	if (n->signal && !n->sent_at && access(n->ready, F_OK) == 0) {
+		kill(-host_child_pid(), n->signal);
+		n->sent_at = test_ms();
+	}
+	return n->kill_after_ms && n->sent_at && test_ms() - n->sent_at >= n->kill_after_ms;
+}
+
+/* Runs the script in a folder of its own; how long it took (ms) */
+static int native_run(struct native_run *n, const char *work, const char *name, const char *script, int *code)
+{
+	char p[600], log[600];
+	int64_t t = test_ms();
+
+	snprintf(n->dir, sizeof(n->dir), "%.400s/native-%s", work, name);
+	hmkdir_p(n->dir, 0755);
+	snprintf(n->ready, sizeof(n->ready), "%s/ready", n->dir);
+	snprintf(p, sizeof(p), "%s/game.sh", n->dir);
+	snprintf(log, sizeof(log), "%s/log", n->dir);
+	hwrite_atomic(p, script, strlen(script), false);
+	*code = -2;
+	if (host_launch_native(p, n->dir, NULL, log, native_idle, n, -1, code) < 0)
+		return -1;
+	return (int)(test_ms() - t);
+}
+
+static bool native_has(const struct native_run *n, const char *file)
+{
+	char p[600];
+
+	snprintf(p, sizeof(p), "%s/%s", n->dir, file);
+	return access(p, F_OK) == 0;
+}
+
+static void test_native(const char *work)
+{
+	/* the game: saves for a second when it is asked to end */
+	static const char game[] =
+		"cat > game <<'E'\n"
+		"trap 'sleep 1; echo x > saved; exit 0' TERM\n"
+		"echo x > ready\nwhile :; do sleep 0.1; done\nE\n";
+	char script[600];
+	struct native_run a = { .signal = SIGTERM }, b = a, c = { 0 }, d = a, e = a;
+	int code, ms;
+
+	printf("native games (host_launch_native): what the script started\n");
+	snprintf(script, sizeof(script), "%ssh ./game\ntrue\n", game);
+	ms = native_run(&a, work, "noexec", script, &code);
+	CHECK(native_has(&a, "saved") && code == 128 + SIGTERM && ms >= 900 && ms < 6000,
+	      "a script without exec: its game can save after SIGTERM (%d ms, exit %d)", ms, code);
+	snprintf(script, sizeof(script), "%sexec sh ./game\n", game);
+	ms = native_run(&b, work, "exec", script, &code);
+	CHECK(native_has(&b, "saved") && code == 0 && ms < 6000, "with exec as before (%d ms, exit %d)", ms, code);
+	ms = native_run(&c, work, "helper", "sleep 300 &\nexit 0\n", &code);
+	CHECK(code == 0 && ms >= 0 && ms < 2000, "a helper left in the background goes at once (%d ms, exit %d)", ms, code);
+	d.kill_after_ms = 700;
+	ms = native_run(&d, work, "stuck",
+			"(trap '' TERM; echo x > ready; while :; do sleep 0.1; done) &\nwait\n", &code);
+	CHECK(ms >= 600 && ms < 3000, "a game that does not end: killed when the menu says so (%d ms)", ms);
+	ms = native_run(&e, work, "stuck2",
+			"(trap '' TERM; echo x > ready; while :; do sleep 0.1; done) &\nwait\n", &code);
+	CHECK(ms >= HOST_NATIVE_GRACE_MS && ms < HOST_NATIVE_GRACE_MS + 4000,
+	      "or after %d s (%d ms)", HOST_NATIVE_GRACE_MS / 1000, ms);
+}
+
 int main(int argc, char **argv)
 {
 	struct host_launch_opts o;
@@ -780,6 +864,7 @@ int main(int argc, char **argv)
 
 	test_language(argv, args, &o, rom);
 	test_native_wake(argv[3], log);
+	test_native(argv[3]);
 
 	printf("process model (host_launch)\n");
 	unsetenv("RSOS_TESTCORE");

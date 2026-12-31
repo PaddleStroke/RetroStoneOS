@@ -14,6 +14,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
 #include <sys/epoll.h>
 #include <sys/inotify.h>
 #include <sys/ioctl.h>
@@ -59,6 +60,8 @@ struct pad {
 	int16_t trig[2];               /* L2, R2 analog */
 	bool has_analog;
 	bool stick_nav[4];             /* up, down, left, right from the stick */
+	int64_t combo_since;           /* N64 pad: Z + Start held since (hotkey) */
+	bool combo_fired;
 };
 
 struct dev {
@@ -72,6 +75,8 @@ struct dev {
 	bool builtin, builtin_stick, keyboard, power_only;
 	bool configured;
 	enum input_mapping_source source;
+	enum input_pad_type type;     /* the kind of controller (input.h) */
+	char driver[24];              /* the kernel driver ("xpad", "nintendo", ...) */
 	int seq;                      /* connection order */
 	int16_t key_map[KEY_CNT];     /* evdev key code -> target */
 	struct axmap ax[ABS_CNT];
@@ -353,6 +358,22 @@ static void map_reset(struct dev *d)
 	for (int i = 0; i < KEY_CNT; i++)
 		d->key_map[i] = T_NONE;
 	memset(d->ax, 0, sizeof(d->ax));
+	d->type = IN_PAD_MODERN;
+}
+
+static const char *const g_pad_type_ids[IN_PAD_TYPES] = { "modern", "n64", "gc" };
+
+const char *input_pad_type_id(enum input_pad_type t)
+{
+	return t >= 0 && t < IN_PAD_TYPES ? g_pad_type_ids[t] : g_pad_type_ids[0];
+}
+
+enum input_pad_type input_pad_type_from_id(const char *id)
+{
+	for (int t = 0; id && t < IN_PAD_TYPES; t++)
+		if (!strcmp(id, g_pad_type_ids[t]))
+			return (enum input_pad_type)t;
+	return IN_PAD_MODERN;
 }
 
 /* Linux gamepad spec codes, already positional. Also the built-in pad. */
@@ -452,8 +473,23 @@ static int code_for_axis_index(const struct dev *d, int idx)
 	return -1;
 }
 
-/* SDL target name -> RetroPad id / stick axis. */
-static int sdl_target(const char *t, int *stick, int *axis)
+/*
+ * The SDL names that mean another button for a kind of pad (input.h, enum
+ * input_pad_type): the database's own conventions for N64 and GameCube pads.
+ */
+static const struct { enum input_pad_type type; const char *n; int b; } g_type_names[] = {
+	/* N64: A and B where an N64 game wants them (A on RetroPad B, B on
+	 * RetroPad Y); the C buttons on X / A / L3 / R3, which n64_c_stick()
+	 * turns into the right stick */
+	{ IN_PAD_N64, "b", IN_Y },
+	{ IN_PAD_N64, "-righty", IN_X }, { IN_PAD_N64, "+righty", IN_A },
+	{ IN_PAD_N64, "-rightx", IN_L3 }, { IN_PAD_N64, "+rightx", IN_R3 },
+	/* GameCube, by label: B is the left one, X the right one */
+	{ IN_PAD_GC, "b", IN_Y }, { IN_PAD_GC, "x", IN_A },
+};
+
+/* SDL target name -> RetroPad id / stick axis, for a kind of pad. */
+static int sdl_target(const char *t, enum input_pad_type type, int *stick, int *axis)
 {
 	static const struct { const char *n; int b; } btns[] = {
 		{ "a", IN_B }, { "b", IN_A }, { "x", IN_Y }, { "y", IN_X },
@@ -466,6 +502,9 @@ static int sdl_target(const char *t, int *stick, int *axis)
 	};
 
 	*stick = *axis = -1;
+	for (size_t i = 0; i < ARRAY_SIZE(g_type_names); i++)
+		if (g_type_names[i].type == type && !strcmp(t, g_type_names[i].n))
+			return g_type_names[i].b;
 	if (!strcmp(t, "leftx")) { *stick = 0; *axis = 0; return -2; }
 	if (!strcmp(t, "lefty")) { *stick = 0; *axis = 1; return -2; }
 	if (!strcmp(t, "rightx")) { *stick = 1; *axis = 0; return -2; }
@@ -483,7 +522,19 @@ static int apply_sdl_mapping(struct dev *d, const char *mapping)
 	char *save = NULL, *tok;
 	int n = 0;
 
+	/* the kind of pad first: it gives the names their meaning */
 	strlcpy_(buf, mapping, sizeof(buf));
+	for (tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
+		char *colon = strchr(tok, ':');
+
+		if (!colon)
+			continue;
+		*colon = 0;
+		if (!strcmp(str_trim(tok), "type"))
+			d->type = input_pad_type_from_id(str_trim(colon + 1));
+	}
+	strlcpy_(buf, mapping, sizeof(buf));
+	save = NULL;
 	for (tok = strtok_r(buf, ",", &save); tok; tok = strtok_r(NULL, ",", &save)) {
 		char *colon = strchr(tok, ':');
 		char *src;
@@ -495,7 +546,9 @@ static int apply_sdl_mapping(struct dev *d, const char *mapping)
 			continue;
 		*colon = 0;
 		src = colon + 1;
-		t = sdl_target(str_trim(tok), &stick, &axis);
+		if (!strcmp(str_trim(tok), "type"))
+			continue;
+		t = sdl_target(str_trim(tok), d->type, &stick, &axis);
 		if (t == T_NONE)
 			continue;
 		if (*src == '+' || *src == '-')
@@ -621,10 +674,209 @@ static bool find_gcdb(const struct input *in, const struct dev *d, char *out, si
 	return found;
 }
 
+/*
+ * Pads the kernel drives with a layout of its own that the database does
+ * not describe right (or under versions it does not list), by evdev code
+ * (linux 6.18 drivers/hid/hid-nintendo.c). They win over the database.
+ * Every other known pad comes from the database or the Linux standard.
+ */
+struct profile_key { uint16_t code; int8_t t; };
+
+/* Nintendo Switch Online N64: BTN_A / BTN_B are A / B, the C buttons are on
+ * Select (up), X (down), Y (left) and C (right), Z on TL2, ZR on TR2 */
+static const struct profile_key g_nso_n64_keys[] = {
+	{ BTN_SOUTH, IN_B }, { BTN_EAST, IN_Y },
+	{ BTN_SELECT, IN_X }, { BTN_NORTH, IN_A }, { BTN_WEST, IN_L3 }, { BTN_C, IN_R3 },
+	{ BTN_TL2, IN_L2 }, { BTN_TL, IN_L }, { BTN_TR, IN_R }, { BTN_TR2, IN_R2 },
+	{ BTN_START, IN_START }, { BTN_MODE, T_GUIDE },
+	{ 0, 0 },
+};
+
+/* Nintendo Switch Online NES: the kernel puts A at the bottom and B on the
+ * right; on the pad A is the right one */
+static const struct profile_key g_nso_nes_keys[] = {
+	{ BTN_SOUTH, IN_A }, { BTN_EAST, IN_B }, { BTN_TL, IN_L }, { BTN_TR, IN_R },
+	{ BTN_SELECT, IN_SELECT }, { BTN_START, IN_START },
+	{ 0, 0 },
+};
+
+struct pad_profile {
+	uint16_t vendor, product;
+	int has, lacks;                 /* key codes that tell it apart, 0 = none */
+	enum input_pad_type type;
+	const struct profile_key *keys; /* NULL: the Linux standard is right */
+};
+
+static const struct pad_profile g_profiles[] = {
+	{ 0x057e, 0x2019, 0, 0, IN_PAD_N64, g_nso_n64_keys },
+	/* NES pads say they are Joy-Cons: they have A and B but no X */
+	{ 0x057e, 0x2006, BTN_SOUTH, BTN_NORTH, IN_PAD_MODERN, g_nso_nes_keys },
+	{ 0x057e, 0x2007, BTN_SOUTH, BTN_NORTH, IN_PAD_MODERN, g_nso_nes_keys },
+	/* NSO Mega Drive / Genesis: the database's line is for another layout
+	 * (its C on rightshoulder); the kernel's is positional (A left, B
+	 * bottom, C right; X Y Z above: L1, X, R1) like Genesis Plus GX wants */
+	{ 0x057e, 0x201e, 0, 0, IN_PAD_MODERN, NULL },
+};
+
+/*
+ * Kernel drivers whose pads all have one layout, the Linux gamepad standard
+ * (Documentation/input/gamepad.rst). xpad and hid-steam follow the pads'
+ * labels in one point: their BTN_X (= BTN_NORTH) is the left button and
+ * BTN_Y (= BTN_WEST) the top one. The others mark the pads they lay out by
+ * the standard with bit 15 of the version (hid-sony also has guitars and
+ * quiz buzzers, which it does not).
+ */
+static const struct { const char *name; bool xy_labels, marks; } g_spec_drivers[] = {
+	{ "xpad", true, false }, { "hid-steam", true, false },
+	{ "playstation", false, true }, { "sony", false, true }, { "nintendo", false, true },
+};
+
+/* The index in g_spec_drivers of a pad laid out that way, else -1. A single
+ * right Joy-Con is not: it is held sideways and its stick is on RX / RY. */
+static int spec_driver(const struct dev *d, const unsigned long *keybits, const unsigned long *absbits)
+{
+	if (!TEST_BIT(BTN_GAMEPAD, keybits) || (TEST_BIT(ABS_RX, absbits) && !TEST_BIT(ABS_X, absbits)))
+		return -1;
+	for (size_t i = 0; i < ARRAY_SIZE(g_spec_drivers); i++)
+		if (!strcmp(d->driver, g_spec_drivers[i].name))
+			return !g_spec_drivers[i].marks || (d->id.version & 0x8000) ? (int)i : -1;
+	return -1;
+}
+
+/* The mapping came from a database line made under this driver: the buttons
+ * every such line agrees on are where the driver puts them. The same pad has
+ * other codes under another driver, or in another mode of its own. */
+static bool line_fits_driver(const struct dev *d, const unsigned long *keybits)
+{
+	return d->key_map[BTN_SOUTH] == IN_B && d->key_map[BTN_EAST] == IN_A &&
+	       (!TEST_BIT(BTN_START, keybits) || d->key_map[BTN_START] == IN_START);
+}
+
+static void map_spec_driver(struct dev *d, int drv, const unsigned long *keybits, const unsigned long *absbits)
+{
+	map_gamepad_spec(d, absbits);
+	if (g_spec_drivers[drv].xy_labels) {
+		d->key_map[BTN_X] = IN_Y;
+		d->key_map[BTN_Y] = IN_X;
+	}
+	if (!strcmp(d->driver, "xpad") && !TEST_BIT(BTN_TL, keybits)) {
+		/* the first Xbox's pads: black and white instead of shoulders */
+		d->key_map[BTN_C] = IN_R;
+		d->key_map[BTN_Z] = IN_L;
+	}
+	if (!strcmp(d->driver, "hid-steam")) {
+		/* its left touch pad reports where it is touched: no d-pad
+		 * (the pad's clicks are BTN_DPAD_*) */
+		d->ax[ABS_HAT0X] = (struct axmap){ 0 };
+		d->ax[ABS_HAT0Y] = (struct axmap){ 0 };
+	}
+}
+
+/* The name of the driver of /dev/input/eventN, "" if unknown */
+static void read_driver(const char *path, char *out, size_t n)
+{
+	const char *ev = strrchr(path, '/');
+	char sys[128], link[256];
+	ssize_t r;
+
+	out[0] = 0;
+	snprintf(sys, sizeof(sys), "/sys/class/input/%s/device/device/driver", ev ? ev + 1 : path);
+	r = readlink(sys, link, sizeof(link) - 1);
+	if (r <= 0)
+		return;
+	link[r] = 0;
+	strlcpy_(out, strrchr(link, '/') ? strrchr(link, '/') + 1 : link, n);
+}
+
+static const struct pad_profile *find_profile(const struct dev *d, const unsigned long *keybits)
+{
+	for (size_t i = 0; i < ARRAY_SIZE(g_profiles); i++) {
+		const struct pad_profile *pf = &g_profiles[i];
+
+		/* (all of them hid-nintendo's: another driver lays them out
+		 * another way) */
+		if (pf->vendor == d->id.vendor && pf->product == d->id.product &&
+		    (!d->driver[0] || !strcmp(d->driver, "nintendo")) &&
+		    (!pf->has || TEST_BIT(pf->has, keybits)) &&
+		    (!pf->lacks || !TEST_BIT(pf->lacks, keybits)))
+			return pf;
+	}
+	return NULL;
+}
+
+static bool has_word(const char *hay, const char *w)
+{
+	size_t n = strlen(w);
+
+	for (const char *p = hay; *p; p++)
+		if (!strncasecmp(p, w, n) && (p == hay || !isalnum((unsigned char)p[-1])) &&
+		    !isalnum((unsigned char)p[n]))
+			return true;
+	return false;
+}
+
+/* The kind of pad from its name in the database: N64 and GameCube pads and
+ * adapters follow the database's conventions for them (input.h). An
+ * adapter for both maps the GameCube way. */
+static enum input_pad_type type_from_name(const char *name)
+{
+	if (strcasestr(name, "gamecube") || has_word(name, "GC"))
+		return IN_PAD_GC;
+	if (has_word(name, "N64") || strcasestr(name, "nintendo 64"))
+		return IN_PAD_N64;
+	return IN_PAD_MODERN;
+}
+
+/*
+ * A game controller, from its capabilities. A device without gamepad or
+ * joystick buttons counts when it has a stick and a few keys, but not a
+ * touchpad: PlayStation pads add theirs as a device of its own, with ABS_X
+ * and enough keys to look like a pad (their motion sensors have no keys).
+ */
+static bool caps_are_pad(const unsigned long *keybits, const unsigned long *absbits, int nkeys)
+{
+	if (TEST_BIT(BTN_GAMEPAD, keybits) || TEST_BIT(BTN_JOYSTICK, keybits) ||
+	    TEST_BIT(BTN_TRIGGER_HAPPY1, keybits))
+		return true;
+	return TEST_BIT(ABS_X, absbits) && nkeys >= 4 && !TEST_BIT(KEY_A, keybits) &&
+	       !TEST_BIT(BTN_TOUCH, keybits) && !TEST_BIT(ABS_MT_SLOT, absbits) &&
+	       !TEST_BIT(ABS_MT_POSITION_X, absbits);
+}
+
+/* The pad has a left stick: one is mapped, on axes it really has. */
+static bool has_left_stick(const struct dev *d, const unsigned long *absbits)
+{
+	bool have[2] = { false, false };
+
+	for (int a = 0; a < ABS_CNT; a++)
+		if (d->ax[a].kind == AX_STICK && d->ax[a].a == 0 && TEST_BIT(a, absbits))
+			have[d->ax[a].b != 0] = true;
+	return have[0] && have[1];
+}
+
+/* An N64 or GameCube pad's mapping without the stick (skipped in the wizard,
+ * or a line that leaves it out): ABS_X / ABS_Y, as for unknown pads. Any
+ * other pad may really have none, whatever axes it reports, and its d-pad
+ * then steers in the N64 games. */
+static void default_left_stick(struct dev *d, const unsigned long *absbits)
+{
+	if (d->type != IN_PAD_N64 && d->type != IN_PAD_GC)
+		return;
+	for (int a = 0; a < ABS_CNT; a++)
+		if (d->ax[a].kind == AX_STICK && d->ax[a].a == 0)
+			return;
+	if (!TEST_BIT(ABS_X, absbits) || !TEST_BIT(ABS_Y, absbits) ||
+	    d->ax[ABS_X].kind != AX_NONE || d->ax[ABS_Y].kind != AX_NONE)
+		return;
+	d->ax[ABS_X] = (struct axmap){ AX_STICK, 0, 0, false, false };
+	d->ax[ABS_Y] = (struct axmap){ AX_STICK, 0, 1, false, false };
+}
+
 static void resolve_mapping(struct input *in, struct dev *d, const unsigned long *keybits,
 			    const unsigned long *absbits)
 {
 	char line[4096], p[512];
+	int drv = spec_driver(d, keybits, absbits);
 	char *s;
 
 	map_reset(d);
@@ -659,14 +911,35 @@ static void resolve_mapping(struct input *in, struct dev *d, const unsigned long
 		}
 		if (m && apply_sdl_mapping(d, m) > 0) {
 			free(s);
+			default_left_stick(d, absbits);
 			d->source = IN_MAP_USER;
 			return;
 		}
 		free(s);
 	}
-	/* 3. SDL GameControllerDB */
+	/* 3. a pad the kernel lays out its own way */
+	{
+		const struct pad_profile *pf = find_profile(d, keybits);
+
+		if (pf) {
+			map_reset(d);
+			map_gamepad_spec(d, absbits);    /* sticks and hats */
+			if (pf->keys) {
+				for (int c = 0; c < KEY_CNT; c++)
+					if (d->key_map[c] >= 0 && d->key_map[c] < IN_NUM_BUTTONS)
+						d->key_map[c] = T_NONE;
+				d->key_map[BTN_MODE] = T_NONE;
+				for (const struct profile_key *k = pf->keys; k->code; k++)
+					d->key_map[k->code] = k->t;
+			}
+			d->type = pf->type;
+			d->source = IN_MAP_PROFILE;
+			return;
+		}
+	}
+	/* 4. SDL GameControllerDB, unless its line is for another driver */
 	if (in->cfg.gcdb_path && find_gcdb(in, d, line, sizeof(line), in->cfg.gcdb_path, false)) {
-		char *m = line;
+		char *m = line, *name = strchr(line, ',');
 
 		for (int k = 0; k < 2 && m; k++) {
 			m = strchr(m, ',');
@@ -674,19 +947,30 @@ static void resolve_mapping(struct input *in, struct dev *d, const unsigned long
 				m++;
 		}
 		map_reset(d);
-		if (m && apply_sdl_mapping(d, m) > 0) {
+		if (name && m) {
+			m[-1] = 0;
+			d->type = type_from_name(name + 1);
+			m[-1] = ',';
+		}
+		if (m && apply_sdl_mapping(d, m) > 0 && (drv < 0 || line_fits_driver(d, keybits))) {
+			default_left_stick(d, absbits);
 			d->source = IN_MAP_GCDB;
 			return;
 		}
 	}
-	/* 4. Linux gamepad spec */
+	/* 5. the layout of the driver, or the Linux gamepad spec */
 	map_reset(d);
+	if (drv >= 0) {
+		map_spec_driver(d, drv, keybits, absbits);
+		d->source = IN_MAP_PROFILE;
+		return;
+	}
 	if (TEST_BIT(BTN_GAMEPAD, keybits)) {
 		map_gamepad_spec(d, absbits);
 		d->source = IN_MAP_GAMEPAD_SPEC;
 		return;
 	}
-	/* 5. unknown: hats and sticks still navigate; buttons need the wizard */
+	/* 6. unknown: hats and sticks still navigate; buttons need the wizard */
 	d->ax[ABS_X] = (struct axmap){ AX_STICK, 0, 0, false, false };
 	d->ax[ABS_Y] = (struct axmap){ AX_STICK, 0, 1, false, false };
 	d->ax[ABS_HAT0X] = (struct axmap){ AX_HAT, 0, 0, false, false };
@@ -1067,12 +1351,61 @@ uint16_t input_port_held(const struct input *in, int port)
 	return p ? pad_buttons(p) : 0;
 }
 
+/* The external device of a port, NULL for the built-in pad or none. */
+static const struct dev *port_device(const struct input *in, int port)
+{
+	int pd = port >= 0 && port < INPUT_MAX_PORTS ? in->port_dev[port] : -2;
+
+	return pd >= 0 && pd < INPUT_MAX_DEVICES ? in->devs[pd] : NULL;
+}
+
+/*
+ * N64 pad: its C buttons (RetroPad X, A, L3, R3) also push the right
+ * stick, full deflection, as the N64 core reads C buttons there.
+ */
+static int16_t n64_c_stick(uint16_t b, int axis)
+{
+	if (axis == 0)
+		return (int16_t)((b & BTN_MASK(IN_L3)) ? -0x7fff : (b & BTN_MASK(IN_R3)) ? 0x7fff : 0);
+	return (int16_t)((b & BTN_MASK(IN_X)) ? -0x7fff : (b & BTN_MASK(IN_A)) ? 0x7fff : 0);
+}
+
+/*
+ * The menu's view of a pad's buttons. N64 and GameCube pads confirm with A
+ * and go back with B (in the games they stay positional: A on RetroPad B,
+ * B on RetroPad Y); the button on RetroPad A (C-down, GameCube X) is Y, and
+ * an N64's Z is Select (the menu's options button).
+ */
+static uint16_t ui_buttons(const struct dev *d, uint16_t b)
+{
+	uint16_t o;
+
+	if (!d || (d->type != IN_PAD_N64 && d->type != IN_PAD_GC))
+		return b;
+	o = b & (uint16_t)~(BTN_MASK(IN_A) | BTN_MASK(IN_B) | BTN_MASK(IN_Y));
+	if (b & BTN_MASK(IN_B)) o |= BTN_MASK(IN_A);
+	if (b & BTN_MASK(IN_Y)) o |= BTN_MASK(IN_B);
+	if (b & BTN_MASK(IN_A)) o |= BTN_MASK(IN_Y);
+	if (d->type == IN_PAD_N64 && (b & BTN_MASK(IN_L2))) {
+		o &= (uint16_t)~BTN_MASK(IN_L2);
+		o |= BTN_MASK(IN_SELECT);
+	}
+	return o;
+}
+
 int16_t input_port_analog(const struct input *in, int port, int stick, int axis)
 {
 	const struct pad *p = port_pad(in, port);
+	const struct dev *d = port_device(in, port);
 
 	if (!p || stick < 0 || stick > 1 || axis < 0 || axis > 1)
 		return 0;
+	if (stick == 1 && d && d->type == IN_PAD_N64) {
+		int16_t c = n64_c_stick(pad_buttons(p) & (uint16_t)~p->suppress, axis);
+
+		if (c)
+			return c;
+	}
 	if (stick == 0 && in->dpad_analog[port]) {
 		uint16_t b = pad_buttons(p) & (uint16_t)~p->suppress;
 
@@ -1645,7 +1978,12 @@ static void handle_key(struct input *in, struct dev *d, int code, int value)
 	}
 	switch (t) {
 	case T_NONE:
+		return;
 	case T_GUIDE:
+		/* Home / Guide / PS: the in-game menu. Not more than that: held,
+		 * it switches many pads off, which must not cost a game. */
+		if (value == 1 && in->mode == INPUT_MODE_GAME)
+			push_hk(in, IN_HK_MENU);
 		return;
 	case T_BRIGHT_UP:
 	case T_BRIGHT_DOWN:
@@ -1809,7 +2147,9 @@ static enum dev_kind classify_dev(const unsigned long *keybits, const unsigned l
 		return DK_PAD;
 	if (TEST_BIT(KEY_ENTER, keybits) && TEST_BIT(KEY_A, keybits))
 		return DK_KEYBOARD;
-	if (TEST_BIT(ABS_X, absbits) && nkeys >= 4 && !pointer)
+	/* caps_are_pad() also rules out touch pads (BTN_TOUCH, multitouch) and
+	 * anything with KEY_A; "pointer" adds mice, pens and finger tools */
+	if (!pointer && caps_are_pad(keybits, absbits, nkeys))
 		return DK_PAD;
 	return DK_OTHER;
 }
@@ -1868,6 +2208,7 @@ static int dev_open(struct input *in, const char *node)
 	strlcpy_(d->path, path, sizeof(d->path));
 	ioctl(fd, EVIOCGNAME(sizeof(d->name) - 1), d->name);
 	ioctl(fd, EVIOCGID, &d->id);
+	read_driver(path, d->driver, sizeof(d->driver));
 	ioctl(fd, EVIOCGBIT(0, sizeof(evbits)), evbits);
 	if (TEST_BIT(EV_KEY, evbits))
 		ioctl(fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits);
@@ -1912,8 +2253,7 @@ static int dev_open(struct input *in, const char *node)
 	}
 	resolve_mapping(in, d, keybits, absbits);
 	d->pad = d->builtin ? &in->builtin : &d->own;
-	d->own.has_analog = !d->builtin && TEST_BIT(ABS_X, absbits) && TEST_BIT(ABS_Y, absbits) &&
-			    d->ax[ABS_X].kind == AX_STICK;
+	d->own.has_analog = !d->builtin && has_left_stick(d, absbits);
 	d->seq = ++in->seq;
 	in->devs[slot] = d;
 	{
@@ -1921,11 +2261,13 @@ static int dev_open(struct input *in, const char *node)
 
 		epoll_ctl(in->epfd, EPOLL_CTL_ADD, fd, &ev);
 	}
-	LOGI("input: %s \"%s\" %04x:%04x guid %s -> %s%s%s", path, d->name, d->id.vendor,
-	     d->id.product, d->guid,
+	LOGI("input: %s \"%s\" %04x:%04x (%s) guid %s -> %s%s%s%s", path, d->name, d->id.vendor,
+	     d->id.product, d->driver[0] ? d->driver : "?", d->guid,
 	     d->builtin ? "built-in" : d->keyboard ? "keyboard" : d->power_only ? "power key" :
 	     d->source == IN_MAP_USER ? "user mapping" : d->source == IN_MAP_GCDB ? "gamecontrollerdb" :
+	     d->source == IN_MAP_PROFILE ? "built-in profile" :
 	     d->source == IN_MAP_GAMEPAD_SPEC ? "gamepad spec" : "UNCONFIGURED",
+	     d->type == IN_PAD_N64 ? " (N64)" : d->type == IN_PAD_GC ? " (GameCube)" : "",
 	     d->builtin_stick ? " (analog stick)" : "", d->ff_rumble ? " (rumble)" : "");
 	if (d->builtin) {
 		in->builtin_present = true;
@@ -2132,6 +2474,46 @@ static void hotkeys(struct input *in, struct pad *p, uint16_t before, uint16_t n
 	}
 }
 
+/*
+ * A pad without Select (an N64 pad) has no hotkey button: Z + Start held
+ * for a second opens the in-game menu instead (Resume, save states, Quit).
+ * A hold, not a press: holding Z (targeting, crouching) and pressing Start
+ * to pause is ordinary play.
+ */
+#define COMBO_HOLD_MS 1000
+/* Z + Start on the pads without Select (Z is L2 on an N64, R on a GameCube) */
+static uint16_t pad_combo(enum input_pad_type t)
+{
+	return t == IN_PAD_N64 ? (uint16_t)(BTN_MASK(IN_L2) | BTN_MASK(IN_START)) :
+	       t == IN_PAD_GC ? (uint16_t)(BTN_MASK(IN_R) | BTN_MASK(IN_START)) : 0;
+}
+
+static void combo_holds(struct input *in, int64_t now)
+{
+	for (int i = 0; i < INPUT_MAX_DEVICES; i++) {
+		struct dev *d = in->devs[i];
+		struct pad *p;
+
+		uint16_t combo;
+
+		if (!d || !(combo = pad_combo(d->type)) || d->pad != &d->own)
+			continue;
+		p = &d->own;
+		if (in->mode != INPUT_MODE_GAME || (pad_buttons(p) & combo) != combo) {
+			p->combo_since = 0;
+			p->combo_fired = false;
+			continue;
+		}
+		if (!p->combo_since) {
+			p->combo_since = now;
+		} else if (!p->combo_fired && now - p->combo_since >= COMBO_HOLD_MS) {
+			p->combo_fired = true;
+			p->suppress |= combo;
+			push_hk(in, IN_HK_MENU);
+		}
+	}
+}
+
 static uint16_t nav_bits(const struct pad *p)
 {
 	uint16_t b = pad_buttons(p);
@@ -2157,7 +2539,7 @@ static void update_nav(struct input *in, int64_t now)
 		all |= nav_bits(&in->builtin);
 	for (int i = 0; i < INPUT_MAX_DEVICES; i++)
 		if (in->devs[i] && in->devs[i]->pad == &in->devs[i]->own && i != in->cap_slot)
-			all |= nav_bits(&in->devs[i]->own);
+			all |= ui_buttons(in->devs[i], nav_bits(&in->devs[i]->own));
 	for (int b = 0; b < IN_NUM_BUTTONS; b++) {
 		bool was = in->nav_state & BTN_MASK(b), is = all & BTN_MASK(b);
 
@@ -2307,6 +2689,7 @@ int input_poll(struct input *in)
 	for (int i = 0; i < INPUT_MAX_DEVICES; i++)
 		if (in->devs[i] && in->devs[i]->keyboard)
 			hotkeys(in, &in->devs[i]->own, before[i], pad_buttons(&in->devs[i]->own));
+	combo_holds(in, now);
 	update_nav(in, now);
 	return handled;
 }
@@ -2333,6 +2716,12 @@ int input_timeout_ms(const struct input *in)
 
 		if (d && any_down(d) && (next < 0 || d->held_check_at < next))
 			next = d->held_check_at;   /* check_held() */
+		if (d && d->own.combo_since && !d->own.combo_fired) {
+			int64_t t = d->own.combo_since + COMBO_HOLD_MS;   /* combo_holds() */
+
+			if (next < 0 || t < next)
+				next = t;
+		}
 	}
 	if (next < 0)
 		return -1;
@@ -2382,7 +2771,24 @@ void input_device_info(const struct input *in, int slot, struct input_device_inf
 	strlcpy_(out->guid, d->guid, sizeof(out->guid));
 	strlcpy_(out->path, d->path, sizeof(out->path));
 	out->source = d->source;
+	out->type = d->type;
 	out->port = d->port;
+}
+
+bool input_quit_combo_held(const struct input *in)
+{
+	const uint16_t sel = BTN_MASK(IN_SELECT) | BTN_MASK(IN_START);
+
+	if (in->builtin_present && (pad_buttons(&in->builtin) & sel) == sel)
+		return true;
+	for (int i = 0; i < INPUT_MAX_DEVICES; i++) {
+		const struct dev *d = in->devs[i];
+		uint16_t want = d && pad_combo(d->type) ? pad_combo(d->type) : sel;
+
+		if (d && d->pad == &d->own && (pad_buttons(&d->own) & want) == want)
+			return true;
+	}
+	return false;
 }
 
 /* --------------------------------------------------------------- capture */
@@ -2427,12 +2833,23 @@ void input_capture_end(struct input *in)
 	in->cap_slot = -1;
 }
 
+/* The device's mapping again, after its user mapping changed */
+static void reresolve(struct input *in, struct dev *d)
+{
+	unsigned long keybits[NBITS(KEY_CNT)] = { 0 };
+	unsigned long absbits[NBITS(ABS_CNT)] = { 0 };
+
+	ioctl(d->fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits);
+	ioctl(d->fd, EVIOCGBIT(EV_ABS, sizeof(absbits)), absbits);
+	resolve_mapping(in, d, keybits, absbits);
+	pad_release_all(&d->own);
+	memset(d->down, 0, sizeof(d->down));   /* the key map changed */
+}
+
 int input_save_user_mapping(struct input *in, int slot, const char *mapping)
 {
 	struct dev *d;
 	char p[512], buf[4096];
-	unsigned long keybits[NBITS(KEY_CNT)];
-	unsigned long absbits[NBITS(ABS_CNT)];
 	int r;
 
 	if (slot < 0 || slot >= INPUT_MAX_DEVICES || !(d = in->devs[slot]))
@@ -2450,13 +2867,23 @@ int input_save_user_mapping(struct input *in, int slot, const char *mapping)
 
 		if (!o || o->builtin || o->keyboard || strcmp(o->guid, d->guid))
 			continue;
-		memset(keybits, 0, sizeof(keybits));
-		memset(absbits, 0, sizeof(absbits));
-		ioctl(o->fd, EVIOCGBIT(EV_KEY, sizeof(keybits)), keybits);
-		ioctl(o->fd, EVIOCGBIT(EV_ABS, sizeof(absbits)), absbits);
-		resolve_mapping(in, o, keybits, absbits);
-		pad_release_all(&o->own);
-		memset(o->down, 0, sizeof(o->down));   /* the key map changed */
+		reresolve(in, o);
 	}
+	return 0;
+}
+
+int input_forget_user_mapping(struct input *in, int slot)
+{
+	struct dev *d;
+	char p[512];
+
+	if (slot < 0 || slot >= INPUT_MAX_DEVICES || !(d = in->devs[slot]))
+		return -ENODEV;
+	snprintf(p, sizeof(p), "%s/%s.cfg", in->cfg.user_map_dir, d->guid);
+	if (unlink(p) < 0 && errno != ENOENT)
+		return -errno;
+	reresolve(in, d);
+	LOGI("input: removed the mapping of %s (%s): %s", d->name, p,
+	     d->source == IN_MAP_NONE ? "not configured" : "automatic again");
 	return 0;
 }

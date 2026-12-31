@@ -32,7 +32,7 @@ when none is connected. That failure is the routing rule:
 1. `audio_open()` first tries `plug:bluealsa` (`plug` converts the 48 kHz S16 stereo the host writes to whatever
    rate the codec negotiated; 48 kHz is mandatory for an SBC sink, so normally nothing is converted).
    `/etc/alsa/conf.d/21-rsos-bluealsa.conf` holds the link at 48 kHz stereo. Without it the plug-in moves the
-   headphones to the rate a program asks for: Super Mario 64 opens 32 kHz, and a Bose QC35 II then stopped
+   headphones to the rate a program asks for: with a game that opens 32 kHz a Bose QC35 II stopped
    answering, so the link timed out 20 s later (HCI reason 0x08) and the game stayed silent.
 2. If it opens, the stream is Bluetooth: the buffer is at least `latency_bt_ms` (120 ms, `audio.h`), because
    A2DP delivers in chunks.

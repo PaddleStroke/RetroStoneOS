@@ -869,11 +869,11 @@ static void test_import_move(void)
 static void test_import_move_ports(void)
 {
 	static const char *const files[] = {
-		"roms/native/Super Mario 64.sh", "roms/native/sm64ex/sm64", "roms/native/sm64ex/.data/res/base.zip",
-		"roms/native/sm64ex/.data/sm64_save_file.bin", "roms/native/soh/Save/file1.sav",
-		"roms/native/starship/default.sav", "roms/native/ship/lib/libopus.so.0",
-		"roms/native/kart/yamls/us/other/tracks/luigi_raceway/a/b/c/data.yml",
-		"roms/native/.store-replaced/mm/2ship/2ship.o2r",
+		"roms/native/My Game.sh", "roms/native/mygame/game", "roms/native/mygame/.data/res/base.zip",
+		"roms/native/mygame/.data/mygame_save_file.bin", "roms/native/second/Save/file1.sav",
+		"roms/native/third/default.sav", "roms/native/fourth/lib/libdata.so.0",
+		"roms/native/fifth/data/one/two/three/four/a/b/c/data.yml",
+		"roms/native/.old/sixth/game/data.pak",
 	};
 	enum { N = sizeof(files) / sizeof(files[0]) };
 	char src[512], dst[512], cmd[1200], a[1100];
@@ -887,16 +887,16 @@ static void test_import_move_ports(void)
 	for (int i = 0; i < N; i++)
 		put_file(src, files[i], 500 + i, 60 + i, 1600000000);
 	put_file(dst, "README.txt", 10, 59, 1600000000);
-	put_file(src, "roms/native/sm64ex/._sm64", 10, 80, 1600000000);         /* macOS droppings: not copied */
-	put_file(src, "roms/snes/Zelda.sfc", 900, 81, 1600000000);
-	put_file(src, "roms/snes/Zelda.srm", 90, 82, 1600000000);               /* an emulator save: to saves/ */
+	put_file(src, "roms/native/mygame/._game", 10, 80, 1600000000);         /* macOS droppings: not copied */
+	put_file(src, "roms/snes/Some Game.sfc", 900, 81, 1600000000);
+	put_file(src, "roms/snes/Some Game.srm", 90, 82, 1600000000);               /* an emulator save: to saves/ */
 	transfer_import_defaults(&o);
 	o.move_games = true;
 	o.saves = false;                                                        /* as for another drive */
 
 	/* 1. something that cannot be moved (a link): copied, but every port stays */
-	pathf(a, sizeof(a), "%s/roms/native/sm64ex/link", src);
-	CHECK(symlink("sm64", a) == 0);
+	pathf(a, sizeof(a), "%s/roms/native/mygame/link", src);
+	CHECK(symlink("game", a) == 0);
 	r = transfer_plan_build(src, dst, &p);
 	CHECK(r == 0 && p && p->port_left);
 	if (!p)
@@ -905,15 +905,15 @@ static void test_import_move_ports(void)
 	CHECK(r == 0 && res.failed == 0);
 	for (int i = 0; i < N; i++)
 		CHECK(exists(src, files[i]) && exists(dst, files[i]));
-	CHECK(!exists(src, "roms/snes/Zelda.sfc") && exists(dst, "roms/snes/Zelda.sfc"));
+	CHECK(!exists(src, "roms/snes/Some Game.sfc") && exists(dst, "roms/snes/Some Game.sfc"));
 	transfer_plan_free(p);
 	p = NULL;
 	CHECK(unlink(a) == 0);
-	pathf(a, sizeof(a), "%s/roms/native/sm64ex/._sm64", src);
+	pathf(a, sizeof(a), "%s/roms/native/mygame/._game", src);
 	CHECK(unlink(a) == 0);
 
 	/* 2. a save that differs and is kept: nothing is deleted */
-	put_file(dst, "roms/native/soh/Save/file1.sav", 700, 90, 1700000000);
+	put_file(dst, "roms/native/second/Save/file1.sav", 700, 90, 1700000000);
 	r = transfer_plan_build(src, dst, &p);
 	CHECK(r == 0 && p && !p->port_left && p->rom_files == 1);              /* one game: the launcher */
 	if (!p)
@@ -935,9 +935,9 @@ static void test_import_move_ports(void)
 	CHECK(r == 0 && res.moved == N && res.move_held == 0);
 	for (int i = 0; i < N; i++)
 		CHECK(!exists(src, files[i]) && exists(dst, files[i]));
-	CHECK(exists(dst, "roms/native/soh/Save/file1.sav.bak"));
-	CHECK(!exists(src, "roms/native/sm64ex") && !exists(src, "roms/native/kart") && exists(src, "roms/native"));
-	CHECK(!exists(dst, "roms/native/sm64ex/._sm64") && !exists(dst, "saves/native") && exists(src, "roms/snes/Zelda.srm"));
+	CHECK(exists(dst, "roms/native/second/Save/file1.sav.bak"));
+	CHECK(!exists(src, "roms/native/mygame") && !exists(src, "roms/native/fifth") && exists(src, "roms/native"));
+	CHECK(!exists(dst, "roms/native/mygame/._game") && !exists(dst, "saves/native") && exists(src, "roms/snes/Some Game.srm"));
 	transfer_plan_free(p);
 	pathf(cmd, sizeof(cmd), "rm -rf '%s' '%s'", src, dst);
 	CHECK(system(cmd) == 0);

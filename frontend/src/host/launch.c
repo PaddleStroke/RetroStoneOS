@@ -126,8 +126,20 @@ int host_launch_native(const char *script, const char *cwd, const char *const *e
 		if (poll(&wake, 1, 100) > 0)
 			poll(NULL, 0, 10);
 	}
-	/* what the script started and left behind goes too */
-	kill(-pid, SIGKILL);
+	/* What the script started may still run: the game itself, which saves now
+	 * (a script without "exec": SIGTERM to the group ended the shell first),
+	 * or a helper it left in the background. Each has got SIGTERM, or gets it
+	 * now, and a few seconds to end. */
+	if (!(WIFSIGNALED(wstatus) && WTERMSIG(wstatus) == SIGTERM))
+		kill(-pid, SIGTERM);
+	for (int ms = 0; kill(-pid, 0) == 0; ms += 50) {
+		if (ms >= HOST_NATIVE_GRACE_MS || (idle && idle(user))) {
+			hlog(HLOG_WARN, "native game %d: its script ended, killing what is left", (int)pid);
+			kill(-pid, SIGKILL);
+			break;
+		}
+		poll(NULL, 0, 50);
+	}
 	child_pid = 0;
 	if (WIFEXITED(wstatus))
 		*exit_code = WEXITSTATUS(wstatus);

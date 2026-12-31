@@ -22,7 +22,7 @@
  * there) go to /data/saves/<system>/ and /data/states/<system>/. Not in
  * roms/native (Ports): a port is a program with a folder of its own, so
  * everything in it stays together and keeps its place, hidden folders
- * (sm64ex/.data), the saves the port writes and deep data folders too.
+ * (mygame/.data), the saves the port writes and deep data folders too.
  *
  * Copy rules: identical files (same size and mtime within 2 s, or same
  * content) are skipped and counted as "already there". A file that exists
@@ -88,7 +88,7 @@ static bool port_junk(const char *name)
 	       (name[0] != '.' && tr_is_junk(name));
 }
 
-/* A port's save by its name or its folder: default.sav, sm64_save_file.bin, Save/global.sav, saves/save_0.json */
+/* A port's save by its name or its folder: default.sav, mygame_save_file.bin, Save/global.sav, saves/save_0.json */
 static bool port_save_name(const char *rel)
 {
 	const char *base = strrchr(rel, '/');

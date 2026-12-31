@@ -1217,16 +1217,34 @@ static bool sorted_by_name(struct ui *ui, struct glview *v)
 	return !strcmp(settings_get(ui->settings, "gamelist_sort", "name"), "name");
 }
 
+/* The system d (-1, 1) places from idx that has a list: Steam has none, the
+ * carousel opens its PCs instead. idx itself when there is no other one. */
+static int neighbour_system(const struct ui *ui, int idx, int d)
+{
+	int n = ui->nsys;
+
+	for (int i = 1; i < n; i++) {
+		int k = ((idx + d * i) % n + n) % n;
+
+		if (!systems_is_steam(ui->sys[k].name))
+			return k;
+	}
+	return idx;
+}
+
 static void switch_system(struct ui *ui, struct glview *v, int d)
 {
-	int n = ui->nsys, idx = -1;
+	int n = ui->nsys, idx = -1, to;
 
 	for (int i = 0; i < n; i++)
 		if (&ui->sys[i] == v->se)
 			idx = i;
-	if (idx < 0 || n < 2)
+	if (idx < 0)
 		return;
-	idx = ((idx + d) % n + n) % n;
+	to = neighbour_system(ui, idx, d);
+	if (to == idx)
+		return;
+	idx = to;
 	ui->sys_cursor = idx;
 	ui_pop(ui);        /* destroys v */
 	/* keep the carousel in sync, then open the new list (loaded now if
@@ -1333,8 +1351,8 @@ static void prefetch_neighbours(struct ui *ui, struct glview *v)
 			idx = i;
 	if (idx < 0 || n < 2 || !prefetch_background_allowed(ui))
 		return;
-	glview_prefetch(ui, &ui->sys[(idx + 1) % n], PF_BG);
-	glview_prefetch(ui, &ui->sys[(idx + n - 1) % n], PF_BG);
+	glview_prefetch(ui, &ui->sys[neighbour_system(ui, idx, 1)], PF_BG);
+	glview_prefetch(ui, &ui->sys[neighbour_system(ui, idx, -1)], PF_BG);
 }
 
 /* The pictures of the rows next to the cursor (the direction of travel

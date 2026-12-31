@@ -92,10 +92,10 @@ COVERS_BIN = $(BUILDDIR)/rsos-covers
 COVERS_OBJS = $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/http.o \
 	$(UPD_BUILD)/src/update/covers_img.o $(UPD_BUILD)/src/update/covers_film.o $(UPD_BUILD)/src/update/json.o
 
-# no-sanitize (check-asan): stb's JPEG writer shifts into the sign bit, which gcc defines
+# -fwrapv: stb's JPEG writer shifts bits out of the top of an int (check-asan)
 $(UPD_BUILD)/src/update/covers_img.o: $(UPD_DIR)/src/update/covers_img.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -fno-sanitize=shift -std=gnu11 -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -fwrapv -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
 
 $(COVERS_BIN): $(COVERS_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_TLS_LIBS) -lm
@@ -104,7 +104,8 @@ update-all: $(COVERS_BIN)
 
 # rsos-covers against a fake server that fails when told to
 COVERS_TEST = $(UPD_BUILD)/test-covers
-$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/covers_film.o $(UPD_BUILD)/src/update/json.o \
+$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/covers_img.o \
+		$(UPD_BUILD)/src/update/covers_film.o $(UPD_BUILD)/src/update/json.o \
 		$(UPD_BUILD)/src/update/tests/covers_fake.o
 	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
