@@ -295,7 +295,7 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 			continue;
 		snprintf(p, sizeof(p), "%s/%s", dir, de->d_name);
 		if (de->d_type == DT_DIR || (de->d_type == DT_UNKNOWN && dir_exists(p))) {
-			if (!skip_dir(de->d_name))
+			if (!skip_dir(de->d_name) && !systems_is_native_dir(sc->system, sc->root))
 				scan_dir(sc, p, depth + 1);
 			continue;
 		}
@@ -304,6 +304,10 @@ static void scan_dir(struct scan *sc, const char *dir, int depth)
 			continue;
 		ext++;
 		if (!systems_ext_ok(sc->system, ext) || arcade_bios(sc->system, de->d_name))
+			continue;
+		/* Ports: a script in a game's own folder is no game, and roms/native
+		 * holds nothing but launch scripts */
+		if (!strcasecmp(ext, "sh") ? depth > 0 : systems_is_native_dir(sc->system, sc->root))
 			continue;
 		/* after the check: a playlist that is not listed itself (.m3u on
 		 * the Neo Geo CD) must not hide its discs */
@@ -1388,7 +1392,9 @@ struct gamedb *gamedb_open(const char *path)
 		}
 		if (nf < 2 || !*f[0] || !*f[1])
 			continue;
-		e = db_find(db, f[0], f[1], true);
+		/* doom, cavestory and native are one list now ("ports"): what was
+		 * kept for their games (favorites, play time...) is theirs still */
+		e = db_find(db, systems_is_ports_member(f[0]) ? "ports" : f[0], f[1], true);
 		e->favorite = nf > 2 && atoi(f[2]);
 		e->lastplayed = nf > 3 ? strtoll(f[3], NULL, 10) : 0;
 		e->playcount = nf > 4 ? atoi(f[4]) : 0;

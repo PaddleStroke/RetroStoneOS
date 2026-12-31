@@ -134,6 +134,16 @@ static int setup(snd_pcm_t *pcm, int latency_ms, int periods)
 	return 0;
 }
 
+bool audio_bt_ready(const char *dev)
+{
+	snd_pcm_t *pcm;
+
+	if (snd_pcm_open(&pcm, dev, SND_PCM_STREAM_PLAYBACK, SND_PCM_NONBLOCK) < 0)
+		return false;
+	snd_pcm_close(pcm);
+	return true;
+}
+
 /* The card of one output, opened and configured. */
 static int open_card(snd_pcm_t **pcm, enum audio_output out, const char **dev)
 {

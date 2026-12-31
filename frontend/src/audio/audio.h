@@ -88,6 +88,9 @@ double audio_fill(void);
 void audio_pause(bool pause);
 bool audio_paused(void);
 
+/* True if dev (audio_config.device_bt) can be opened now: headphones are
+ * connected. For a program that opens its own sound (a port). */
+bool audio_bt_ready(const char *dev);
 /* True when the open stream goes to Bluetooth headphones. */
 bool audio_is_bluetooth(void);
 /* True once the Bluetooth sink vanished under an open stream (headphones
