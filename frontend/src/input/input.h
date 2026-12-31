@@ -302,9 +302,8 @@ int input_forget_user_mapping(struct input *in, int slot);
 
 /*
  * The quit combination is held on some pad: Select + Start, on a pad
- * without Select (N64, GameCube) Z + Start, or a Home / Guide / PS button.
- * For the native games, which the menu watches while they run (it quits
- * them after a hold).
+ * without Select (N64, GameCube) Z + Start. Not Home / Guide / PS: held,
+ * these switch many pads off.
  */
 bool input_quit_combo_held(const struct input *in);
 

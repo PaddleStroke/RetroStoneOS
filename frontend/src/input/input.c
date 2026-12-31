@@ -76,7 +76,6 @@ struct dev {
 	bool configured;
 	enum input_mapping_source source;
 	enum input_pad_type type;     /* the kind of controller (input.h) */
-	bool guide;                   /* Home / Guide / PS held (quit combination) */
 	char driver[24];              /* the kernel driver ("xpad", "nintendo", ...) */
 	int seq;                      /* connection order */
 	int16_t key_map[KEY_CNT];     /* evdev key code -> target */
@@ -720,18 +719,57 @@ static const struct pad_profile g_profiles[] = {
 };
 
 /*
- * Kernel drivers that lay their pads out by the Linux gamepad standard
- * (Documentation/input/gamepad.rst): their pads need no database line, and
- * a line made for another driver or version could only be wrong.
+ * Kernel drivers whose pads all have one layout, the Linux gamepad standard
+ * (Documentation/input/gamepad.rst). xpad and hid-steam follow the pads'
+ * labels in one point: their BTN_X (= BTN_NORTH) is the left button and
+ * BTN_Y (= BTN_WEST) the top one. The others mark the pads they lay out by
+ * the standard with bit 15 of the version (hid-sony also has guitars and
+ * quiz buzzers, which it does not).
  */
-static bool driver_follows_spec(const char *drv)
-{
-	static const char *const drivers[] = { "xpad", "playstation", "sony", "nintendo", "hid-steam" };
+static const struct { const char *name; bool xy_labels, marks; } g_spec_drivers[] = {
+	{ "xpad", true, false }, { "hid-steam", true, false },
+	{ "playstation", false, true }, { "sony", false, true }, { "nintendo", false, true },
+};
 
-	for (size_t i = 0; i < ARRAY_SIZE(drivers); i++)
-		if (!strcmp(drv, drivers[i]))
-			return true;
-	return false;
+/* The index in g_spec_drivers of a pad laid out that way, else -1. A single
+ * right Joy-Con is not: it is held sideways and its stick is on RX / RY. */
+static int spec_driver(const struct dev *d, const unsigned long *keybits, const unsigned long *absbits)
+{
+	if (!TEST_BIT(BTN_GAMEPAD, keybits) || (TEST_BIT(ABS_RX, absbits) && !TEST_BIT(ABS_X, absbits)))
+		return -1;
+	for (size_t i = 0; i < ARRAY_SIZE(g_spec_drivers); i++)
+		if (!strcmp(d->driver, g_spec_drivers[i].name))
+			return !g_spec_drivers[i].marks || (d->id.version & 0x8000) ? (int)i : -1;
+	return -1;
+}
+
+/* The mapping came from a database line made under this driver: the buttons
+ * every such line agrees on are where the driver puts them. The same pad has
+ * other codes under another driver, or in another mode of its own. */
+static bool line_fits_driver(const struct dev *d, const unsigned long *keybits)
+{
+	return d->key_map[BTN_SOUTH] == IN_B && d->key_map[BTN_EAST] == IN_A &&
+	       (!TEST_BIT(BTN_START, keybits) || d->key_map[BTN_START] == IN_START);
+}
+
+static void map_spec_driver(struct dev *d, int drv, const unsigned long *keybits, const unsigned long *absbits)
+{
+	map_gamepad_spec(d, absbits);
+	if (g_spec_drivers[drv].xy_labels) {
+		d->key_map[BTN_X] = IN_Y;
+		d->key_map[BTN_Y] = IN_X;
+	}
+	if (!strcmp(d->driver, "xpad") && !TEST_BIT(BTN_TL, keybits)) {
+		/* the first Xbox's pads: black and white instead of shoulders */
+		d->key_map[BTN_C] = IN_R;
+		d->key_map[BTN_Z] = IN_L;
+	}
+	if (!strcmp(d->driver, "hid-steam")) {
+		/* its left touch pad reports where it is touched: no d-pad
+		 * (the pad's clicks are BTN_DPAD_*) */
+		d->ax[ABS_HAT0X] = (struct axmap){ 0 };
+		d->ax[ABS_HAT0Y] = (struct axmap){ 0 };
+	}
 }
 
 /* The name of the driver of /dev/input/eventN, "" if unknown */
@@ -805,10 +843,25 @@ static bool caps_are_pad(const unsigned long *keybits, const unsigned long *absb
 	       !TEST_BIT(ABS_MT_POSITION_X, absbits);
 }
 
-/* A mapping without the left stick (skipped in the wizard, or a profile
- * made before the stick worked there): ABS_X / ABS_Y, as for unknown pads */
+/* The pad has a left stick: one is mapped, on axes it really has. */
+static bool has_left_stick(const struct dev *d, const unsigned long *absbits)
+{
+	bool have[2] = { false, false };
+
+	for (int a = 0; a < ABS_CNT; a++)
+		if (d->ax[a].kind == AX_STICK && d->ax[a].a == 0 && TEST_BIT(a, absbits))
+			have[d->ax[a].b != 0] = true;
+	return have[0] && have[1];
+}
+
+/* An N64 or GameCube pad's mapping without the stick (skipped in the wizard,
+ * or a line that leaves it out): ABS_X / ABS_Y, as for unknown pads. Any
+ * other pad may really have none, whatever axes it reports, and its d-pad
+ * then steers in the N64 games. */
 static void default_left_stick(struct dev *d, const unsigned long *absbits)
 {
+	if (d->type != IN_PAD_N64 && d->type != IN_PAD_GC)
+		return;
 	for (int a = 0; a < ABS_CNT; a++)
 		if (d->ax[a].kind == AX_STICK && d->ax[a].a == 0)
 			return;
@@ -823,6 +876,7 @@ static void resolve_mapping(struct input *in, struct dev *d, const unsigned long
 			    const unsigned long *absbits)
 {
 	char line[4096], p[512];
+	int drv = spec_driver(d, keybits, absbits);
 	char *s;
 
 	map_reset(d);
@@ -883,21 +937,7 @@ static void resolve_mapping(struct input *in, struct dev *d, const unsigned long
 			return;
 		}
 	}
-	/* 3b. a driver that follows the Linux standard (Xbox, PlayStation,
-	 * Switch, Steam pads) */
-	if (driver_follows_spec(d->driver) && TEST_BIT(BTN_GAMEPAD, keybits)) {
-		map_reset(d);
-		map_gamepad_spec(d, absbits);
-		if (!strcmp(d->driver, "hid-steam")) {
-			/* its left touch pad reports where it is touched: no d-pad
-			 * (the pad's clicks are BTN_DPAD_*) */
-			d->ax[ABS_HAT0X] = (struct axmap){ 0 };
-			d->ax[ABS_HAT0Y] = (struct axmap){ 0 };
-		}
-		d->source = IN_MAP_PROFILE;
-		return;
-	}
-	/* 4. SDL GameControllerDB */
+	/* 4. SDL GameControllerDB, unless its line is for another driver */
 	if (in->cfg.gcdb_path && find_gcdb(in, d, line, sizeof(line), in->cfg.gcdb_path, false)) {
 		char *m = line, *name = strchr(line, ',');
 
@@ -912,14 +952,19 @@ static void resolve_mapping(struct input *in, struct dev *d, const unsigned long
 			d->type = type_from_name(name + 1);
 			m[-1] = ',';
 		}
-		if (m && apply_sdl_mapping(d, m) > 0) {
+		if (m && apply_sdl_mapping(d, m) > 0 && (drv < 0 || line_fits_driver(d, keybits))) {
 			default_left_stick(d, absbits);
 			d->source = IN_MAP_GCDB;
 			return;
 		}
 	}
-	/* 5. Linux gamepad spec */
+	/* 5. the layout of the driver, or the Linux gamepad spec */
 	map_reset(d);
+	if (drv >= 0) {
+		map_spec_driver(d, drv, keybits, absbits);
+		d->source = IN_MAP_PROFILE;
+		return;
+	}
 	if (TEST_BIT(BTN_GAMEPAD, keybits)) {
 		map_gamepad_spec(d, absbits);
 		d->source = IN_MAP_GAMEPAD_SPEC;
@@ -1928,8 +1973,8 @@ static void handle_key(struct input *in, struct dev *d, int code, int value)
 	case T_NONE:
 		return;
 	case T_GUIDE:
-		/* Home / Guide / PS: the in-game menu; held, the quit combination */
-		d->guide = value != 0;
+		/* Home / Guide / PS: the in-game menu. Not more than that: held,
+		 * it switches many pads off, which must not cost a game. */
 		if (value == 1 && in->mode == INPUT_MODE_GAME)
 			push_hk(in, IN_HK_MENU);
 		return;
@@ -2201,8 +2246,7 @@ static int dev_open(struct input *in, const char *node)
 	}
 	resolve_mapping(in, d, keybits, absbits);
 	d->pad = d->builtin ? &in->builtin : &d->own;
-	d->own.has_analog = !d->builtin && TEST_BIT(ABS_X, absbits) && TEST_BIT(ABS_Y, absbits) &&
-			    d->ax[ABS_X].kind == AX_STICK;
+	d->own.has_analog = !d->builtin && has_left_stick(d, absbits);
 	d->seq = ++in->seq;
 	in->devs[slot] = d;
 	{
@@ -2734,7 +2778,7 @@ bool input_quit_combo_held(const struct input *in)
 		const struct dev *d = in->devs[i];
 		uint16_t want = d && pad_combo(d->type) ? pad_combo(d->type) : sel;
 
-		if (d && d->pad == &d->own && ((pad_buttons(&d->own) & want) == want || d->guide))
+		if (d && d->pad == &d->own && (pad_buttons(&d->own) & want) == want)
 			return true;
 	}
 	return false;
@@ -3097,7 +3141,6 @@ static void reresolve(struct input *in, struct dev *d)
 	resolve_mapping(in, d, keybits, absbits);
 	pad_release_all(&d->own);
 	memset(d->down, 0, sizeof(d->down));   /* the key map changed */
-	d->guide = false;
 }
 
 int input_save_user_mapping(struct input *in, int slot, const char *mapping)

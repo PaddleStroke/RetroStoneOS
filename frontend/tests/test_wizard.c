@@ -3,7 +3,8 @@
  * pads (uinput): a trigger that is a button and an axis counts once, a second
  * identical pad gets the mapping too, a pad unplugged during the steps ends
  * them, a keyboard is not offered. The real screens.c and input layer.
- * Without /dev/uinput or an evdev node: SKIP.
+ * Without /dev/uinput or an evdev node: SKIP, but for the steps themselves
+ * (which are waited for, which can be skipped).
  *
  * usage: test_wizard THEMES RES
  */
@@ -131,6 +132,71 @@ static bool wizard_up(void)
 	return ui_top(ui) && ui_top(ui)->ops == &wiz_ops;
 }
 
+/* A step no pad of the kind can do without: waited for, however long. */
+static bool needed(enum input_pad_type type, const char *target)
+{
+	static const char *const all[] = { "dpup", "dpdown", "dpleft", "dpright", "a", "b", "start" };
+
+	for (size_t i = 0; i < ARRAY_SIZE(all); i++)
+		if (!strcmp(target, all[i]))
+			return true;
+	return type == IN_PAD_MODERN && !strcmp(target, "back");
+}
+
+/* The steps of every kind of pad, without a pad */
+static void steps(void)
+{
+	static struct ui u;
+
+	puts("configure a controller: the steps");
+	for (int t = 0; t < IN_PAD_TYPES; t++) {
+		struct wizard w = { .slot = 0 };
+		bool waits = true, moves = true, again = true, skips = true;
+		int n = 0;
+
+		wiz_set_type(&w, (enum input_pad_type)t);
+		for (u.now = 1000; w.step < w.nsteps; u.now += 10) {
+			const struct wstep *st = &w.steps[w.step];
+			char e[16];
+			int at = w.step;
+
+			w.step_t0 = u.now;
+			if (needed(w.type, st->target)) {
+				waits = waits && !wiz_waited(&w, u.now + 3600 * 1000);
+				u.now += 2 * WIZ_BOUNCE_MS;
+				for (int i = 0; i < at; i++)     /* the buttons already set */
+					if (w.result[i][0])
+						wiz_record(&u, &w, w.result[i]);
+				if (w.step != at) {
+					again = false;
+					break;
+				}
+			} else {
+				moves = moves && !wiz_waited(&w, u.now + WIZ_SKIP_MS) &&
+					wiz_waited(&w, u.now + WIZ_SKIP_MS + 1);
+				if (!st->axis) {
+					u.now += 2 * WIZ_BOUNCE_MS;
+					wiz_record(&u, &w, w.result[0]);
+					skips = skips && w.step == at + 1 && !w.result[at][0];
+					w.step = at;
+					w.step_t0 = u.now;
+				}
+			}
+			snprintf(e, sizeof(e), st->axis ? "+a%d" : "b%d", n++);
+			wiz_record(&u, &w, e);
+			if (w.step != at + 1) {
+				moves = false;
+				break;
+			}
+		}
+		printf(" %s\n", input_pad_type_id((enum input_pad_type)t));
+		CHECK(waits, "the d-pad, A, B, Start (and Select) are waited for");
+		CHECK(again, "a button already set does not skip them");
+		CHECK(moves, "any other step ends after 6 seconds, or with its button");
+		CHECK(skips, "or with a button already set");
+	}
+}
+
 int main(int argc, char **argv)
 {
 	char l1[64], l2[64], lk[64], roms[64], map[1200] = "", *s;
@@ -142,12 +208,13 @@ int main(int argc, char **argv)
 
 	if (argc < 3 || !mkdtemp(dir))
 		return 2;
+	steps();
 	puts("configure a controller (uinput)");
 	p1 = plug("Odd Pad", false, l1, sizeof(l1));
 	if (p1 < 0) {
 		puts("  SKIP: no uinput pad with an evdev node here");
 		rmdir(dir);
-		return 0;
+		return failures ? 1 : 0;
 	}
 	p2 = plug("Odd Pad", false, l2, sizeof(l2));
 	kb = plug("Odd Keyboard", true, lk, sizeof(lk));
@@ -189,6 +256,9 @@ int main(int argc, char **argv)
 	/* every step on the first pad */
 	wizard_open(ui, a, IN_PAD_MODERN);
 	w = (struct wizard *)ui_top(ui);
+	now += 3 * WIZ_SKIP_MS;
+	step();
+	CHECK(w->step == 0, "the d-pad is waited for");
 	push(p1, -1, ABS_HAT0Y, -1, 0);
 	push(p1, -1, ABS_HAT0Y, 1, 0);
 	push(p1, -1, ABS_HAT0X, -1, 0);

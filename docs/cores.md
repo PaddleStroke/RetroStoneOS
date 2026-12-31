@@ -141,6 +141,15 @@ Pixel formats the frontend must accept (from `RETRO_ENVIRONMENT_SET_PIXEL_FORMAT
 we build for), XRGB8888 (pcsx_rearmed for 24-bit video, mame2003_plus and fbneo for 32-bit drivers) and 0RGB1555
 (mame2003_plus for some drivers, and the libretro default if a core sets nothing).
 
+## PlayStation: a rare crash, repaired
+
+**RetroStoneOS patch** (`0001-new_dynarec-tell-the-processor-about-every-linked-jump.patch`, applied by Buildroot). When the
+emulator links two pieces of its generated code, it changes a jump instruction. On 32-bit ARM it did not do the cache
+maintenance after that, to save a system call, and expected the processor to take either the old or the new jump. A
+Cortex-A7 can mix both: it runs the old target's instructions with the new target's program counter, and the game ends with
+signal 11. It is rare (3 of 384 runs of one game on a RetroStone2) and can hit any game. The patch does the cache maintenance
+on 32-bit ARM too, as the emulator always did on 64-bit ARM. No difference in speed was measured.
+
 ## Nintendo 64
 
 N64 did run on this exact device under RetrOrangePi. Many games were slow, but some were playable. We ship two GLES2
@@ -286,6 +295,8 @@ sources and in the known setups for weak ARM + GLES2 devices:
 - **The graphics driver.** lima made a buffer of its own for the vertex output of every draw call, which takes a lot of
   processor time in games with many small draws. A Mesa patch lets the draws of a job share buffers (*Star Fox 64*:
   70 -> 95 % of full speed): docs/graphics-driver.md.
+- **The compiler.** On the Cortex-A7 the emulator is arranged by what real games use most:
+  [the trained build](#the-trained-n64-build).
 - Unchanged: accuracy `low` (only glide64 reads it), HLE RSP (LLE `cxd4` is far too slow), ari64 dynarec,
   `virefresh = auto` (1500/2200 give the game *more* cycles per VI: slower here).
 
@@ -323,6 +334,82 @@ Pi 2 core, with a slower 32-bit DDR3 at 384 MHz that the display also reads, and
   board owner), a CPU boost (1008-1200 MHz OPPs with the matching voltage and a thermal check), the Mali clock, and
   profiling (`perf top` on the device: dynarec vs renderer vs lima vs kernel; the benchmark's core-ms vs swap-ms split
   is the first hint).
+
+### The trained N64 build
+
+On a Cortex-A7, parallel_n64 is built with **records of what real games do** (GCC's profile-guided optimization). Same
+version, same patches, same settings and saves; only the compiled code is arranged differently. Three things change
+(`libretro-parallel-n64.mk`, `n64-cc.sh`):
+
+- **Trained:** `profile.tar.gz` holds counters per function and branch. GCC puts the code that games use most together,
+  makes it fast, and keeps the rest small.
+- **One program:** all files are optimized together (`-flto`), and only the libretro functions stay visible.
+- **Compact code** (`-mthumb`) outside `mupen64plus-core/`. That folder **must stay normal ARM code**: the game code
+  that the recompiler writes at run time calls into it with a plain `bl`, which cannot switch between the two.
+
+The library gets smaller too: 3.13 instead of 3.57 MB.
+
+**Result.** RetroStone2 Pro at 960 MHz, rice, with the graphics driver patch (docs/graphics-driver.md) in both builds.
+First 900 frames of each game, plain build -> trained build:
+
+| Game | Emulator time per frame, ms | Speed on the screen, % | Pictures per second |
+|---|---|---|---|
+| Super Mario 64 | 13.3 -> **12.0** (-10 %) | 73.6 -> 81.7 | 39.8 -> 41.0 |
+| Star Fox 64 | 17.3 -> **15.9** (-8 %) | 95.0 -> 96.1 | 56.7 -> 57.3 |
+| GoldenEye 007 | 13.5 -> **12.5** (-7 %) | 86.0 -> 88.8 | 45.5 -> 46.1 |
+| Mario Kart 64 | 12.2 -> **11.4** (-7 %) | 82.7 -> 87.7 | 48.8 -> 51.8 |
+| F-Zero X * | 27.0 -> **23.4** (-13 %) | 72.3 -> 79.2 | 39.2 -> 43.1 |
+| Perfect Dark * | 11.3 -> **10.2** (-10 %) | 86.0 -> 84.9 | 44.1 -> 44.3 |
+| Wave Race 64 * | 18.4 -> **16.8** (-9 %) | 74.1 -> 75.7 | 42.0 -> 44.2 |
+| Kirby 64 * | 9.8 -> **9.1** (-7 %) | 90.2 -> 91.2 | 51.6 -> 53.0 |
+| Ocarina of Time * | 21.8 -> **20.3** (-7 %) | 65.2 -> 72.2 | 37.6 -> 41.7 |
+| Banjo-Kazooie * | 15.0 -> **14.1** (-6 %) | 81.9 -> 82.8 | 29.4 -> 29.7 |
+
+\* not among the games the records come from.
+
+- *Emulator time per frame* is the cleanest number: the same work without frameskip and without waiting for the screen.
+  Average of 2 runs per build, which differ by 4 % at most. glide64: *Super Mario 64* 12.0 -> 11.0 ms, *Banjo-Kazooie*
+  14.4 -> 13.6 ms. gln64, for which there are no records: *Star Fox 64* 13.1 -> 12.2 ms, *Mario Kart 64* 9.0 -> 8.4 ms.
+- *On the screen* the automatic frameskip is on, so a gain shows as speed, as more pictures, or as both. Average of 2
+  runs per build in turns, 6 for *Perfect Dark*.
+- *Perfect Dark* gains nothing on the screen: its speed lies between 83 and 90 % with both builds from one run to the
+  next. The trained build uses less processor time there, but waits longer for the screen.
+
+**How it was checked.** On the console, 4,929 pictures of eleven runs without frameskip (seven games with rice, two each
+with glide64 and gln64) and the sound of all of them are the same with both builds. On a PC, a test cartridge of our own
+sends the same drawing commands with all three renderers; with gln64 one value differs in its last digit (6e-08).
+
+**The records** come from 900 frames each of Mario Kart 64, Star Fox 64, Super Mario 64, GoldenEye 007, Paper Mario,
+Super Smash Bros., Turok: Dinosaur Hunter and Yoshi's Story with rice, and of Super Mario 64 and Paper Mario with
+glide64. They are counters only and hold nothing of a game.
+
+**The records fit one emulator version, its patches, the compiler options and GCC 14.3.0.** An old record is not
+harmless, so the package stops instead of using one:
+
+- **Changed source** (a new version, a changed patch): GCC stops with `coverage-mismatch` and names the function. This
+  is its default; do not turn it off.
+- **Another GCC**: it would ignore the records with only a warning. The package compares the version with
+  `LIBRETRO_PARALLEL_N64_PROFILE_GCC` before it compiles anything.
+- **Other compiler options** are not checked. Without `-D_FORTIFY_SOURCE=2` (`BR2_FORTIFY_SOURCE_2`), GCC 14.3.0 itself
+  crashes on `gles2rice/src/Combiner.cpp` ("internal compiler error").
+
+To make new records:
+
+1. Build with `N64_CC_ALL="-fvisibility=hidden -fno-semantic-interposition -fprofile-generate -fprofile-update=single"`
+   and an empty `N64_CC_REST`, without unpacking `profile.tar.gz`.
+2. On the console, run the games with `GCOV_PREFIX=/run/<folder>` and `GCOV_PREFIX_STRIP=<number>`, the number of
+   folders in the full path of the source folder on the PC (`/home/me/build/n64` = 4). Let every game end by itself
+   (`rsos-frontend --run ... --frames 900`): the counters are written at a normal exit and add up from game to game.
+3. Pack the `.gcda` files, with their folders, as `profile.tar.gz`, and write the version of the compiler into
+   `LIBRETRO_PARALLEL_N64_PROFILE_GCC`.
+
+**Other boards.** The RetroStone1, the H3 boards and the Pi 2 are Cortex-A7 too and get this build. It was not run on
+them.
+
+**Undo.** Remove the `ifeq ($(BR2_arm)$(BR2_cortex_a7),yy)` block in `libretro-parallel-n64.mk` and run
+`make O=~/rsos/output libretro-parallel-n64-dirclean all`.
+
+**Not covered.** TODO(hw): an image with this build in it, a TV on HDMI, and playing for longer than a minute.
 
 ### Frontend requirement: GLES2 HW rendering
 
