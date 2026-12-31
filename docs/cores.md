@@ -141,6 +141,15 @@ Pixel formats the frontend must accept (from `RETRO_ENVIRONMENT_SET_PIXEL_FORMAT
 we build for), XRGB8888 (pcsx_rearmed for 24-bit video, mame2003_plus and fbneo for 32-bit drivers) and 0RGB1555
 (mame2003_plus for some drivers, and the libretro default if a core sets nothing).
 
+## PlayStation: a rare crash, repaired
+
+**RetroStoneOS patch** (`0001-new_dynarec-tell-the-processor-about-every-linked-jump.patch`, applied by Buildroot). When the
+emulator links two pieces of its generated code, it changes a jump instruction. On 32-bit ARM it did not do the cache
+maintenance after that, to save a system call, and expected the processor to take either the old or the new jump. A
+Cortex-A7 can mix both: it runs the old target's instructions with the new target's program counter, and the game ends with
+signal 11. It is rare (3 of 384 runs of one game on a RetroStone2) and can hit any game. The patch does the cache maintenance
+on 32-bit ARM too, as the emulator always did on 64-bit ARM. No difference in speed was measured.
+
 ## Nintendo 64
 
 N64 did run on this exact device under RetrOrangePi. Many games were slow, but some were playable. We ship two GLES2
