@@ -6,6 +6,10 @@ Doom and Cave Story games (folders `roms/native`, `roms/doom`, `roms/cavestory`,
 A game of the list starts as the system it belongs to: a `.sh` launch script as a native game (this page), a `.wad`
 as Doom, an `.exe` as Cave Story (their libretro cores). Favorites and play statistics follow the games.
 
+[ports/](../ports/README.md) has build scripts for six N64 PC ports (Super Mario 64, Star Fox 64, Ocarina of Time,
+Majora's Mask, Mario Kart 64, GoldenEye 007), each built from the user's own ROM. No game or game data is in this
+repository.
+
 ## On the SD card
 
 **Only start scripts you trust.** A launch script and its game run as root, like everything on the console: they can
@@ -53,7 +57,7 @@ sound and the pads directly.
   (a device the game chose itself, or `AUDIODEV`, is left alone). With Bluetooth headphones connected when the game
   starts, the menu sets `AUDIODEV=plug:bluealsa` and it plays to them (docs/bluetooth-audio.md).
 * **Settings > Storage > Move games between drives** moves the ports whole: hidden folders, saves and all, or none of
-  them when something cannot be moved.
+  them when something cannot be moved. The game store finds what it installed on the other drive.
 * `HOME=/data/rsos/native-home` (the root file system is read-only), with `XDG_CONFIG_HOME` and
   `XDG_DATA_HOME` under it. A game that saves next to itself (its working directory) keeps its saves on the card.
 * `RSOS_GAME_DIR` (the script's folder) and `RSOS_LANG` (the menu's language, e.g. `en`).
@@ -65,7 +69,7 @@ joystick at all. **`rsos-gamepad`** (RetroStone2) merges them into one standard 
 gamepad, "RetroStoneOS Gamepad" (uinput): the buttons by position (bottom = SDL "a", left = "x"), L1/R1 the
 shoulders, L2/R2 the triggers, the optional C/Z the stick clicks, the D-pad as hat 0, the stick as the left stick
 (centred while it is not fitted, as in the menu). A launch script for an SDL game starts it and gives SDL its
-mapping:
+mapping (ports/starship/Star Fox 64.sh):
 
 ```sh
 SDL_GAMECONTROLLERCONFIG="$(/usr/bin/rsos-gamepad --print-mapping)"
@@ -75,12 +79,18 @@ export SDL_GAMECONTROLLER_IGNORE_DEVICES=0x0001/0x0001   # the raw button device
 ```
 
 It runs in the game's process group, so the menu stops it with the game. A game can also read the devices
-itself from `/dev/input` (their names start with "RetroStone2").
+itself from `/dev/input` (ports/sm64/controller_rsos.c does, to follow the N64 emulator's button settings).
 
 ## What the menu does around it
 
 * **Select + Start** held for one second quits the game (SIGTERM to its process group; still held
-  4 s later: SIGKILL). A native game has no in-game menu of ours.
+  4 s later: SIGKILL); on an N64 or GameCube pad (no Select) **Z + Start**. A native game has no in-game menu
+  of ours.
+* **External pads**: each one's mapping, as the menu resolved it (user, built-in profile, database or the Linux
+  standard), is written as an SDL line to `/run/rsos/sdl-controllers.txt` and passed in
+  `SDL_GAMECONTROLLERCONFIG_FILE`, so a game sees a pad as the menu does. N64 and GameCube pads get the database's
+  names for them (an N64 pad: A/B on a/b, the C buttons on the right stick, Z on the left trigger, R also on the
+  right trigger), which the libultraship ports and sm64-port read.
 * **Sleep** (power key): the game is frozen (SIGSTOP) and the backlight goes off; waking continues it.
 * **Power-off**: the game gets SIGTERM, then SIGKILL after 8 s. There is no save state: the game must save on
   its own.
@@ -90,3 +100,22 @@ itself from `/dev/input` (their names start with "RetroStone2").
 
 `make check-frontend` (steps 2a-2c) covers the launch, the environment, the error message and the process group,
 `make check-host` what a script leaves running.
+
+## Layouts: an N64 pad that plays like the built-in buttons
+
+A port's bindings are usually changed for the built-in buttons (the C buttons on the shoulders, L on Select...),
+so a real N64 pad, plugged in with the menu's own N64 mapping (C buttons on the right stick, Z on the left trigger,
+L and R on the shoulders), would press the wrong things. A **layout** says which SDL element the game reads for each
+N64 function; the menu applies it to an N64 pad's mapping when it starts the game, so the pad does what the
+built-in buttons do in that game.
+
+* The file is `<launch script name>.layout` next to the script (`Ocarina of Time.sh` → `Ocarina of Time.layout`),
+  lines of `function = SDL element`, `#` for comments. A line left out keeps the default; `none` drops the element.
+* Functions: `a b z l r start cup cdown cleft cright dpup dpdown dpleft dpright`. Elements are SDL names
+  (`a b x y back start leftshoulder rightshoulder lefttrigger righttrigger dpup dpdown dpleft dpright`, and the
+  right-stick halves `-righty +righty -rightx +rightx`).
+* All lines apply at once, so two functions can swap. Naming `r` also removes the default's copy of R on the right
+  trigger (an N64 pad has no ZR), which a port could read as another button.
+* The menu also gives an N64 pad whose name does not say so (a USB adapter's "Generic USB Joystick") the name
+  "N64 Controller (...)", for games that pick their layout by the pad's name (GoldenEye does).
+* Edit the file on the card to change it; no new build is needed. Layouts shipped with the ports are in `ports/`.
