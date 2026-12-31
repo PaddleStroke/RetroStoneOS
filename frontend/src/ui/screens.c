@@ -2886,11 +2886,16 @@ static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 	struct ui_launch req;
 	char stem[256], ext[32] = "", root[1024], dir[1100], *dot;
 	static const char *const kinds[2] = { "saves", "states" };
+	const char *system = systems_effective(d->system, d->path);
 	int n = 0;
 
+	/* Ports: the saves are in the folder of the system the game runs as;
+	 * a native game keeps its own, elsewhere */
+	if (systems_is_native(system))
+		return 0;
 	memset(&req, 0, sizeof(req));
 	req.rom_path = d->path;
-	req.system = d->system;
+	req.system = system;
 	req.core_path = d->core_path;
 	req.game_name = d->name;
 	if (ui->cfg.cb.game_saves)
@@ -2905,7 +2910,7 @@ static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 		DIR *dh;
 		struct dirent *de;
 
-		snprintf(dir, sizeof(dir), "%s/%s/%s", root, kinds[k], d->system);
+		snprintf(dir, sizeof(dir), "%s/%s/%s", root, kinds[k], system);
 		dh = opendir(dir);
 		while (dh && (de = readdir(dh))) {
 			char p[1400];
@@ -3050,7 +3055,7 @@ static void game_delete_ask(struct ui *ui, struct game *g)
  * or .m3u keeps the track / disc files it lists (they are not renamed).
  */
 struct ren_ctx {
-	char system[32], path[1024], rel[1024], root[1024], stem[256], ext[32], core_path[512];
+	char system[32], esys[32], path[1024], rel[1024], root[1024], stem[256], ext[32], core_path[512];
 	char now[256];       /* its new name, once it has it */
 };
 
@@ -3147,9 +3152,9 @@ struct made {
  * unpacks, a very long name shortened). true: another ROM uses it too */
 static bool save_name_of(struct ui *ui, const char *path, const char *stem, char *name, size_t n)
 {
-	const struct ui_launch req = { .rom_path = path, .system = g_ren.system, .core_path = g_ren.core_path };
+	const struct ui_launch req = { .rom_path = path, .system = g_ren.esys, .core_path = g_ren.core_path };
 
-	if (ui->cfg.cb.save_name)
+	if (ui->cfg.cb.save_name && !systems_is_native(g_ren.esys))
 		return ui->cfg.cb.save_name(&req, name, n, ui->cfg.cb.user);
 	strlcpy_(name, stem, n);
 	return false;
@@ -3259,7 +3264,7 @@ static void rename_cover_answer(struct ui *ui, int choice, void *user)
 {
 	(void)user;
 	if (choice == 0)
-		covers_start_one(ui, g_ren.system, g_ren.root, g_ren.path);
+		covers_start_one(ui, g_ren.esys, g_ren.root, g_ren.path);
 }
 
 /* The saves and states follow (to NULL: stay). How many, or -errno */
@@ -3273,7 +3278,7 @@ static int rename_saves(struct ui *ui, const char *from, const char *to, struct 
 	for (int i = 0; i < 2; i++) {
 		int r;
 
-		snprintf(sub, sizeof(sub), "%s/%s/%s", root, k[i].dir, g_ren.system);
+		snprintf(sub, sizeof(sub), "%s/%s/%s", root, k[i].dir, g_ren.esys);
 		r = rename_by_stem(ui, sub, from, to, k[i].kind, made);
 		if (r < 0)
 			return r;
@@ -3397,6 +3402,8 @@ static void game_rename_ask(struct ui *ui, struct game *g)
 		return;
 	memset(&g_ren, 0, sizeof(g_ren));
 	strlcpy_(g_ren.system, g->system, sizeof(g_ren.system));
+	/* its saves and covers go by the system it launches as */
+	strlcpy_(g_ren.esys, systems_effective(g->system, g->path), sizeof(g_ren.esys));
 	strlcpy_(g_ren.path, g->path, sizeof(g_ren.path));
 	strlcpy_(g_ren.rel, g->rel, sizeof(g_ren.rel));
 	strlcpy_(g_ren.core_path, ci ? ci->library : "", sizeof(g_ren.core_path));
@@ -3438,7 +3445,8 @@ static void game_item(struct ui *ui, struct menu *m, struct menu_item *it, int d
 		gamedb_save(ui->db);
 		break;
 	case ID_SYSCORE:
-		snprintf(key, sizeof(key), "core.%s", g->system);
+		/* Ports: the choice is the one of the system the game runs as */
+		snprintf(key, sizeof(key), "core.%s", systems_effective(g->system, g->path));
 		save_setting(ui, key, it->val == 0 ? "" : g_core_ids[it->val], false);
 		break;
 	case ID_LAUNCH:
@@ -3484,7 +3492,8 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 	struct menu_item *it;
 	char key[64];
 	const char *sys_core;
-	const struct sysdef *sd = systems_find(g->system);
+	const char *system = systems_effective(g->system, g->path);
+	const struct sysdef *sd = systems_find(system);
 	struct game_ref *ref = xcalloc(1, sizeof(*ref));
 
 	strlcpy_(ref->system, g->system, sizeof(ref->system));
@@ -3505,7 +3514,7 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 		strlcpy_(it->value, q, sizeof(it->value));
 	}
 	/* core choices: [0] = inherit */
-	snprintf(key, sizeof(key), "core.%s", g->system);
+	snprintf(key, sizeof(key), "core.%s", system);
 	sys_core = settings_get(ui->settings, key, "");
 	/* TRANSLATORS: core for this game: the one chosen for the whole system */
 	snprintf(g_default_label, sizeof(g_default_label), "%s", _("System default"));
@@ -3544,7 +3553,7 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 			char l[96];
 
 			/* TRANSLATORS: %s is a system name ("Core for all Game Boy games") */
-			snprintf(l, sizeof(l), _("Core for all %s games"), sd ? C_("system", sd->fullname) : g->system);
+			snprintf(l, sizeof(l), _("Core for all %s games"), sd ? C_("system", sd->fullname) : system);
 			it = menu_add(m, MI_CHOICE, ID_SYSCORE, l);
 		}
 		set_choices(it, labels, nc + 1, sel);
