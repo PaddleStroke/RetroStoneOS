@@ -287,6 +287,12 @@ bool systems_is_ports_member(const char *system)
 	return system && (!strcmp(system, "doom") || !strcmp(system, "cavestory") || !strcmp(system, "native"));
 }
 
+bool systems_is_native_dir(const char *system, const char *rom_dir)
+{
+	return systems_is_native(system) ||
+	       (system && !strcmp(system, "ports") && !strcmp(path_basename(rom_dir), "native"));
+}
+
 /* A game of the "ports" list launches as a game of the system it belongs to
  * (its core, its saves, its launch script): the extension tells which. */
 const char *systems_effective(const char *system, const char *path)

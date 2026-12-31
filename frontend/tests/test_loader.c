@@ -909,8 +909,17 @@ int main(int argc, char **argv)
 		put("data/roms/cavestory/Doukutsu.exe", "x");
 		put("data/roms/native/Test Game.sh", "x");
 		put("data/roms/ports/Other.wad", "x");
+		/* what belongs to a game, not to the list */
+		dir("data/roms/native/testgame");
+		dir("data/roms/native/testgame/tools");
+		dir("data/roms/ports/other");
+		put("data/roms/native/testgame/setup.sh", "x");
+		put("data/roms/native/testgame/data.wad", "x");
+		put("data/roms/native/testgame/tools/Config.exe", "x");
+		put("data/roms/native/loose.wad", "x");
+		put("data/roms/ports/other/install.sh", "x");
 		boot(&e, NULL, NULL);
-		CHECK(strstr(e.final, "ports:4"), "one Ports entry with the four games: %s",
+		CHECK(strstr(e.final, "ports:4"), "one Ports entry with the four games, without the files in their folders: %s",
 		      field(e.final, "carousel", c1, sizeof(c1)));
 		CHECK(!strstr(e.final, "doom:") && !strstr(e.final, "cavestory:") && !strstr(e.final, "native:"),
 		      "the three are not shown on their own");

@@ -1023,7 +1023,7 @@ static bool poster_ok(const char *url)
 }
 
 /* 0, or -1: no poster (one is not a must) */
-static int poster_get(const struct page *p, const char *jpg, int max)
+static int poster_get(const struct page *p, const char *jpg, int max, bool chosen)
 {
 	struct membuf m = { .max = POSTER_MAX };
 	char err[512] = "", tmp[1800];
@@ -1033,7 +1033,7 @@ static int poster_get(const struct page *p, const char *jpg, int max)
 		return -1;
 	snprintf(tmp, sizeof(tmp), "%s.tmp", jpg);
 	if (!get(p->poster, false, &m, err, sizeof(err)) && m.b) {
-		if (covers_img_write(m.b, m.len, max, 88, tmp) == 0 && rename(tmp, jpg) == 0)
+		if (covers_img_write(m.b, m.len, max, chosen, tmp) == 0 && rename(tmp, jpg) == 0)
 			rc = 0;
 		else
 			snprintf(err, sizeof(err), "not a picture, or it could not be saved");
@@ -1077,7 +1077,7 @@ static int film_save(const char *jpg, const struct page *p, const struct details
 
 	stem_of(jpg, stem, sizeof(stem));
 	snprintf(nfo, sizeof(nfo), "%.*s.nfo", (int)strlen(jpg) - 4, jpg);
-	if (!(keep && access(jpg, F_OK) == 0) && poster_get(p, jpg, max) < 0 && chosen)
+	if (!(keep && access(jpg, F_OK) == 0) && poster_get(p, jpg, max, chosen) < 0 && chosen)
 		unlink(jpg);              /* the poster of the film chosen before */
 	if (nfo_write(nfo, stem, p, d) < 0) {
 		fprintf(stderr, "rsos-covers: %s: %s\n", nfo, strerror(errno));

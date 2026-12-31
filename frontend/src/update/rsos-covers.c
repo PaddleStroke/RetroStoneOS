@@ -10,7 +10,8 @@
  *
  * --kind: "titles" (the server's Named_Titles: the game's title screen, 4:3,
  * like the pictures of the RetroStone games) or "boxarts" (Named_Boxarts,
- * the default). A game without one of the first kind gets the other one.
+ * the default). A game without one of the first kind gets the other one; the
+ * same title in the other kind comes before a guess in the first.
  *
  * REQUEST (written by the menu, ui/storage.c): one game per line,
  *   <system folder>\t<the system's ROM folder>\t<ROM path>
@@ -19,17 +20,20 @@
  * --cache DIR as <system folder>-<kind>.txt, one name per line), then per game the
  * best name: the ROM's file name itself (No-Intro names match exactly), else
  * the same title (words_of(): without its (tags), "Disc 2", "the", accents;
- * "&" = "and", VII = 7), the ROM's own region first, then USA, World, Europe,
- * Japan, the same disc first; else the shortest title that starts with it.
+ * "&" and "and", VII = 7), the ROM's own region first, then USA, World, Europe,
+ * Japan, the same disc first; else a guess: the shortest title that starts
+ * with it.
  * The cover is scaled to fit --max (400) and saved as <ROM folder>/media/
  * covers/<file name without extension>.jpg, which the menu shows for games
  * whose gamelist.xml gives no image (ui/games.c). Nothing else is written:
- * no gamelist.xml, and no existing cover unless --replace (a .jpg only: the
- * downloads; a .png is a picture of the player's own and wins anyway).
+ * no gamelist.xml, and no existing cover unless --replace, which replaces the
+ * covers a download picked by itself (covers_img_is_auto()): never one of the
+ * player's own, nor one from Choose cover.
  *
  * --suggest (Choose cover, in the game's options): the 20 names closest to
  * QUERY (a ROM file name or words typed in the menu), best first, one per
- * line in OUT: "<kind> TAB <name>" (the other kind when the first has none).
+ * line in OUT: "<kind> TAB <name>". When the first kind does not have the very
+ * title, the names that only the other kind has are among them.
  * --get: the picture NAME of SYSTEM, saved as OUT (a .jpg).
  *
  * Progress, for the menu's task page: "<percent> covers <done> <total>
@@ -68,6 +72,7 @@
 #define IMAGE_MAX (8u * 1024 * 1024)
 #define CACHE_DAYS 7
 #define SUGGEST_MAX 20
+#define SAME_TITLE 1100              /* similarity() of the very title */
 
 static const struct {
 	const char *folder, *libretro;
@@ -108,8 +113,6 @@ static const struct {
 	{ "scummvm", "ScummVM" },
 	{ "doom", "DOOM" },
 	{ "cavestory", "Cave Story" },
-	/* the Ports section: nearly all of them were Nintendo 64 games */
-	{ "native", "Nintendo - Nintendo 64" },
 };
 
 static const char *g_progress;
@@ -222,7 +225,8 @@ static void thumb_name(const char *s, char *out, size_t n)
 
 /* ------------------------------------------------------------- matching
  * The words of a title, outside (tags) and [tags]: lower case letters and
- * digits, accents folded ("Pokémon" = "Pokemon"), "&" = "and", apostrophes
+ * digits, accents folded ("Pokémon" = "Pokemon"), without "&" and "and" (the
+ * server's names have a "_" for "&": "Name _ Name"), apostrophes
  * dropped ("Don't" = "dont"), II to IX and V as digits ("Final Fantasy VII" =
  * "Final Fantasy 7"), without "the" ("The Legend of Zelda" = "Legend of
  * Zelda, The") and without a disc number ("Disc 2", "Disk 2 of 3", "CD2",
@@ -298,9 +302,6 @@ static void words_of(const char *s, struct words *ws, int *disc)
 			s += 2;                       /* ’ like ' */
 		} else if (c == '\'') {
 			continue;
-		} else if (c == '&') {
-			memcpy(clean + o, " and ", 5);
-			o += 5;
 		} else {
 			clean[o++] = isalnum(c) ? (char)tolower(c) : ' ';
 		}
@@ -313,7 +314,7 @@ static void words_of(const char *s, struct words *ws, int *disc)
 		const char *w = raw.w[i];
 		int g;
 
-		if (!strcmp(w, "the"))
+		if (!strcmp(w, "the") || !strcmp(w, "and"))
 			continue;
 		if ((!strcmp(w, "disc") || !strcmp(w, "disk") || !strcmp(w, "cd")) && i + 1 < raw.n &&
 		    all_digits(raw.w[i + 1])) {
@@ -544,8 +545,8 @@ static int index_lower(const struct index *ix, const char *norm)
 	return lo;
 }
 
-/* The best cover name for a ROM file stem, NULL if none. */
-static const char *index_match(const struct index *ix, const char *stem)
+/* The best cover name with the same title as a ROM file stem, NULL if none. */
+static const char *index_same(const struct index *ix, const char *stem)
 {
 	char tn[512], norm[512], want[128];
 	const char *best = NULL;
@@ -568,26 +569,43 @@ static const char *index_match(const struct index *ix, const char *stem)
 			best = ix->e[i].name;
 		}
 	}
-	if (best)
-		return best;
-	/* a shortened title ("Donkey Kong Country 2" for "Donkey Kong Country 2
-	 * - Diddy's Kong Quest"): the shortest title that starts with it, for
-	 * titles long enough not to be ambiguous */
-	if (strlen(norm) >= 8) {
-		size_t nl = strlen(norm), best_len = (size_t)-1;
+	return best;
+}
 
-		for (int i = lo; i < ix->n && !strncmp(ix->e[i].norm, norm, nl); i++) {
-			size_t len = strlen(ix->e[i].norm);
-			int rank = entry_rank(&ix->e[i], want, disc);
+/* A guess for a shortened title ("Donkey Kong Country 2" for "Donkey Kong
+ * Country 2 - Diddy's Kong Quest"): the shortest title that starts with it,
+ * for titles long enough not to be ambiguous. Only when no list has the title
+ * itself: it also finds the next part of a series. */
+static const char *index_guess(const struct index *ix, const char *stem)
+{
+	char norm[512], want[128];
+	const char *best = NULL;
+	int best_rank = 9999, disc;
+	size_t nl, best_len = (size_t)-1;
 
-			if (len < best_len || (len == best_len && rank < best_rank)) {
-				best_len = len;
-				best_rank = rank;
-				best = ix->e[i].name;
-			}
+	norm_title(stem, norm, sizeof(norm), &disc);
+	region_of(stem, want, sizeof(want));
+	nl = strlen(norm);
+	if (nl < 8)
+		return NULL;
+	for (int i = index_lower(ix, norm); i < ix->n && !strncmp(ix->e[i].norm, norm, nl); i++) {
+		size_t len = strlen(ix->e[i].norm);
+		int rank = entry_rank(&ix->e[i], want, disc);
+
+		if (len < best_len || (len == best_len && rank < best_rank)) {
+			best_len = len;
+			best_rank = rank;
+			best = ix->e[i].name;
 		}
 	}
 	return best;
+}
+
+static bool index_has(const struct index *ix, const char *norm)
+{
+	int i = index_lower(ix, norm);
+
+	return i < ix->n && !strcmp(ix->e[i].norm, norm);
 }
 
 /* How close an entry is to the query, 0-1100: the share of words both have
@@ -601,7 +619,7 @@ static int similarity(const struct words *q, const char *qnorm, const struct ent
 	int c2 = 0, score;
 
 	if (!strcmp(qnorm, e->norm))
-		return 1100;
+		return SAME_TITLE;
 	words_of(e->name, &ew, NULL);
 	if (!q->n || !ew.n)
 		return 0;
@@ -633,78 +651,111 @@ static int similarity(const struct words *q, const char *qnorm, const struct ent
 	return score;
 }
 
-/* --suggest: the SUGGEST_MAX best names for query into out */
-static int suggest(const struct index *ix, int kind, const char *query, const char *out)
+/* --suggest: the best names so far, best first */
+struct picks {
+	int n;
+	struct {
+		const struct entry *e;
+		int kind, score, rank;
+	} p[SUGGEST_MAX];
+};
+
+/* Adds the names of a list that are close to query; not those whose title is
+ * in skip (NULL: none). A higher score comes first, then the list added
+ * first, the better rank and the shorter name. */
+static void suggest_add(struct picks *b, const struct index *ix, int kind, const char *query,
+			const struct index *skip)
 {
-	int best[SUGGEST_MAX], score[SUGGEST_MAX], rank[SUGGEST_MAX], nb = 0, disc;
-	char qnorm[512], want[128], tmp[1200];
+	char qnorm[512], want[128];
 	struct words q;
-	FILE *f;
+	int disc;
 
 	words_of(query, &q, &disc);
 	norm_title(query, qnorm, sizeof(qnorm), NULL);
 	region_of(query, want, sizeof(want));
 	for (int i = 0; i < ix->n; i++) {
-		int sc = similarity(&q, qnorm, &ix->e[i]), rk, k;
+		const struct entry *e = &ix->e[i];
+		int sc = similarity(&q, qnorm, e), rk, k;
 
-		if (sc < 200)
+		if (sc < 200 || (skip && index_has(skip, e->norm)))
 			continue;
-		rk = entry_rank(&ix->e[i], want, disc);
-		/* the place in the sorted list: higher score, then better rank, then the shorter name */
-		for (k = nb; k > 0; k--) {
-			const struct entry *o = &ix->e[best[k - 1]];
-
-			if (score[k - 1] > sc || (score[k - 1] == sc && (rank[k - 1] < rk ||
-			    (rank[k - 1] == rk && strlen(o->name) <= strlen(ix->e[i].name)))))
+		rk = entry_rank(e, want, disc);
+		for (k = b->n; k > 0; k--) {
+			if (b->p[k - 1].score != sc) {
+				if (b->p[k - 1].score > sc)
+					break;
+			} else if (b->p[k - 1].kind != kind || b->p[k - 1].rank < rk ||
+				   (b->p[k - 1].rank == rk && strlen(b->p[k - 1].e->name) <= strlen(e->name))) {
 				break;
+			}
 		}
 		if (k >= SUGGEST_MAX)
 			continue;
-		if (nb < SUGGEST_MAX)
-			nb++;
-		memmove(best + k + 1, best + k, sizeof(int) * (size_t)(nb - 1 - k));
-		memmove(score + k + 1, score + k, sizeof(int) * (size_t)(nb - 1 - k));
-		memmove(rank + k + 1, rank + k, sizeof(int) * (size_t)(nb - 1 - k));
-		best[k] = i;
-		score[k] = sc;
-		rank[k] = rk;
+		if (b->n < SUGGEST_MAX)
+			b->n++;
+		memmove(&b->p[k + 1], &b->p[k], sizeof(b->p[0]) * (size_t)(b->n - 1 - k));
+		b->p[k].e = e;
+		b->p[k].kind = kind;
+		b->p[k].score = sc;
+		b->p[k].rank = rk;
 	}
+}
+
+/* The count, or -1 when out cannot be written */
+static int suggest_write(const struct picks *b, const char *out)
+{
+	char tmp[1200];
+	FILE *f;
+
 	snprintf(tmp, sizeof(tmp), "%s.tmp", out);
 	f = fopen(tmp, "w");
 	if (!f)
 		return -1;
-	for (int k = 0; k < nb; k++)
-		fprintf(f, "%s\t%s\n", g_kind_name[kind], ix->e[best[k]].name);
+	for (int k = 0; k < b->n; k++)
+		fprintf(f, "%s\t%s\n", g_kind_name[b->p[k].kind], b->p[k].e->name);
 	if (fclose(f) != 0 || rename(tmp, out) != 0) {
 		unlink(tmp);
 		return -1;
 	}
-	return nb;
+	return b->n;
 }
 
-/* The box art NAME of a system, scaled to fit max, as a JPEG at out (a
- * .tmp beside it, then renamed). 0, or -1 (*ep, err). */
-static int fetch_cover(const char *lr, int kind, const char *name, const char *out, int max, enum rsu_err *ep,
-		       char *err, size_t errn)
+/* Room for more pictures in dir (which is there). They are small, but a card
+ * filled to the last byte loses the player's next save. */
+static bool room_in(const char *dir)
+{
+	struct statvfs vs;
+
+	return statvfs(dir, &vs) != 0 || (uint64_t)vs.f_bavail * vs.f_frsize >= 8u << 20;
+}
+
+/* The picture NAME of a system, scaled to fit max, as a JPEG at out (a .tmp
+ * beside it, then renamed). chosen: the player picked it. 0, or -1 (*ep, err;
+ * *full: there was no room for it). */
+static int fetch_cover(const char *lr, int kind, const char *name, const char *out, int max, bool chosen,
+		       enum rsu_err *ep, bool *full, char *err, size_t errn)
 {
 	struct membuf m = { .max = IMAGE_MAX };
 	enum rsu_err e;
 	char enc[1600], lre[600], url[2400], tmp[1800];
-	int rc = -1;
+	int rc = -1, w;
 
+	*full = false;
 	url_encode(name, enc, sizeof(enc));
 	url_encode(lr, lre, sizeof(lre));
 	snprintf(url, sizeof(url), SERVER "/%s/%s/%s.png", lre, g_kind_dir[kind], enc);
 	e = download(url, &m, err, errn);
 	snprintf(tmp, sizeof(tmp), "%s.tmp", out);
-	if (e || !m.b || covers_img_write(m.b, m.len, max, 85, tmp) < 0) {
-		if (!e)
-			snprintf(err, errn, "not an image");
-		unlink(tmp);
-	} else if (rename(tmp, out) == 0) {
+	w = e || !m.b ? COVERS_IMG_BAD : covers_img_write(m.b, m.len, max, chosen, tmp);
+	if (w == 0 && rename(tmp, out) == 0) {
 		rc = 0;
 	} else {
-		snprintf(err, errn, "%s", strerror(errno));
+		if (w == COVERS_IMG_BAD && !e)
+			snprintf(err, errn, "not an image");
+		else if (w != COVERS_IMG_BAD) {
+			*full = errno == ENOSPC || errno == EDQUOT;
+			snprintf(err, errn, "%s", strerror(errno));
+		}
 		unlink(tmp);
 	}
 	free(m.b);
@@ -801,14 +852,16 @@ static enum rsu_err download(const char *url, struct membuf *m, char *err, size_
 }
 
 /* --suggest and --get: one system, for the menu's Choose cover. Prints "ok
- * <count>" or "error <reason>" (network, clock, tls, system, write). */
+ * <count>" or "error <reason>" (network, clock, tls, system, nospace, write). */
 static int one_system(const char *mode, int kind, const char *sys, const char *arg, const char *out, int max,
 		      const char *cache_dir)
 {
 	const char *lr = libretro_name(sys);
 	char err[512] = "", dir[1100], *slash;
 	enum rsu_err e = RSU_OK;
-	struct index ix = { 0 };
+	struct index ix = { 0 }, other = { 0 };
+	struct picks b = { 0 };
+	bool full;
 	bool film = !strcmp(sys, FILM_SYSTEM);
 	int n;
 
@@ -832,6 +885,10 @@ static int one_system(const char *mode, int kind, const char *sys, const char *a
 		if (slash) {
 			*slash = 0;
 			mkdir_p(dir);
+			if (!room_in(dir)) {
+				printf("error nospace\n");
+				return 1;
+			}
 		}
 		if (film) {
 			n = film_get(out, arg, max, &e, err, sizeof(err));
@@ -843,26 +900,36 @@ static int one_system(const char *mode, int kind, const char *sys, const char *a
 			printf("ok 1\n");
 			return 0;
 		}
-		if (fetch_cover(lr, kind, arg, out, max, &e, err, sizeof(err)) < 0) {
+		if (fetch_cover(lr, kind, arg, out, max, true, &e, &full, err, sizeof(err)) < 0) {
+			/* first the line the menu reads */
+			printf("error %s\n", e ? reason(e) : full ? "nospace" : "write");
+			fflush(stdout);
 			fprintf(stderr, "rsos-covers: %s: %s\n", arg, err);
-			printf("error %s\n", e ? reason(e) : "write");
 			return 1;
 		}
 		printf("ok 1\n");
 		return 0;
 	}
-	/* the kind asked for, else the other one */
-	for (int k = 0; k < 2; k++, kind = !kind) {
-		if (index_load(&ix, sys, lr, kind, cache_dir, &e, err, sizeof(err)) < 0) {
+	if (index_load(&ix, sys, lr, kind, cache_dir, &e, err, sizeof(err)) < 0) {
+		fprintf(stderr, "rsos-covers: %s: %s\n", sys, err);
+		printf("error %s\n", reason(e));
+		return 1;
+	}
+	suggest_add(&b, &ix, kind, arg, NULL);
+	/* not the very title: what the other kind has besides */
+	if (!b.n || b.p[0].score < SAME_TITLE) {
+		if (index_load(&other, sys, lr, !kind, cache_dir, &e, err, sizeof(err)) >= 0) {
+			suggest_add(&b, &other, !kind, arg, &ix);
+		} else if (!b.n) {
 			fprintf(stderr, "rsos-covers: %s: %s\n", sys, err);
 			printf("error %s\n", reason(e));
+			index_free(&ix);
 			return 1;
 		}
-		n = suggest(&ix, kind, arg, out);
-		index_free(&ix);
-		if (n != 0)
-			break;
 	}
+	n = suggest_write(&b, out);
+	index_free(&ix);
+	index_free(&other);
 	if (n < 0) {
 		printf("error write\n");
 		return 1;
@@ -1044,14 +1111,15 @@ int main(int argc, char **argv)
 		for (int k = i; k < j && !g_cancel; k++, done++) {
 			char stem[512], dir[1100], out[1700], err[512];
 			const char *name;
-			struct statvfs vs;
 			enum rsu_err e;
+			bool full;
 			int got = kind;
 
 			stem_of(games[k].path, stem, sizeof(stem));
-			name = index_match(&ix, stem);
+			name = index_same(&ix, stem);
 			progress("%d covers %d %d %s", ngames ? done * 100 / ngames : 0, done, ngames, sys);
-			/* not there in this kind: the other one (its listing once) */
+			/* the title is not there in this kind: in the other one (its
+			 * listing once), and only then a guess, in this kind first */
 			if (!name) {
 				if (!fb_tried) {
 					fb_tried = 1;
@@ -1059,7 +1127,9 @@ int main(int argc, char **argv)
 						fprintf(stderr, "rsos-covers: %s: %s listing: %s\n", sys,
 							g_kind_name[!kind], err);
 				}
-				if ((name = index_match(&fb, stem)))
+				if ((name = index_same(&fb, stem)))
+					got = !kind;
+				else if (!(name = index_guess(&ix, stem)) && (name = index_guess(&fb, stem)))
 					got = !kind;
 			}
 			if (!name) {
@@ -1070,11 +1140,11 @@ int main(int argc, char **argv)
 			}
 			snprintf(dir, sizeof(dir), "%s/media/covers", games[k].root);
 			snprintf(out, sizeof(out), "%s/%s.jpg", dir, stem);
-			if (!replace && access(out, F_OK) == 0) {
+			if (access(out, F_OK) == 0 && (!replace || !covers_img_is_auto(out))) {
 				found++;                      /* there already */
 				continue;
 			}
-			if (mkdir_p(dir) < 0 || (statvfs(dir, &vs) == 0 && (uint64_t)vs.f_bavail * vs.f_frsize < 8u << 20)) {
+			if (mkdir_p(dir) < 0 || !room_in(dir)) {
 				progress("error nospace");
 				fprintf(stderr, "rsos-covers: %s: no room\n", dir);
 				index_free(&ix);
@@ -1083,7 +1153,7 @@ int main(int argc, char **argv)
 					fclose(mf);
 				return 1;
 			}
-			if (fetch_cover(lr, got, name, out, max, &e, err, sizeof(err)) < 0) {
+			if (fetch_cover(lr, got, name, out, max, false, &e, &full, err, sizeof(err)) < 0) {
 				if (e)
 					last = e;
 				fprintf(stderr, "rsos-covers: %s: %s\n", name, err);

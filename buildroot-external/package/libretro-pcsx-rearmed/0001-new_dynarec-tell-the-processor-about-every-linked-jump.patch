@@ -1,0 +1,43 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] new_dynarec: tell the processor about every linked jump
+
+A rare crash (signal 11) of PlayStation games on the A20 (Cortex-A7).
+
+When a block of generated code jumps to another one for the first time, the
+jump goes to a stub, and dyna_linker then changes the jump instruction so that
+it leads straight to the other block. On 32-bit ARM, ndrc_patch_link() left out
+the cache maintenance after that change to save a system call. It relied on
+the processor to take either the old or the new jump, and dyna_linker knows
+how to handle the old one ("stale i-cache").
+
+A Cortex-A7 can also do a mix of both: it runs the instructions of the old
+target (the stub) with the program counter of the new one, probably from its
+branch target instruction cache. The stub then loads its two literals from the
+wrong place, gets two instructions instead of two addresses, and dyna_linker
+reads from an address that does not exist. The reported place of the crash is
+wrong as well, since it is counted from the new target.
+
+Seen in a memory dump of such a crash (every register fits), and repeated with
+a small test program on both cores of the console: 1,582 mixed jumps in
+2.5 million changes without cache maintenance, none in 2.4 million with it.
+No difference in speed was measured. The arm64 code has always done it.
+---
+--- a/libpcsxcore/new_dynarec/new_dynarec.c
++++ b/libpcsxcore/new_dynarec/new_dynarec.c
+@@ -1983,11 +1983,12 @@
+   set_jump_target_far1(insn, target);
+   ndrc_add_jump_out(vaddr, stub);
+ 
+-#if defined(__aarch64__) || defined(NO_WRITE_EXEC)
+-  // arm64: no syscall concerns, dyna_linker lacks stale detection
+-  // w^x: have to do costly permission switching anyway
++  // Needed on 32-bit ARM too, although dyna_linker has stale i-cache detection:
++  // a Cortex-A7 may otherwise run the instructions of the old branch target
++  // with the pc of the new one (probably from its branch target instruction
++  // cache). The stub then loads its literals from the wrong place and
++  // dyna_linker crashes.
+   new_dyna_clear_cache(NDRC_WRITE_OFFSET(insn), NDRC_WRITE_OFFSET(insn_end));
+-#endif
+   //end_tcache_write(insn, insn_end, 1);
+   mprotect_w_x(insn, insn_end, 1);
+ }

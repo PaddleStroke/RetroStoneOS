@@ -42,6 +42,7 @@ static int state_ioctl(int fd, unsigned long request, ...)
 
 #define CHECK(c, label) do { printf("  %s: %s\n", (c) ? "ok" : "FAIL", label); \
 	if (!(c)) failures++; } while (0)
+#define CHECKF(c, ...) do { char l_[160]; snprintf(l_, sizeof(l_), __VA_ARGS__); CHECK(c, l_); } while (0)
 
 static void overflow(bool held)
 {
@@ -138,6 +139,7 @@ struct rig {
 	struct input in;
 	struct dev pad, ext;      /* the built-in buttons, a USB pad */
 	int fds[2], efds[2];
+	uint16_t ext_bus;         /* the USB pad's bus, 0 = USB */
 };
 
 static void rig_open(struct rig *r)
@@ -188,6 +190,18 @@ static void key(struct rig *r, bool ext, int code, int value)
 	};
 
 	if (write(ext ? r->efds[1] : r->fds[1], ev, sizeof(ev)) != sizeof(ev)) exit(2);
+	input_poll(&r->in);
+}
+
+/* One axis event + SYN_REPORT on the USB pad's pipe, then a poll. */
+static void axis(struct rig *r, int code, int value)
+{
+	struct input_event ev[2] = {
+		{ .type = EV_ABS, .code = (uint16_t)code, .value = value },
+		{ .type = EV_SYN, .code = SYN_REPORT },
+	};
+
+	if (write(r->efds[1], ev, sizeof(ev)) != sizeof(ev)) exit(2);
 	input_poll(&r->in);
 }
 
@@ -359,6 +373,428 @@ static void keyboard_in_game(void)
 	key(&r, true, KEY_TAB, 0);
 	/* nothing of it reaches a player */
 	CHECK(!HELD(&r, 0, IN_START) && !HELD(&r, 0, IN_SELECT), "player 1 does not see the keyboard");
+	rig_close(&r);
+}
+
+/* A Retrolink N64 pad (0079:0006, buttons as recorded on a console):
+ * A b6, B b8, Z b7, L b4, R b5, Start b9, C-up b0, C-down b2, C-left b3,
+ * C-right b1, in the database's names for an N64 pad (input.h) */
+#define RETROLINK_N64 "a:b6,b:b8,-righty:b0,+righty:b2,-rightx:b3,+rightx:b1,lefttrigger:b7," \
+	"leftshoulder:b4,rightshoulder:b5,start:b9,dpup:h0.1,type:n64"
+#define N64B(i) (BTN_TRIGGER + (i))
+
+static bool next_nav(struct input *in, enum input_btn want)
+{
+	struct input_nav ev;
+	bool seen = false;
+
+	while (input_next_nav(in, &ev))
+		if (ev.btn == want && ev.type == IN_NAV_PRESS)
+			seen = true;
+	return seen;
+}
+
+static void n64_pad(void)
+{
+	struct rig r;
+	enum input_hotkey hk;
+	bool seen;
+
+	puts("input: an N64 pad profile (type n64)");
+	rig_open(&r);
+	kernel_held = false;
+	map_reset(&r.ext);
+	for (int c = 0; c < KEY_CNT; c++)
+		r.ext.btn_index[c] = -1;
+	for (int i = 0; i < 12; i++)
+		r.ext.btn_index[N64B(i)] = (int16_t)i;
+	r.ext.hat_index[0] = 0;
+	CHECK(apply_sdl_mapping(&r.ext, RETROLINK_N64) >= 10, "the profile applies");
+	CHECK(r.ext.type == IN_PAD_N64, "its type is n64");
+	strlcpy_(r.ext.guid, "03000000790000000600000010010000", sizeof(r.ext.guid));
+	strlcpy_(r.ext.name, "Generic USB Joystick", sizeof(r.ext.name));
+	r.ext.source = IN_MAP_USER;
+	r.ext.configured = true;
+
+	/* its stick: not in the profile, so the usual X / Y axes */
+	{
+		unsigned long absbits[ABS_CNT / (8 * sizeof(unsigned long)) + 1] = { 0 };
+		struct input_event ev = { .type = EV_ABS, .code = ABS_X, .value = 255 };
+		char elem[16];
+
+		absbits[0] = (1UL << ABS_X) | (1UL << ABS_Y);
+		default_left_stick(&r.ext, absbits);
+		CHECK(r.ext.ax[ABS_X].kind == AX_STICK && r.ext.ax[ABS_Y].kind == AX_STICK,
+		      "a profile without the stick gets X / Y");
+		/* the wizard: an 8-bit stick (0..255, rest 128) pushed all the way */
+		r.ext.axis_index[ABS_X] = 0;
+		r.ext.axis_index[ABS_Y] = 1;
+		for (int a = ABS_X; a <= ABS_Y; a++) {
+			r.ext.absinfo[a] = (struct input_absinfo){ .minimum = 0, .maximum = 255 };
+			r.ext.abs_rest[a] = 128;
+		}
+		r.in.cap_slot = 1;
+		capture_event(&r.in, &r.ext, &ev);
+		seen = input_capture_next(&r.in, elem, sizeof(elem)) && !strcmp(elem, "+a0");
+		CHECK(seen, "the wizard sees an 8-bit stick pushed right");
+		r.in.cap_slot = -1;
+	}
+
+	/* in a game: positional for the N64 core, C buttons also on the right stick */
+	r.in.mode = INPUT_MODE_GAME;
+	key(&r, true, N64B(6), 1);
+	CHECK(HELD(&r, 1, IN_B), "A is RetroPad B (the N64 core's A)");
+	key(&r, true, N64B(6), 0);
+	key(&r, true, N64B(0), 1);
+	CHECK(input_port_analog(&r.in, 1, 1, 1) == -0x7fff, "C-up pushes the right stick up");
+	key(&r, true, N64B(0), 0);
+	CHECK(input_port_analog(&r.in, 1, 1, 1) == 0, "and lets it go");
+	key(&r, true, N64B(1), 1);
+	CHECK(input_port_analog(&r.in, 1, 1, 0) == 0x7fff, "C-right pushes it right");
+	key(&r, true, N64B(1), 0);
+
+	/* Z + Start: a short press is ordinary play, a held second the menu */
+	while (input_next_hotkey(&r.in, &hk))
+		;
+	key(&r, true, N64B(7), 1);
+	key(&r, true, N64B(9), 1);
+	CHECK(input_quit_combo_held(&r.in), "Z + Start counts as the quit combination");
+	seen = next_hk(&r.in, IN_HK_MENU);
+	CHECK(!seen, "Z + Start pressed: no menu yet");
+	CHECK(input_timeout_ms(&r.in) > 0 && input_timeout_ms(&r.in) <= 1000, "the hold is timed");
+	r.ext.held_check_at = ui_now_ms() + 60000;   /* the mock's kernel state says released */
+	usleep(1100 * 1000);
+	input_poll(&r.in);
+	seen = next_hk(&r.in, IN_HK_MENU);
+	CHECK(seen, "Z + Start held a second opens the in-game menu");
+	key(&r, true, N64B(9), 0);
+	key(&r, true, N64B(7), 0);
+
+	/* in the menus: A confirms, B goes back */
+	input_set_mode(&r.in, INPUT_MODE_UI);
+	while (next_nav(&r.in, IN_A))
+		;
+	key(&r, true, N64B(6), 1);
+	seen = next_nav(&r.in, IN_A);
+	CHECK(seen, "in the menu, A confirms");
+	key(&r, true, N64B(6), 0);
+	key(&r, true, N64B(8), 1);
+	seen = next_nav(&r.in, IN_B);
+	CHECK(seen, "and B goes back");
+	key(&r, true, N64B(8), 0);
+	rig_close(&r);
+}
+
+/* ------------------------------------------ known pads (no hardware here) */
+#define END (-1)
+
+static void set_bits(unsigned long *bits, const int *codes)
+{
+	for (; *codes != END; codes++)
+		bits[*codes / BITS_PER_LONG_] |= 1ul << (*codes % BITS_PER_LONG_);
+}
+
+/* The pad as the kernel would show it (bus, ids, driver, codes), resolved
+ * as input_open() does, into the rig's USB slot */
+static void plug_known(struct rig *r, uint16_t vendor, uint16_t product, uint16_t version,
+		 const char *driver, const char *name, const int *keys, const int *abs)
+{
+	unsigned long kb[NBITS(KEY_CNT)] = { 0 }, ab[NBITS(ABS_CNT)] = { 0 };
+	struct input_nav ev;
+	enum input_hotkey hk;
+
+	set_bits(kb, keys);
+	set_bits(ab, abs);
+	r->ext.id = (struct input_id){ .bustype = r->ext_bus ? r->ext_bus : BUS_USB, .vendor = vendor, .product = product,
+				       .version = version };
+	strlcpy_(r->ext.driver, driver, sizeof(r->ext.driver));
+	strlcpy_(r->ext.name, name, sizeof(r->ext.name));
+	resolve_mapping(&r->in, &r->ext, kb, ab);
+	pad_release_all(&r->ext.own);
+	memset(r->ext.down, 0, sizeof(r->ext.down));
+	r->ext.own.has_analog = has_left_stick(&r->ext, ab);
+	while (input_next_nav(&r->in, &ev))
+		;
+	while (input_next_hotkey(&r->in, &hk))
+		;
+}
+
+/* A press and release in a game: the RetroPad buttons it held */
+static uint16_t game_press(struct rig *r, int code)
+{
+	uint16_t b;
+
+	input_set_mode(&r->in, INPUT_MODE_GAME);
+	key(r, true, code, 1);
+	b = input_port_buttons(&r->in, 1);
+	key(r, true, code, 0);
+	return b;
+}
+
+/* A press and release in the menus: did the menu see `want`? */
+static bool ui_press(struct rig *r, int code, enum input_btn want)
+{
+	bool seen;
+
+	input_set_mode(&r->in, INPUT_MODE_UI);
+	while (next_nav(&r->in, want))
+		;
+	key(r, true, code, 1);
+	seen = next_nav(&r->in, want);
+	key(r, true, code, 0);
+	return seen;
+}
+
+static void known_pads(void)
+{
+	/* linux 6.18 hid-nintendo, n64con_button_mappings */
+	static const int nso_n64_keys[] = { BTN_A, BTN_B, BTN_C, BTN_X, BTN_Y, BTN_Z, BTN_TL, BTN_TR,
+					    BTN_TL2, BTN_TR2, BTN_SELECT, BTN_START, BTN_MODE, END };
+	static const int stick_hat[] = { ABS_X, ABS_Y, ABS_HAT0X, ABS_HAT0Y, END };
+	/* a 16-button HID joystick (hid-generic) with six axes */
+	static const int hid16[] = { 0x120, 0x121, 0x122, 0x123, 0x124, 0x125, 0x126, 0x127, 0x128,
+				     0x129, 0x12a, 0x12b, 0x12c, 0x12d, 0x12e, 0x12f, END };
+	static const int six_axes[] = { ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, END };
+	/* a 15-button HID gamepad (BTN_SOUTH ...) */
+	static const int gp15[] = { 0x130, 0x131, 0x132, 0x133, 0x134, 0x135, 0x136, 0x137, 0x138,
+				    0x139, 0x13a, 0x13b, 0x13c, 0x13d, 0x13e, END };
+	static const int four_axes_hat[] = { ABS_X, ABS_Y, ABS_Z, ABS_RZ, ABS_HAT0X, ABS_HAT0Y, END };
+	/* xpad: BTN_X (the kernel's NORTH) is the left button, BTN_Y (WEST) the
+	 * top one; the first Xbox's black and white buttons are BTN_C / BTN_Z */
+	static const int x360_keys[] = { BTN_A, BTN_B, BTN_X, BTN_Y, BTN_TL, BTN_TR, BTN_SELECT,
+					 BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR, END };
+	static const int x360_abs[] = { ABS_X, ABS_Y, ABS_Z, ABS_RX, ABS_RY, ABS_RZ, ABS_HAT0X,
+					ABS_HAT0Y, END };
+	static const int xbox1_keys[] = { BTN_A, BTN_B, BTN_X, BTN_Y, BTN_C, BTN_Z, BTN_SELECT,
+					  BTN_START, BTN_THUMBL, BTN_THUMBR, END };
+	/* an arcade stick (xpad, L2 / R2 as buttons) */
+	static const int hori_abs[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y, END };
+	/* hid-steam: its labels are the Xbox's */
+	static const int steam_keys[] = { BTN_A, BTN_B, BTN_X, BTN_Y, BTN_TL, BTN_TR, BTN_TL2, BTN_TR2,
+					  BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR,
+					  BTN_DPAD_UP, BTN_DPAD_DOWN, BTN_DPAD_LEFT, BTN_DPAD_RIGHT,
+					  BTN_THUMB, BTN_THUMB2, BTN_GEAR_DOWN, BTN_GEAR_UP, END };
+	static const int steam_abs[] = { ABS_X, ABS_Y, ABS_RX, ABS_RY, ABS_HAT0X, ABS_HAT0Y, ABS_HAT2X,
+					 ABS_HAT2Y, END };
+	/* hid-playstation */
+	static const int ps_keys[] = { BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TL, BTN_TR, BTN_TL2,
+				       BTN_TR2, BTN_SELECT, BTN_START, BTN_MODE, BTN_THUMBL, BTN_THUMBR, END };
+	/* hid-nintendo gencon / nescon / a right Joy-Con (SL and SR are TL and
+	 * TL2; its stick is RX / RY, and it has no other axis) */
+	static const int gen_keys[] = { BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_Z, BTN_TL,
+					BTN_TR, BTN_SELECT, BTN_START, BTN_MODE, END };
+	static const int nes_keys[] = { BTN_SOUTH, BTN_EAST, BTN_TL, BTN_TR, BTN_SELECT, BTN_START, END };
+	static const int jcr_keys[] = { BTN_SOUTH, BTN_EAST, BTN_NORTH, BTN_WEST, BTN_TR, BTN_TR2,
+					BTN_START, BTN_THUMBR, BTN_MODE, BTN_TL, BTN_TL2, END };
+	static const int jcr_abs[] = { ABS_RX, ABS_RY, END };
+	/* a DualSense's touch pad, a device of its own */
+	static const int touch_keys[] = { BTN_LEFT, BTN_TOOL_FINGER, BTN_TOUCH, BTN_TOOL_DOUBLETAP, END };
+	static const int touch_abs[] = { ABS_X, ABS_Y, ABS_MT_SLOT, ABS_MT_POSITION_X,
+					 ABS_MT_POSITION_Y, END };
+	struct rig r;
+	char dir[] = "/tmp/rsos-input-XXXXXX", path[128];
+	unsigned long kb[NBITS(KEY_CNT)] = { 0 }, ab[NBITS(ABS_CNT)] = { 0 };
+	enum input_hotkey hk;
+	bool seen;
+	uint16_t b;
+	FILE *f;
+
+	puts("input: known pads, as their kernel drivers and the database lay them out");
+	rig_open(&r);
+	kernel_held = false;
+	if (!mkdtemp(dir))
+		exit(2);
+	r.in.cfg.user_map_dir = dir;
+	r.in.cfg.gcdb_path = "third_party/sdl-gamecontrollerdb/gamecontrollerdb.txt";
+
+	/* Nintendo Switch Online N64 (hid-nintendo) */
+	plug_known(&r, 0x057e, 0x2019, 0x8111, "nintendo", "N64 Controller", nso_n64_keys, stick_hat);
+	CHECK(r.ext.source == IN_MAP_PROFILE && r.ext.type == IN_PAD_N64, "NSO N64: a built-in N64 profile");
+	input_set_mode(&r.in, INPUT_MODE_GAME);
+	key(&r, true, BTN_SELECT, 1);
+	CHECK(input_port_analog(&r.in, 1, 1, 1) == -0x7fff, "NSO N64: C-up (the kernel's Select) is C-up");
+	key(&r, true, BTN_SELECT, 0);
+	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_Y), "NSO N64: B (the kernel's EAST) is the N64 core's B");
+	CHECK(game_press(&r, BTN_TL2) == BTN_MASK(IN_L2), "NSO N64: Z is L2");
+	CHECK(ui_press(&r, BTN_SOUTH, IN_A), "NSO N64: A confirms in the menu");
+
+	/* Mayflash GameCube adapter, PC mode (hid-generic; the database knows it) */
+	plug_known(&r, 0x0079, 0x1844, 0x0110, "hid-generic", "Mayflash GC", hid16, six_axes);
+	CHECK(r.ext.source == IN_MAP_GCDB && r.ext.type == IN_PAD_GC, "Mayflash: a GameCube pad from the database");
+	CHECK(game_press(&r, 0x121) == BTN_MASK(IN_B), "GameCube: A is RetroPad B");
+	CHECK(game_press(&r, 0x120) == BTN_MASK(IN_Y), "GameCube: B (left of A) is RetroPad Y");
+	CHECK(game_press(&r, 0x122) == BTN_MASK(IN_A), "GameCube: X (right of A) is RetroPad A");
+	CHECK(game_press(&r, 0x127) == BTN_MASK(IN_R), "GameCube: Z is R1");
+	CHECK(ui_press(&r, 0x121, IN_A), "GameCube: A confirms in the menu");
+	CHECK(ui_press(&r, 0x120, IN_B), "GameCube: B goes back");
+	input_set_mode(&r.in, INPUT_MODE_GAME);
+	key(&r, true, 0x127, 1);
+	key(&r, true, 0x129, 1);
+	CHECK(input_quit_combo_held(&r.in), "GameCube: Z + Start is the quit combination");
+	key(&r, true, 0x129, 0);
+	key(&r, true, 0x127, 0);
+
+	/* 8BitDo N64 (hid-generic; the database knows it): C on a real stick */
+	plug_known(&r, 0x2dc8, 0x2869, 0x0111, "hid-generic", "8BitDo N64", gp15, four_axes_hat);
+	CHECK(r.ext.source == IN_MAP_GCDB && r.ext.type == IN_PAD_N64, "8BitDo N64: an N64 pad from the database");
+	CHECK(game_press(&r, 0x131) == BTN_MASK(IN_Y), "8BitDo N64: B is the N64 core's B");
+	CHECK(game_press(&r, 0x138) == BTN_MASK(IN_L2), "8BitDo N64: Z is L2");
+	CHECK(r.ext.ax[ABS_Z].kind == AX_STICK && r.ext.ax[ABS_Z].a == 1, "8BitDo N64: its C stick is the right stick");
+
+	/* Xbox pads (xpad), by position like every pad: the database's line, and
+	 * the driver's own layout for one the database does not know */
+	for (int i = 0; i < 2; i++) {
+		const char *who = i ? "an unknown Xbox pad" : "Xbox 360";
+
+		plug_known(&r, i ? 0x1234 : 0x045e, i ? 0x5678 : 0x028e, 0x0114, "xpad",
+			   "Microsoft X-Box 360 pad", x360_keys, x360_abs);
+		CHECKF(r.ext.source == (i ? IN_MAP_PROFILE : IN_MAP_GCDB) && r.ext.type == IN_PAD_MODERN,
+		       "%s: %s", who, i ? "the driver's layout" : "the database's line");
+		CHECKF(game_press(&r, BTN_A) == BTN_MASK(IN_B), "%s: A (bottom) is RetroPad B", who);
+		CHECKF(game_press(&r, BTN_B) == BTN_MASK(IN_A), "%s: B (right) is RetroPad A", who);
+		CHECKF(game_press(&r, BTN_X) == BTN_MASK(IN_Y), "%s: X (left) is RetroPad Y", who);
+		CHECKF(game_press(&r, BTN_Y) == BTN_MASK(IN_X), "%s: Y (top) is RetroPad X", who);
+		CHECKF(game_press(&r, BTN_TL) == BTN_MASK(IN_L) && game_press(&r, BTN_TR) == BTN_MASK(IN_R) &&
+		       game_press(&r, BTN_SELECT) == BTN_MASK(IN_SELECT) &&
+		       game_press(&r, BTN_START) == BTN_MASK(IN_START), "%s: L1, R1, Back and Start", who);
+		CHECKF(r.ext.ax[ABS_Z].kind == AX_TRIGGER && r.ext.ax[ABS_RX].kind == AX_STICK &&
+		       r.ext.ax[ABS_RX].a == 1, "%s: analog triggers, the right stick on RX / RY", who);
+		CHECKF(r.ext.own.has_analog, "%s: it has a stick", who);
+	}
+	input_set_mode(&r.in, INPUT_MODE_GAME);
+	while (input_next_hotkey(&r.in, &hk))
+		;
+	key(&r, true, BTN_MODE, 1);
+	seen = next_hk(&r.in, IN_HK_MENU);
+	CHECK(seen, "Guide in a game opens the in-game menu");
+	CHECK(!input_quit_combo_held(&r.in), "Guide held (that switches many pads off) never ends a game");
+	key(&r, true, BTN_MODE, 0);
+
+	/* the first Xbox's pads: black and white are R1 and L1 */
+	for (int i = 0; i < 2; i++) {
+		plug_known(&r, i ? 0x1234 : 0x045e, i ? 0x5679 : 0x0202, 0x0100, "xpad",
+			   "Microsoft X-Box pad v1 (US)", xbox1_keys, x360_abs);
+		CHECKF(game_press(&r, BTN_Z) == BTN_MASK(IN_L) && game_press(&r, BTN_C) == BTN_MASK(IN_R) &&
+		       game_press(&r, BTN_X) == BTN_MASK(IN_Y), "%s: white is L1, black R1, X on the left",
+		       i ? "an unknown first Xbox pad" : "first Xbox");
+	}
+
+	/* a line made under another driver (8BitDo's own mode) is not used */
+	plug_known(&r, 0x2dc8, 0x6001, 0x0111, "xpad", "8BitDo SN30 Pro", x360_keys, x360_abs);
+	CHECK(game_press(&r, BTN_A) == BTN_MASK(IN_B) && game_press(&r, BTN_X) == BTN_MASK(IN_Y) &&
+	      game_press(&r, BTN_START) == BTN_MASK(IN_START), "a database line that does not fit the driver is passed over");
+	plug_known(&r, 0x2dc8, 0x6001, 0x0111, "hid-generic", "8BitDo SN30 Pro", gp15, four_axes_hat);
+	CHECK(r.ext.source == IN_MAP_GCDB && game_press(&r, 0x131) == BTN_MASK(IN_B),
+	      "and it is used under its own driver");
+
+	/* fight sticks: the driver says they have a stick, the database knows better */
+	plug_known(&r, 0x0f0d, 0x0016, 0x0100, "xpad", "Hori Real Arcade Pro.EX", ps_keys, hori_abs);
+	CHECK(!r.ext.own.has_analog, "an arcade stick has no analog stick: its d-pad steers in N64 games");
+	CHECK(game_press(&r, BTN_X) == BTN_MASK(IN_Y), "and its X is RetroPad Y");
+
+	/* Steam Controller */
+	for (int i = 0; i < 2; i++) {
+		plug_known(&r, 0x28de, i ? 0x1199 : 0x1142, 0x0111, "hid-steam", "Steam Controller", steam_keys, steam_abs);
+		CHECKF(game_press(&r, BTN_X) == BTN_MASK(IN_Y) && game_press(&r, BTN_Y) == BTN_MASK(IN_X) &&
+		       game_press(&r, BTN_DPAD_UP) == BTN_MASK(IN_UP) && r.ext.ax[ABS_HAT0X].kind == AX_NONE,
+		       "Steam Controller%s: X left, Y top, the pad's clicks are the d-pad", i ? " (unknown)" : "");
+	}
+
+	/* PlayStation, by a listed version and by one no line has */
+	for (int i = 0; i < 2; i++) {
+		plug_known(&r, 0x054c, 0x0ce6, i ? 0x9999 : 0x8111, "playstation", "DualSense", ps_keys, x360_abs);
+		CHECKF(game_press(&r, BTN_NORTH) == BTN_MASK(IN_X) && game_press(&r, BTN_WEST) == BTN_MASK(IN_Y) &&
+		       game_press(&r, BTN_SOUTH) == BTN_MASK(IN_B) && game_press(&r, BTN_THUMBL) == BTN_MASK(IN_L3),
+		       "DualSense%s: triangle top, square left", i ? " (another version)" : "");
+	}
+
+	plug_known(&r, 0x054c, 0x0268, 0x0110, "sony", "PS3 pad", ps_keys, x360_abs);
+	CHECK(r.ext.source == IN_MAP_GCDB, "a version the driver did not mark: the database's line, whatever it says");
+
+	/* a pad without a stick that reports ABS_X / Y all the same */
+	{
+		static struct dev s;
+
+		map_reset(&s);
+		set_bits(kb, hid16);
+		set_bits(ab, stick_hat);
+		make_sdl_indices(&s, kb, ab);
+		CHECK(apply_sdl_mapping(&s, "a:b0,b:b1,dpup:h0.1") == 3, "a set-up without a stick");
+		default_left_stick(&s, ab);
+		CHECK(!has_left_stick(&s, ab), "stays without one: its d-pad steers in N64 games");
+		s.type = IN_PAD_N64;
+		default_left_stick(&s, ab);
+		CHECK(has_left_stick(&s, ab), "on an N64 pad the usual axes are its stick");
+		memset(kb, 0, sizeof(kb));
+		memset(ab, 0, sizeof(ab));
+	}
+
+	/* NSO Genesis: the kernel, not the database line for another layout */
+	plug_known(&r, 0x057e, 0x201e, 0x8111, "", "Sega Genesis Control Pad", gen_keys, stick_hat);
+	CHECK(r.ext.source == IN_MAP_PROFILE, "NSO Genesis: not the database's line");
+	CHECK(game_press(&r, BTN_WEST) == BTN_MASK(IN_Y), "NSO Genesis: A is RetroPad Y");
+	CHECK(game_press(&r, BTN_SOUTH) == BTN_MASK(IN_B), "NSO Genesis: B is RetroPad B");
+	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_A), "NSO Genesis: C is RetroPad A");
+
+	/* NSO NES (it says it is a Joy-Con) and a real right Joy-Con */
+	plug_known(&r, 0x057e, 0x2007, 0x8111, "nintendo", "Joy-Con (R)", nes_keys, stick_hat);
+	CHECK(game_press(&r, BTN_SOUTH) == BTN_MASK(IN_A), "NSO NES: A (the kernel's SOUTH) is RetroPad A");
+	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_B), "NSO NES: B is RetroPad B");
+	r.ext_bus = BUS_BLUETOOTH;
+	plug_known(&r, 0x057e, 0x2007, 0x8001, "nintendo", "Joy-Con (R)", jcr_keys, jcr_abs);
+	r.ext_bus = 0;
+	CHECK(game_press(&r, BTN_EAST) == BTN_MASK(IN_B) && game_press(&r, BTN_NORTH) == BTN_MASK(IN_A) &&
+	      game_press(&r, BTN_SOUTH) == BTN_MASK(IN_Y) && game_press(&r, BTN_WEST) == BTN_MASK(IN_X),
+	      "a right Joy-Con, held sideways: the buttons by position");
+	CHECK(game_press(&r, BTN_TL) == BTN_MASK(IN_L) && game_press(&r, BTN_TL2) == BTN_MASK(IN_R),
+	      "SL and SR are L1 and R1");
+	CHECK(r.ext.own.has_analog, "its stick (RX / RY) is the left stick");
+	r.ext.absinfo[ABS_RX] = r.ext.absinfo[ABS_RY] = (struct input_absinfo){ .minimum = -32767, .maximum = 32767 };
+	input_set_mode(&r.in, INPUT_MODE_GAME);
+	axis(&r, ABS_RY, -32767);
+	CHECK(input_port_analog(&r.in, 1, 0, 0) > 0x7f00, "turned with the Joy-Con: its up is right");
+	axis(&r, ABS_RY, 0);
+	axis(&r, ABS_RX, 32767);
+	CHECK(input_port_analog(&r.in, 1, 0, 1) > 0x7f00, "its right is down");
+	input_set_mode(&r.in, INPUT_MODE_UI);
+	seen = next_nav(&r.in, IN_DOWN);
+	axis(&r, ABS_RX, 0);
+	axis(&r, ABS_RX, 32767);
+	seen = next_nav(&r.in, IN_DOWN) || seen;
+	CHECK(seen, "and it moves in the menus");
+	axis(&r, ABS_RX, 0);
+
+	/* names in the database */
+	CHECK(type_from_name("Raphnet GC and N64 Adapter") == IN_PAD_GC &&
+	      type_from_name("NSO GameCube Controller") == IN_PAD_GC &&
+	      type_from_name("PS SS N64 Adapter") == IN_PAD_N64 &&
+	      type_from_name("Hyperkin Admiral N64 Controller") == IN_PAD_N64 &&
+	      type_from_name("MSI GC20 V2") == IN_PAD_MODERN &&
+	      type_from_name("Be1 GC101 Xbox 360 Controller") == IN_PAD_MODERN,
+	      "N64 and GameCube pads by their names in the database");
+
+	/* not a pad: a PlayStation pad's touch pad */
+	set_bits(kb, touch_keys);
+	set_bits(ab, touch_abs);
+	CHECK(!caps_are_pad(kb, ab, 4), "a DualSense touch pad is not a player");
+	memset(kb, 0, sizeof(kb));
+	set_bits(kb, hid16);
+	CHECK(caps_are_pad(kb, ab, 16), "a HID joystick is");
+
+	/* a user mapping wins; forgetting it goes back to the automatic one */
+	snprintf(path, sizeof(path), "%s/03000000790000004418000010010000.cfg", dir);
+	f = fopen(path, "w");
+	if (!f)
+		exit(2);
+	fputs("03000000790000004418000010010000,Mayflash GC,a:b0,b:b1,start:b9,type:n64,platform:Linux,\n", f);
+	fclose(f);
+	plug_known(&r, 0x0079, 0x1844, 0x0110, "hid-generic", "Mayflash GC", hid16, six_axes);
+	CHECK(r.ext.source == IN_MAP_USER && r.ext.type == IN_PAD_N64, "a user mapping wins over the database");
+	b = game_press(&r, 0x121);
+	CHECK(b == BTN_MASK(IN_Y), "with its own kind of pad");
+	CHECK(input_forget_user_mapping(&r.in, 1) == 0 && access(path, F_OK) != 0, "forgetting it removes the file");
+	CHECK(r.ext.source != IN_MAP_USER, "and the mapping is automatic again");
+	rmdir(dir);
 	rig_close(&r);
 }
 
@@ -816,6 +1252,8 @@ int main(void)
 	menu_to_game();
 	stick_detect();
 	keyboard_in_game();
+	n64_pad();
+	known_pads();
 	consumed_analog();
 	remap_dpad_mode();
 	classify();

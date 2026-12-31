@@ -243,13 +243,15 @@ int hw_env_set_overlay(const char *env_path, const char *name, bool on)
 }
 
 /* ----------------------------------------------------------------- wifi */
+#define WPA_OURS "# written by the RetroStoneOS settings menu\n"
+
 int hw_write_wpa(const char *path, const char *ssid, const char *psk)
 {
 	char buf[1024], dir[1024];
 	int n;
 
 	n = snprintf(buf, sizeof(buf),
-		     "# written by the RetroStoneOS settings menu\n"
+		     WPA_OURS
 		     "ctrl_interface=/var/run/wpa_supplicant\n"
 		     "update_config=1\n"
 		     "network={\n"
@@ -284,6 +286,61 @@ void hw_read_wpa_ssid(const char *path, char *ssid, size_t n)
 		strlcpy_(ssid, p, n);
 	}
 	free(buf);
+}
+
+/* ssid="name" (up to the last quote, as wpa_supplicant reads it) or the
+ * name's bytes in hexadecimal: ssid=4e616d65 */
+static bool wpa_is_ssid(const char *v, const char *ssid)
+{
+	size_t n = strlen(ssid);
+
+	if (*v == '"') {
+		const char *q = strrchr(v + 1, '"');
+
+		return q && (size_t)(q - v - 1) == n && !memcmp(v + 1, ssid, n);
+	}
+	for (; *ssid; ssid++, v += 2) {
+		char h[3];
+
+		snprintf(h, sizeof(h), "%02x", (unsigned char)*ssid);
+		if (strncasecmp(v, h, 2))
+			return false;
+	}
+	return n && !*v;
+}
+
+enum hw_wpa_known hw_wpa_find(const char *path, const char *ssid, bool secured)
+{
+	char *buf = file_read(path, NULL), *line, *save = NULL;
+	bool ours, in = false, name = false, open = false, wep = false, found = false;
+	int nets = 0;
+
+	if (!buf)
+		return HW_WPA_UNKNOWN;
+	ours = !strncmp(buf, WPA_OURS, strlen(WPA_OURS));
+	for (line = strtok_r(buf, "\r\n", &save); line; line = strtok_r(NULL, "\r\n", &save)) {
+		line += strspn(line, " \t");
+		if (!in) {
+			if (strncmp(line, "network={", 9))
+				continue;
+			in = true;
+			name = open = wep = false;
+			nets++;
+		} else if (*line == '}') {
+			in = false;
+			/* WEP is written as "no key management" with its own keys */
+			if (name && open == !secured && !wep)
+				found = true;
+		} else if (!strncmp(line, "ssid=", 5)) {
+			name = wpa_is_ssid(line + 5, ssid);
+		} else if (!strncmp(line, "key_mgmt=NONE", 13)) {
+			open = true;
+		} else if (!strncmp(line, "wep_key", 7)) {
+			wep = true;
+		}
+	}
+	free(buf);
+	return !found ? HW_WPA_UNKNOWN : ours && nets == 1 ? HW_WPA_OURS : HW_WPA_KNOWN;
 }
 
 /* ----------------------------------------------------------------- jobs */
@@ -449,6 +506,32 @@ bool hw_has_ipv4(char *addr, size_t n)
 	for (i = ifa; i && !found; i = i->ifa_next) {
 		if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & IFF_LOOPBACK) ||
 		    !(i->ifa_flags & IFF_UP))
+			continue;
+		found = true;
+		if (addr && n)
+			inet_ntop(AF_INET, &((struct sockaddr_in *)i->ifa_addr)->sin_addr, addr, (socklen_t)n);
+	}
+	freeifaddrs(ifa);
+	return found;
+}
+
+bool hw_iface_ipv4(bool wireless, char *addr, size_t n)
+{
+	struct ifaddrs *ifa, *i;
+	bool found = false;
+
+	if (addr && n)
+		addr[0] = 0;
+	if (getifaddrs(&ifa) < 0)
+		return false;
+	for (i = ifa; i && !found; i = i->ifa_next) {
+		char p[96];
+
+		if (!i->ifa_addr || i->ifa_addr->sa_family != AF_INET || (i->ifa_flags & IFF_LOOPBACK) ||
+		    !(i->ifa_flags & IFF_UP))
+			continue;
+		snprintf(p, sizeof(p), "/sys/class/net/%s/wireless", i->ifa_name);
+		if ((access(p, F_OK) == 0) != wireless)
 			continue;
 		found = true;
 		if (addr && n)
