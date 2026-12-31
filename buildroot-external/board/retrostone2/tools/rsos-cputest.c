@@ -6,9 +6,11 @@
  *
  * Both cores compute the same mix of integer, multiply and floating point
  * work over a buffer that stays in the cache, again and again, at full load
- * (so the CPU runs at its top step): every result must equal the first one.
+ * (so the CPU runs at its top step): every result must be RESULT, the one
+ * this work has on any computer (so an error that is there from the start is
+ * found too).
  * A CPU clocked beyond what its voltage carries miscalculates before it
- * freezes. Exit 0 when every round agreed, 1 on a mismatch (printed), 2 when
+ * freezes. Exit 0 when every round was right, 1 on a mismatch (printed), 2 when
  * the threads cannot start.
  */
 #include <pthread.h>
@@ -19,11 +21,11 @@
 
 #define WORDS (16 * 1024)        /* 64 KiB per core */
 
+#define RESULT 0xbed5bf0691adeee9ull
+
 static double g_seconds = 20;
 static volatile int g_bad;
-static uint64_t g_ref;
 static pthread_mutex_t g_mu = PTHREAD_MUTEX_INITIALIZER;
-static int g_have_ref;
 
 static double now(void)
 {
@@ -37,6 +39,7 @@ static uint64_t round_once(uint32_t *buf)
 {
 	uint32_t x = 0x2545f491u;
 	uint64_t acc = 0;
+	volatile double p, q;
 	double f = 1.0;
 
 	for (int i = 0; i < WORDS; i++) {
@@ -51,7 +54,10 @@ static uint64_t round_once(uint32_t *buf)
 
 			buf[i] = (v << 7) | (v >> 25);
 			acc += (uint64_t)v * (uint64_t)(buf[(i + 1) & (WORDS - 1)] | 1u);
-			f = f * 1.0000001 + (double)(v & 0xffff) * 1e-9;
+			/* volatile: rounded twice, as without a fused multiply-add */
+			p = f * 1.0000001;
+			q = (double)(v & 0xffff) * 1e-9;
+			f = p + q;
 		}
 	}
 	for (int i = 0; i < WORDS; i++)
@@ -73,16 +79,13 @@ static void *worker(void *arg)
 	while (!g_bad && now() < end) {
 		uint64_t r = round_once(buf);
 
-		pthread_mutex_lock(&g_mu);
-		if (!g_have_ref) {
-			g_ref = r;
-			g_have_ref = 1;
-		} else if (r != g_ref) {
+		if (r != RESULT) {
+			pthread_mutex_lock(&g_mu);
 			printf("rsos-cputest: round %ld: %016llx, expected %016llx\n", rounds,
-			       (unsigned long long)r, (unsigned long long)g_ref);
+			       (unsigned long long)r, RESULT);
 			g_bad = 1;
+			pthread_mutex_unlock(&g_mu);
 		}
-		pthread_mutex_unlock(&g_mu);
 		rounds++;
 	}
 	free(buf);

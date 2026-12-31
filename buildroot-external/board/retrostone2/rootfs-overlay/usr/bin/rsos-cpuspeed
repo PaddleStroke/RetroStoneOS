@@ -7,7 +7,8 @@
 #                            on: this start runs it, failed: a start with it
 #                            did not end cleanly, normal speed until it is set
 #                            again) and the top clock this start allows
-#   rsos-cpuspeed set <0|1|2>  the level of the next start (clears a failure)
+#   rsos-cpuspeed set <0|1|2>  the level of the next start on this console
+#                            (clears a failure)
 #   rsos-cpuspeed verify     rsos-boot-ok, once the start is stable: the first
 #                            start at a new level runs rsos-cputest; a mismatch
 #                            marks it failed and restarts at the normal speed
@@ -16,8 +17,12 @@
 # In the U-Boot environment (board/retrostone2/boot.cmd): rsos_cpuspeed (the
 # level; boot.cmd applies the overlay cpu-oc<level>), rsos_cpuoc (trial: set
 # by U-Boot at every start with the overlay, cleared by "shutdown"; a start
-# that finds it still set skips the overlay and sets failed) and
-# rsos_cpuverified (the level rsos-cputest passed at).
+# that finds it still set skips the overlay and sets failed), rsos_cputry (a
+# number for each trial: boot.cmd checks with it that the trial was saved),
+# rsos_cpuverified (the level rsos-cputest passed at) and rsos_cpuchip (the
+# serial number of the chip the level was chosen on). Both levels are above
+# the chip's maximum voltage, so the choice stays with the console: with the
+# card in another one, all of this counts as the normal speed.
 
 PATH=/usr/bin:/usr/sbin:/bin:/sbin
 export PATH
@@ -35,7 +40,24 @@ msg() {
 	echo "rsos-cpuspeed: $*" >&2
 }
 
+# chip: this A20's serial number (its security ID: four words as boot.cmd
+# writes them, without leading zeros); nothing when there is none
+chip() {
+	for _n in "${RSOS_NVMEM:-/sys/bus/nvmem/devices}"/*sid*/nvmem; do
+		[ -r "$_n" ] && break
+	done
+	[ -r "$_n" ] || return 1
+	_c=$(dd if="$_n" bs=16 count=1 2> /dev/null | od -An -v -tx4 | sed 's/^ *//; s/ *$//; s/  */-/g; s/^0*\([0-9a-f]\)/\1/; s/-0*\([0-9a-f]\)/-\1/g')
+	case "$_c" in
+	0-0-0-0) return 1 ;;
+	*-*-*-*) echo "$_c" ;;
+	*) return 1 ;;
+	esac
+}
+
+# level: the level chosen on this console
 level() {
+	_c=$(chip) && [ "$_c" = "$(env_get rsos_cpuchip)" ] || { echo 0; return; }
 	case "$(env_get rsos_cpuspeed)" in
 	1) echo 1 ;;
 	2) echo 2 ;;
@@ -67,7 +89,11 @@ get)
 	;;
 set)
 	case "$2" in 0) _v= ;; 1 | 2) _v=$2 ;; *) echo "usage: rsos-cpuspeed set 0|1|2" >&2; exit 2 ;; esac
-	printf 'rsos_cpuspeed %s\nrsos_cpuoc\nrsos_cpuverified\n' "$_v" | fw_setenv -s - || exit 1
+	_id=
+	if [ -n "$_v" ]; then
+		_id=$(chip) || { msg "this chip has no serial number: only the normal speed"; exit 1; }
+	fi
+	printf 'rsos_cpuspeed %s\nrsos_cpuchip %s\nrsos_cpuoc\nrsos_cpuverified\n' "$_v" "$_id" | fw_setenv -s - || exit 1
 	msg "level ${_v:-0} for the next start"
 	;;
 verify)
@@ -87,7 +113,8 @@ verify)
 	exit 1
 	;;
 shutdown)
-	[ "$(env_get rsos_cpuoc)" = trial ] || exit 0
+	# (another console's trial stays as that one left it)
+	[ "$(env_get rsos_cpuoc)" = trial ] && [ "$(level)" != 0 ] || exit 0
 	fw_setenv rsos_cpuoc
 	;;
 *)

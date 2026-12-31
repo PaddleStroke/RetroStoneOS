@@ -72,6 +72,13 @@ sed 's|^\([[:space:]]*\)bootz \${kernel_addr_r} - \${fdt_addr_r}$|\1setexpr.b rs
 # (console on: bootcmd sets "silent" before it sources boot.scr)
 { echo "setenv silent"; cat boot.cmd.body; } > boot.cmd.test
 grep -q '=== KERNEL' boot.cmd.test || { echo "could not patch boot.cmd"; exit 1; }
+# CPU speed (case 17): the chip's serial number comes from t_chip (its last
+# word; the A10 of QEMU has none), and t_save makes saving the environment
+# fail ("fail") or lose the write without an error ("lost")
+sed -i 's|\*1c238|*430000|; s|^\([[:space:]]*\)if saveenv; then$|\1if test "${t_save}" = lost; then l_saved=1; elif test "${t_save}" = fail; then true; elif saveenv; then|' boot.cmd.test
+{ echo 'mw.l 43000000 0 4; if test -n "${t_chip}"; then mw.l 43000000 16516605; mw.l 4300000c ${t_chip}; fi'; cat boot.cmd.test; } > boot.cmd.t
+mv boot.cmd.t boot.cmd.test
+[ "$(grep -c '430000\|t_save' boot.cmd.test)" = 6 ] || { echo "could not patch the CPU speed part"; exit 1; }
 "$H/bin/mkimage" -A arm -O linux -T script -C none -n test -d boot.cmd.test boot.scr > /dev/null
 # a Pro for the model probe: QEMU's machine has no second MMC, so "mmc dev 1"
 # always fails there; this one finds an "eMMC"
@@ -307,7 +314,7 @@ check "rsos_overlays untouched (the user's emmc applied)" 	"! grep -q 'rsos: mod
 echo "== 17: CPU speed (rsos_cpuspeed): a trial that only an orderly shutdown ends"
 make_card good empty
 boot; confirm
-env_set rsos_cpuspeed 1
+printf 't_chip deadbeef\nrsos_cpuspeed 1\nrsos_cpuchip 16516605-0-0-deadbeef\n' | env_set -s -
 boot
 check "level 1: overlay cpu-oc1 applied, rsos_cpuoc=trial" \
 	"grep -q 'rsos: overlay cpu-oc1 applied' out.txt && [ \"\$(env_get rsos_cpuoc)\" = trial ] && started a pending"
@@ -324,6 +331,47 @@ printf 'rsos_cpuspeed 2\nrsos_cpuoc\nrsos_cpuverified\n' | env_set -s -
 boot
 check "the menu sets level 2: overlay cpu-oc2 applied" \
 	"grep -q 'rsos: overlay cpu-oc2 applied' out.txt && [ \"\$(env_get rsos_cpuoc)\" = trial ] && started a pending"
+echo "== 17b: the choice stays with the console"
+set_level() { printf 'rsos_cpuspeed %s\nrsos_cpuchip 16516605-0-0-deadbeef\nrsos_cpuoc\nrsos_cpuverified\n' "$1" | env_set -s -; }
+set_level 1
+env_set t_chip 1234
+boot
+check "the card in another console: normal speed, nothing changed" \
+	"grep -q 'chosen on another console' out.txt && ! grep -q 'overlay cpu-oc' out.txt && [ -z \"\$(env_get rsos_cpuoc)\" ] && [ \"\$(env_get rsos_cpuspeed)\" = 1 ] && started a pending"
+env_set t_chip deadbeef
+boot
+check "back in its console: applied" "grep -q 'rsos: overlay cpu-oc1 applied' out.txt && started a pending"
+env_set t_chip 1234
+boot
+check "a freeze there, then another console: normal speed" "! grep -q 'overlay cpu-oc' out.txt && [ \"\$(env_get rsos_cpuoc)\" = trial ] && started a pending"
+env_set t_chip deadbeef
+boot
+check "the first console still knows of its freeze" "grep -q 'did not shut down cleanly' out.txt && ! grep -q 'overlay cpu-oc' out.txt && [ \"\$(env_get rsos_cpuoc)\" = failed ]"
+set_level 1; env_set rsos_cpuchip
+boot
+check "a choice without a chip: normal speed" "! grep -q 'overlay cpu-oc' out.txt && started a pending"
+printf 't_chip\nrsos_cpuchip 0-0-0-0\n' | env_set -s -
+boot
+check "a chip without a number: normal speed" "! grep -q 'overlay cpu-oc' out.txt && started a pending"
+
+echo "== 17c: only when the trial is on the card"
+confirm; set_level 1; printf 't_chip deadbeef\nt_save fail\n' | env_set -s -
+boot
+check "saveenv fails: normal speed" "grep -q 'could not be saved: normal speed' out.txt && ! grep -q 'overlay cpu-oc' out.txt && started a pending"
+env_set t_save lost
+boot
+check "the write is lost without an error: normal speed" "grep -q 'could not be saved: normal speed' out.txt && ! grep -q 'overlay cpu-oc' out.txt && started a pending"
+env_set t_save; confirm
+for i in 1 2 3; do
+	boot
+	check "a good card again, start $i: applied" "grep -q 'rsos: overlay cpu-oc1 applied' out.txt && started a pending"
+	confirm; env_set rsos_cpuoc
+done
+env_set t_save lost
+boot
+check "lost after good starts (both copies hold an old trial): normal speed" "grep -q 'could not be saved: normal speed' out.txt && ! grep -q 'overlay cpu-oc' out.txt"
+env_set t_save
+
 printf 'rsos_cpuspeed\nrsos_cpuoc\nrsos_cpuverified\n' | env_set -s -
 boot
 check "back to normal: no overlay, nothing set" "! grep -q 'overlay cpu-oc' out.txt && [ -z \"\$(env_get rsos_cpuoc)\" ] && started a pending"

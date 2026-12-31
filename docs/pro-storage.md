@@ -171,29 +171,43 @@ AXP209 data register REG0D, which the PMIC keeps while the battery is in:
 
 The shutdown timestamps (`axpstamp save/show`) moved to REG04-0C to leave REG0D-0F alone.
 
-## CPU speed (Settings > Power > CPU speed) and Speed
+## CPU speed (Settings > Power > CPU speed)
 
-The A20 table (`sun7i-a20.dtsi`) tops out at 960 MHz / 1.4 V. **Faster** adds 1008 MHz at 1.45 V (the step of
-Allwinner's own A20 kernels; overlay `cpu-oc1`), **Fastest** 1056 MHz at 1.5 V (beyond the A20's tables, not every
-chip takes it; `cpu-oc2`); each overlay replaces the OPP table and raises the CPU supply's (DCDC2) maximum. The
-thermal trip (75 °C, passive) still slows the CPU down. Almost every core here is CPU-bound (only the N64 cores
-draw with the GPU), which is why the GPU (Mali-400 at 384 MHz, its supply shared with the rest of the SoC) is
-left alone.
+**At the player's own risk: both faster levels run the processor above the limits set by its maker.** The A20
+datasheet (revision 1.5, sections 5.1 and 5.2) gives 1.4 V for the CPU supply, as the recommended and as the absolute
+maximum. That can cause slow and permanent damage to the console, even if everything seems to work. The tests below
+find a CPU that miscalculates or freezes, not one that ages.
+
+| Level | Clock | CPU voltage | |
+|---|---|---|---|
+| **Normal** | 960 MHz | 1.40 V | the top of the A20 table (`sun7i-a20.dtsi`), at the maximum |
+| **Faster** (`cpu-oc1`) | 1008 MHz | 1.45 V | 0.05 V above the maximum; the step of Allwinner's own A20 kernels |
+| **Fastest** (`cpu-oc2`) | 1056 MHz | 1.50 V | 0.10 V above the maximum; not every chip takes it |
+
+The menu says so before a faster level is saved (CANCEL is selected). Each overlay replaces the OPP table and raises
+the CPU supply's (DCDC2) maximum. The thermal trip (75 °C, passive) still slows the CPU down. Almost every core here is
+CPU-bound (only the N64 cores draw with the GPU), which is why the GPU (Mali-400 at 384 MHz, its supply shared with the
+rest of the SoC) is left alone.
 
 The level is `rsos_cpuspeed` in the U-Boot environment (`rsos-cpuspeed set`); boot.cmd applies the overlay as a
 **trial** that only an orderly shutdown ends:
 
+* **the choice stays with the console:** `rsos_cpuchip` is the serial number of the chip it was made on (the A20's
+  security ID). With the card in another console, that one runs at the normal speed and its menu shows Normal; the
+  first one's choice stays as it was. boot.cmd reads the number from the chip, not from U-Boot's `serial#`, which is
+  saved in the environment and goes with the card;
 * every start with it sets `rsos_cpuoc=trial`; rcK (`rsos-cpuspeed shutdown`) clears it;
 * a start that finds "trial" still set (a freeze, a crash, a power cut, the power button held) skips the overlay
-  and sets "failed": normal speed until the menu sets a level again (the menu says "Last faster CPU try failed").
-  A CPU fails under load, mid-game, rather than at boot: hence the shutdown, not the boot confirmation;
+  and sets "failed": normal speed until the menu sets a level again (the menu says "Last faster CPU try failed" and
+  shows Normal). A CPU fails under load, mid-game, rather than at boot: hence the shutdown, not the boot confirmation;
+* the overlay is applied only when the trial is on the card: `saveenv` worked, and the number of the trial
+  (`rsos_cputry`, one more at every start) is read back from the card. A worn card may lose a write without an error,
+  and a freeze would never be remembered;
 * the first start at a new level runs `rsos-cputest` (both cores, the same integer/float work over and over for
-  20 s at full load, every result compared) once `rsos-boot-ok` sees a stable start; a mismatch marks it failed
-  and restarts at the normal speed (`rsos_cpuverified` remembers the level that passed).
+  20 s at full load, every result compared with the known one) once `rsos-boot-ok` sees a stable start; a mismatch
+  marks it failed and restarts at the normal speed (`rsos_cpuverified` remembers the level that passed).
 
-**Speed** sets Memory speed and CPU speed together (Normal; Faster = 432 MHz memory + 1008 MHz CPU; Fastest = 480 +
-1056) and shows "Custom" when they differ. Each keeps its own fallback: a CPU that fails goes back to 960 MHz and
-leaves the memory speed as it is. `boot-ab-qemu-test.sh` case 17 covers the boot.cmd side.
+`boot-ab-qemu-test.sh` case 17 covers the boot.cmd side, `cpuspeed-test.sh` the rest.
 
 ## Hardware test checklist
 
