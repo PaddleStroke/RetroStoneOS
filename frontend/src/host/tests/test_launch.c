@@ -15,6 +15,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -678,6 +679,57 @@ static void test_language(char **argv, const char *const *args, struct host_laun
 	remove(set);
 }
 
+/* What a button is for the menu while a native program runs: a byte when it
+ * goes down, one when it goes up. Both in one read = the tap was missed. */
+static int g_wake_fd, g_wake_reads, g_wake_idles;
+
+static bool wake_idle(void *user)
+{
+	char b[16];
+
+	(void)user;
+	g_wake_idles++;
+	if (read(g_wake_fd, b, sizeof(b)) > 0)
+		g_wake_reads++;
+	return false;
+}
+
+static void test_native_wake(const char *dir, const char *log)
+{
+	const int taps = 8;
+	char script[600];
+	int p[2], code = -1, st;
+	pid_t pid;
+
+	printf("a native program: a tap of 40 ms wakes the menu\n");
+	snprintf(script, sizeof(script), "%s/native.sh", dir);
+	hwrite_atomic(script, "sleep 1.4\nexit 3\n", 17, false);
+	if (pipe2(p, O_CLOEXEC | O_NONBLOCK) < 0)
+		return;
+	pid = fork();
+	if (pid == 0) {
+		usleep(100 * 1000);
+		for (int i = 0; i < taps; i++) {
+			if (write(p[1], "d", 1) != 1)
+				_exit(1);
+			usleep(40 * 1000);
+			if (write(p[1], "u", 1) != 1)
+				_exit(1);
+			usleep(90 * 1000);
+		}
+		_exit(0);
+	}
+	g_wake_fd = p[0];
+	g_wake_reads = g_wake_idles = 0;
+	CHECK(host_launch_native(script, dir, NULL, log, wake_idle, NULL, p[0], &code) == 0 && code == 3,
+	      "ran to its end: exit %d", code);
+	CHECK(g_wake_reads >= 2 * taps - 3, "%d of %d ups and downs seen one by one", g_wake_reads, 2 * taps);
+	CHECK(g_wake_idles < 60, "and it sleeps in between: %d rounds in 1.4 s", g_wake_idles);
+	waitpid(pid, &st, 0);
+	close(p[0]);
+	close(p[1]);
+}
+
 /* A native game's script: see host_launch_native() */
 struct native_run {
 	char dir[512], ready[600];
@@ -718,7 +770,7 @@ static int native_run(struct native_run *n, const char *work, const char *name, 
 	snprintf(log, sizeof(log), "%s/log", n->dir);
 	hwrite_atomic(p, script, strlen(script), false);
 	*code = -2;
-	if (host_launch_native(p, n->dir, NULL, log, native_idle, n, code) < 0)
+	if (host_launch_native(p, n->dir, NULL, log, native_idle, n, -1, code) < 0)
 		return -1;
 	return (int)(test_ms() - t);
 }
@@ -811,6 +863,7 @@ int main(int argc, char **argv)
 	o.log_path = log;
 
 	test_language(argv, args, &o, rom);
+	test_native_wake(argv[3], log);
 	test_native(argv[3]);
 
 	printf("process model (host_launch)\n");

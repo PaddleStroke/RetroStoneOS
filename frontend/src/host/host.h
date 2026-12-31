@@ -212,7 +212,8 @@ int host_launch(const char *core_path, const char *rom_path, const char *system,
  * group (pgid = pid: signal it with kill(-pid, ...), which reaches what the
  * script started), with cwd as the working directory and env (NAME=value,
  * NULL-terminated) added to this process's environment. Output appended to
- * log_path. idle() runs every ~100 ms; true kills the group (SIGKILL).
+ * log_path. idle() runs every ~100 ms, and at once when wake_fd can be read
+ * (idle() reads it; -1 = none); true kills the group (SIGKILL).
  * The script may be gone before its game (one that does not end with "exec":
  * SIGTERM to the group ends the shell at once): what is left of the group is
  * asked to end and gets HOST_NATIVE_GRACE_MS to save, then SIGKILL.
@@ -221,7 +222,7 @@ int host_launch(const char *core_path, const char *rom_path, const char *system,
  */
 #define HOST_NATIVE_GRACE_MS 8000
 int host_launch_native(const char *script, const char *cwd, const char *const *env,
-		       const char *log_path, bool (*idle)(void *), void *user, int *exit_code);
+		       const char *log_path, bool (*idle)(void *), void *user, int wake_fd, int *exit_code);
 
 /* The running game process (0 if none): forward SIGTERM to it. */
 pid_t host_child_pid(void);

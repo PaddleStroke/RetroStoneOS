@@ -1068,9 +1068,16 @@ static void render_info(struct ui *ui, struct sysview *v, struct gfx_surface *s)
 
 		for (int i = 0; se->games && i < n; i++)
 			nfav += se->games->games[i].favorite;
-		/* TRANSLATORS: system carousel info bar (uppercase in most themes);
-		 * the whole bar is ~50 characters wide at 640x480 */
-		snprintf(games, sizeof(games), _n("%d game available", "%d games available", n), n);
+		if (systems_is_steam(se->name))
+			/* TRANSLATORS: system carousel info bar, the Steam section */
+			strlcpy_(games, _("Games from your PC"), sizeof(games));
+		else if (systems_is_movies(se->name))
+			/* TRANSLATORS: system carousel info bar, the Movies section */
+			snprintf(games, sizeof(games), _n("%d video available", "%d videos available", n), n);
+		else
+			/* TRANSLATORS: system carousel info bar (uppercase in most themes);
+			 * the whole bar is ~50 characters wide at 640x480 */
+			snprintf(games, sizeof(games), _n("%d game available", "%d games available", n), n);
 		if (se->is_collection || !nfav) {
 			elem_set_text(&v->info, games);
 		} else {
@@ -1184,8 +1191,13 @@ static void sv_button(struct ui *ui, struct screen *scr, enum input_btn b, enum 
 	} else if (t == IN_NAV_PRESS && b == IN_A && v->n) {
 		/* its list may still be on its way (the carousel came from the
 		 * snapshot): load it now; the carousel may be rebuilt */
-		struct sysent *se = ui_system_ready(ui, v->items[wrap(v->target, v->n)].se);
+		struct sysent *se = v->items[wrap(v->target, v->n)].se;
 
+		if (systems_is_steam(se->name)) {       /* no list: the PCs */
+			steam_open_screen(ui);
+			return;
+		}
+		se = ui_system_ready(ui, se);
 		if (se)
 			ui_push(ui, glview_create(ui, se));
 	} else if (t == IN_NAV_PRESS && b == IN_START) {

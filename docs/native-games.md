@@ -90,3 +90,18 @@ itself from `/dev/input` (their names start with "RetroStone2").
 
 `make check-frontend` (steps 2a-2c) covers the launch, the environment, the error message and the process group,
 `make check-host` what a script leaves running.
+
+## What builds on this
+
+*Movies* and *Steam* are sections of their own on the carousel, but they run on the same base:
+
+| Part | What it adds for the others | What it needs |
+|---|---|---|
+| Ports, native games | `host_launch_native()` (`frontend/src/host/launch.c`): a program outside the menu gets the screen, the sound and the controllers, and the menu takes them back; sleep, power-off, HDMI and Bluetooth headphones are handled there | nothing of the others |
+| Game covers | the picture search, `rsos-covers` with a cache and *Choose cover* | nothing of the others |
+| Movies ([movies.md](movies.md)) | the A20's video engine: the kernel driver (Cedrus), FFmpeg's V4L2 request decoding, mpv | the launcher, for the player; the picture search, for the posters |
+| Steam ([streaming.md](streaming.md)) | | the launcher, for the stream; the video engine, for its pictures |
+
+So the order is fixed: Ports and covers, then Movies, then Steam. Each one can be left out together with those that build
+on it. Movies and Steam only show when their programs are installed (packages `rsos-video` and `rsos-stream`, chosen for
+the RetroStone2 only).

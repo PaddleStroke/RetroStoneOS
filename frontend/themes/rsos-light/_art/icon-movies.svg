@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 180" width="200" height="180">
+<!-- RetroStoneOS original art: a clapperboard with a play sign (Movies section icon) -->
+<path fill="#ffffff" fill-rule="evenodd" d="M12 38L182 6L188 34L18 66Z
+M46 34L62 57L80 54L64 31Z
+M88 26L104 49L122 46L106 23Z
+M130 18L146 41L164 38L148 15Z"/>
+<path fill="#ffffff" fill-rule="evenodd" d="M24 72H182A8 8 0 0 1 190 80V164A10 10 0 0 1 180 174H26A10 10 0 0 1 16 164V80A8 8 0 0 1 24 72Z
+M82 94V152L132 123Z"/>
+</svg>

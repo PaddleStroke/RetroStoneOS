@@ -1,0 +1,83 @@
+From: RetroStoneOS <noreply@8bcraft.com>
+Subject: [PATCH] drm: the output RetroStoneOS uses (60 Hz panel, the menu's CRTC)
+
+ - --drm-mode=WxH@R without an exact match: the same size at the closest
+   rate; on a built-in panel its timings with another pixel clock (the
+   RetroStone2's panel is 78.57 Hz, video needs 60);
+ - RSOS_DRM_CRTC=<id>: the CRTC to use.
+Licence: LGPL-2.1+ / GPL-2.0+, as mpv.
+---
+--- a/video/out/drm_common.c
++++ b/video/out/drm_common.c
+@@ -564,6 +564,22 @@
+ 
+ static bool setup_crtc(struct vo_drm_state *drm, const drmModeRes *res)
+ {
++    // RetroStoneOS: the CRTC the menu uses for this output (HDMI never on the
++    // built-in panel's CRTC, which keeps scanning a black frame)
++    const char *want = getenv("RSOS_DRM_CRTC");
++    const uint32_t want_id = want ? strtoul(want, NULL, 10) : 0;
++    for (int i = 0; want_id && i < drm->connector->count_encoders; ++i) {
++        drmModeEncoder *encoder = drmModeGetEncoder(drm->fd, drm->connector->encoders[i]);
++        for (int j = 0; encoder && j < res->count_crtcs; ++j) {
++            if (res->crtcs[j] == want_id && (encoder->possible_crtcs & (1 << j))) {
++                drm->encoder = encoder;
++                drm->crtc_id = want_id;
++                goto success;
++            }
++        }
++        drmModeFreeEncoder(encoder);
++    }
++
+     // First try to find currently connected encoder and its current CRTC
+     for (unsigned int i = 0; i < res->count_encoders; i++) {
+         drmModeEncoder *encoder = drmModeGetEncoder(drm->fd, res->encoders[i]);
+@@ -810,6 +826,8 @@
+     }
+ }
+ 
++static bool setup_mode_preferred(struct vo_drm_state *drm);
++
+ static bool setup_mode_by_numbers(struct vo_drm_state *drm,
+                                   unsigned int width,
+                                   unsigned int height,
+@@ -823,8 +841,37 @@
+         }
+     }
+ 
+-    MP_ERR(drm, "Could not find mode matching %s\n", drm->opts->mode_spec);
+-    return false;
++    // RetroStoneOS: the same size at the closest refresh rate. A built-in
++    // panel has a single mode (RetroStone2: 78.57 Hz) and takes the same
++    // timings with another pixel clock, as the menu does (display.c,
++    // mode_retime()); a TV gets one of its own modes, else its preferred one.
++    drmModeModeInfo *best = NULL;
++    for (unsigned int i = 0; !isnan(refresh) && i < drm->connector->count_modes; ++i) {
++        drmModeModeInfo *m = &drm->connector->modes[i];
++        if (m->hdisplay == width && m->vdisplay == height &&
++            !(m->flags & DRM_MODE_FLAG_INTERLACE) &&
++            (!best || fabs(mode_get_Hz(m) - refresh) < fabs(mode_get_Hz(best) - refresh)))
++            best = m;
++    }
++    if (best) {
++        const uint32_t type = drm->connector->connector_type;
++        const bool external = type == DRM_MODE_CONNECTOR_HDMIA ||
++                              type == DRM_MODE_CONNECTOR_HDMIB ||
++                              type == DRM_MODE_CONNECTOR_DVID ||
++                              type == DRM_MODE_CONNECTOR_DisplayPort;
++
++        drm->mode.mode = *best;
++        if (!external && fabs(mode_get_Hz(best) - refresh) >= 1.0 &&
++            refresh >= 30 && refresh <= 120 && best->htotal && best->vtotal) {
++            drm->mode.mode.clock = lrint(best->htotal * (double)best->vtotal * refresh / 1000.0);
++            drm->mode.mode.vrefresh = lrint(refresh);
++            drm->mode.mode.type = DRM_MODE_TYPE_USERDEF;
++        }
++        return true;
++    }
++
++    MP_WARN(drm, "Could not find mode matching %s\n", drm->opts->mode_spec);
++    return setup_mode_preferred(drm);
+ }
+ 
+ static bool setup_mode_preferred(struct vo_drm_state *drm)

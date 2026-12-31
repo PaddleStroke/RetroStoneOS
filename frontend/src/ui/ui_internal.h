@@ -566,7 +566,8 @@ void webshare_open(struct ui *ui);
  * transfer: available (the helper is installed), start (with the transfer's
  * PIN), stop; the helper's end comes back as a job (UI_JOB_SMB*). */
 enum { UI_JOB_SMB = 40, UI_JOB_SMB_STOP = 41, UI_JOB_STORAGE = 42, UI_JOB_STORAGE_TASK = 43,
-       UI_JOB_BT_LIST = 44, UI_JOB_BT_SCAN = 45, UI_JOB_BT_ACT = 46 };
+       UI_JOB_BT_LIST = 44, UI_JOB_BT_SCAN = 45, UI_JOB_BT_ACT = 46, UI_JOB_COVERPICK = 48,
+       UI_JOB_STEAM_LIST = 49, UI_JOB_STEAM_PAIR = 50, UI_JOB_STEAM_FORGET = 51 };
 
 /* bt_ui.c - Settings > Network > Bluetooth devices (ui->cfg.bt_helper,
  * rsos-bt): pair, connect and forget controllers. */
@@ -597,12 +598,23 @@ bool storage_menu_changed(void);
 /* Settings > Game lists > Download game covers (rsos-covers, the libretro
  * thumbnail server): asks, then runs it behind the task page. */
 void covers_start(struct ui *ui);
+/* The same for the videos only: their posters and descriptions (Wikipedia). */
+void covers_start_films(struct ui *ui);
 /* One game's cover (after Rename this game), when the helper and a network
  * are there and nothing else runs. */
 bool covers_can_start(void);
 void covers_start_one(struct ui *ui, const char *system, const char *root, const char *path);
+/* Settings > Game lists > Picture style changed: offers to download the
+ * downloaded pictures again in the new style. */
+void covers_restyle(struct ui *ui);
+/* A game's options > Choose cover: the closest names on the server, Search by
+ * name, Use my own picture, Remove the picture. */
+void cover_choose(struct ui *ui, const char *system, const char *root, const char *path, const char *name);
+void cover_choose_game(struct ui *ui, const struct game *g);
+/* Settings > Game lists > Choose missing covers */
+void covers_missing_open(struct ui *ui);
 /* Settings > Game lists > Group multi-disc games: an .m3u for every set of
- * "(Disc N)" files that has none, so each game is one entry (the discs are
+ * "(Disc N)" or "Disc N" files that has none, so each game is one entry (the discs are
  * swapped in the in-game menu). */
 void discs_group(struct ui *ui);
 /* Settings > Power > Memory speed (the RetroStone2's DRAM clock, U-Boot SPL
@@ -619,6 +631,16 @@ bool smb_available(struct ui *ui);
 void smb_start(struct ui *ui);
 void smb_stop(struct ui *ui);
 void smb_job_done(struct ui *ui, const struct hw_job_result *r);
+
+/* steam_ui.c - the Steam section of the carousel (docs/streaming.md): the PCs with
+ * Steam, pairing, the start of a stream (ui->cfg.stream_helper, rsos-stream). */
+bool steam_available(const struct ui *ui);       /* the helper is installed */
+void steam_open_screen(struct ui *ui);
+/* true when it was one of its jobs (UI_JOB_STEAM_*) */
+bool steam_job_done(struct ui *ui, const struct hw_job_result *r);
+/* ui.c: a launch of the system "steam": rom_path = the PC's address, core = what
+ * to show ("steam" = Big Picture, "desktop") */
+void ui_launch_stream(struct ui *ui, const char *addr, const char *name, const char *what);
 
 /* update_ui.c - Settings > System update (docs/updates.md): the menu runs
  * the rsos-update helper (cfg.update_helper) and reads its lines. */

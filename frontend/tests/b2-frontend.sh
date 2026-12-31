@@ -219,7 +219,7 @@ saves() { # saves NAME: its save and state
 	printf 'ST' > "$W/data/states/nes/$1.state1"
 }
 # the keyboard opens on "q", after the name: Zelda -> Zeldaq
-RENAME="select wait:300 up up up expect:|Rename_this_game a wait:300 a wait:200 start wait:500 term"
+RENAME="select wait:300 up up up up expect:|Rename_this_game a wait:300 a wait:200 start wait:500 term"
 zelda_zip
 saves Zelda
 run "wait:300 a wait:500 up expect:game=Zelda $RENAME"
@@ -261,7 +261,7 @@ fi
 cp "$W/data/roms/nes/Zelda.nes" "$W/data/roms/nes/copy/Zelda.nes"
 saves Zelda
 ln -s missing "$W/data/states/nes/Zelda.state2"       # cannot be copied, as on a full card
-run "wait:300 a wait:500 up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+run "wait:300 a wait:500 up expect:game=Zelda select wait:300 up up up up a wait:300 a wait:200 start wait:500 \
 	expect:dialog:The_game_could_not_be_renamed term"
 t "the run" [ $? = 0 ]
 t "a copy that fails: not renamed, nothing half copied" sh -c "cd '$W/data' && \
@@ -271,7 +271,7 @@ rm -f "$W/data/states/nes/Zelda.state2"
 mv "$W/data/roms/nes/copy/Zelda.nes" "$W/data/roms/nes/copy/Zeldaq.nes"
 printf 'Q' > "$W/data/saves/nes/Zeldaq.srm"
 rm -f "$W/data/saves/nes/Zelda.srm" "$W/data/states/nes/Zelda.state1"
-run "wait:300 a wait:500 up up expect:game=Zelda select wait:300 up up up a wait:300 a wait:200 start wait:500 \
+run "wait:300 a wait:500 up up expect:game=Zelda select wait:300 up up up up a wait:300 a wait:200 start wait:500 \
 	expect:dialog:Another_game_already_has_this_name term"
 t "the run" [ $? = 0 ]
 t "the new name is the save name of another game: not renamed" [ -e "$W/data/roms/nes/Zelda.nes" ]
@@ -291,7 +291,7 @@ printf 'OLD' > "$W/data/saves/psx/Game.srm"
 run "wait:300 right wait:500 a wait:500 expect:game=Game $RENAME"
 t "the run" [ $? = 0 ]
 printf 'NEW' > "$W/data/saves/psx/Gameq.srm"
-run "wait:300 right wait:500 a wait:500 expect:game=Gameq select wait:300 up up up a wait:300 b wait:200 start \
+run "wait:300 right wait:500 a wait:500 expect:game=Gameq select wait:300 up up up up a wait:300 b wait:200 start \
 	wait:500 term"
 t "the run" [ $? = 0 ]
 t "the new save came back with it" sh -c "[ -e '$W/data/roms/psx/Game.cue' ] && \
@@ -309,7 +309,7 @@ t "the save disk of a game in another folder stays" sh -c "[ -e '$W/data/roms/ps
 	[ -e '$W/data/saves/psx/Game - Final_save.adf' ]"
 mv "$W/data/roms/psx/Gameq.m3u" "$W/data/roms/psx/Game.m3u"
 printf 'x' > "$W/data/roms/psx/Gameq.cue"
-run "wait:300 right wait:500 a wait:500 expect:game=Game select wait:300 up up up a wait:300 a wait:200 start \
+run "wait:300 right wait:500 a wait:500 expect:game=Game select wait:300 up up up up a wait:300 a wait:200 start \
 	wait:500 expect:dialog:Another_game_already_has_this_name term"
 t "the run" [ $? = 0 ]
 t "discs/Gameq.cue of the list is not the game Gameq.cue: refused" [ -e "$W/data/roms/psx/Game.m3u" ]

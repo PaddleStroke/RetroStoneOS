@@ -222,13 +222,25 @@ CONFIG_ATA=m
 CONFIG_AHCI_SUNXI=m
 CONFIG_BLK_DEV_SD=m
 
+# --- Video engine (Cedrus: H.264, MPEG-2 and VP8 decoding) for the Movies
+# section (docs/movies.md). All modules: nothing loads them at boot, rsos-video
+# runs "modprobe sunxi-cedrus" at the first video. Its memory is the 96 MiB
+# pool sun7i-a20.dtsi reserves anyway.
+CONFIG_MEDIA_SUPPORT=m
+CONFIG_MEDIA_SUPPORT_FILTER=y
+CONFIG_MEDIA_PLATFORM_SUPPORT=y
+CONFIG_V4L_MEM2MEM_DRIVERS=y
+CONFIG_VIDEO_DEV=m
+CONFIG_STAGING=y
+CONFIG_STAGING_MEDIA=y
+CONFIG_VIDEO_SUNXI=y
+CONFIG_VIDEO_SUNXI_CEDRUS=m
+
 # --- Trimmed: hardware the RetroStone2 does not have, or boot-time dead weight
 # CONFIG_CAN is not set
 # CONFIG_IP_PNP is not set
 # CONFIG_NFS_FS is not set
 # CONFIG_ROOT_NFS is not set
-# CONFIG_MEDIA_SUPPORT is not set
-# CONFIG_STAGING_MEDIA is not set
 # CONFIG_RC_CORE is not set
 # CONFIG_SERIO_SUN4I_PS2 is not set
 # CONFIG_KEYBOARD_SUN4I_LRADC is not set

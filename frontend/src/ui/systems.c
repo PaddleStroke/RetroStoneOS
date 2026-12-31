@@ -75,6 +75,13 @@ static const struct sysdef g_systems[] = {
 	 * native (and of roms/ports) in one list. Each game keeps launching as a
 	 * game of its own system (systems_effective()). */
 	{ "ports", NC_("system", "Ports"), "Ports", { "ports", NULL }, { NULL }, "", "wad,iwad,pwad,exe,sh", 0 },
+	/* films, played by rsos-video (mpv; docs/movies.md): shown when it is
+	 * installed (systems_set_movies()) */
+	{ "movies", NC_("system", "Movies"), "Video player", { "movies", NULL }, { "videos", "video", NULL }, "",
+	  "mp4,m4v,mkv,webm,avi,divx,mov,mpg,mpeg,vob,ts,m2ts,mts,wmv,flv,ogv,3gp", 0 },
+	/* games from a PC with Steam (docs/streaming.md): shown when rsos-stream
+	 * is installed (systems_set_steam()) */
+	{ "steam", NC_("system", "Steam"), "Streaming", { "steam", NULL }, { NULL }, "", "", 0 },
 };
 
 /* Used only when no core .ini is installed (development host). */
@@ -98,6 +105,9 @@ static int g_nlist;
 static struct sysdef *g_extra;   /* systems named in a .ini but not in g_systems */
 static int g_nextra;
 static char **g_extra_names;
+
+static bool g_movies;            /* the video player is installed */
+static bool g_steam;             /* the streaming program is installed */
 
 static void build_list(void);
 
@@ -260,6 +270,31 @@ bool systems_is_native(const char *system)
 	return system && !strcmp(system, "native");
 }
 
+bool systems_is_movies(const char *system)
+{
+	return system && !strcmp(system, "movies");
+}
+
+void systems_set_movies(bool installed)
+{
+	g_movies = installed;
+}
+
+bool systems_is_steam(const char *system)
+{
+	return system && !strcmp(system, "steam");
+}
+
+void systems_set_steam(bool installed)
+{
+	g_steam = installed;
+}
+
+bool systems_needs_core(const char *system)
+{
+	return !systems_is_native(system) && !systems_is_movies(system) && !systems_is_steam(system);
+}
+
 /* The systems the one "ports" entry of the carousel is made of. */
 bool systems_is_ports_member(const char *system)
 {
@@ -303,7 +338,10 @@ static void build_list(void)
 	for (size_t i = 0; i < ARRAY_SIZE(g_systems); i++) {
 		if (systems_is_ports_member(g_systems[i].name))
 			continue;   /* shown inside "ports" */
-		if (any_core_runs(g_systems[i].name) || !strcmp(g_systems[i].name, "ports"))
+		if ((systems_is_movies(g_systems[i].name) && !g_movies) || (systems_is_steam(g_systems[i].name) && !g_steam))
+			continue;
+		if (any_core_runs(g_systems[i].name) || !strcmp(g_systems[i].name, "ports") ||
+		    systems_is_movies(g_systems[i].name) || systems_is_steam(g_systems[i].name))
 			g_list[g_nlist++] = &g_systems[i];
 		else
 			LOGD("systems: no core for %s", g_systems[i].name);
@@ -411,6 +449,8 @@ bool systems_ext_ok(const char *system, const char *ext)
 
 	if (systems_is_native(system))
 		return !strcasecmp(ext, "sh");
+	if (systems_is_movies(system))
+		return list_has(systems_find(system)->exts, ext);
 	if (system && !strcmp(system, "ports"))
 		return !strcasecmp(ext, "sh") || systems_ext_ok("doom", ext) || systems_ext_ok("cavestory", ext);
 	n = systems_cores_for(system, cs, MAX_CORES_PER_SYSTEM);

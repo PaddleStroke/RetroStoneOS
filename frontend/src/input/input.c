@@ -1344,6 +1344,13 @@ uint16_t input_port_buttons(const struct input *in, int port)
 	return out;
 }
 
+uint16_t input_port_held(const struct input *in, int port)
+{
+	const struct pad *p = port_pad(in, port);
+
+	return p ? pad_buttons(p) : 0;
+}
+
 /* The external device of a port, NULL for the built-in pad or none. */
 static const struct dev *port_device(const struct input *in, int port)
 {

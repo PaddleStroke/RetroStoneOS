@@ -1,0 +1,15 @@
+config BR2_PACKAGE_RSOS_VIDEO
+	bool "rsos-video (the Movies section)"
+	depends on BR2_PACKAGE_MPV
+	depends on BR2_PACKAGE_FFMPEG_FFPROBE
+	help
+	  /usr/bin/rsos-video: loads the video engine's driver, looks at
+	  a video file (ffprobe) and plays it (mpv). The menu shows the
+	  Movies section when it is installed (docs/movies.md).
+
+	  FFmpeg is then built with the V4L2 request decoders. The board
+	  needs the patch board/retrostone2/patches/ffmpeg/ and a kernel
+	  with its stateless decoder driver.
+
+comment "rsos-video needs mpv and ffmpeg with ffprobe"
+	depends on !BR2_PACKAGE_MPV || !BR2_PACKAGE_FFMPEG_FFPROBE

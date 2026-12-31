@@ -28,6 +28,11 @@ layer cake, and every setting lives in one menu.
 - N64 with GPU rendering and a shader cache, plus an in-game **benchmark** that finds the fastest settings for each game.
 - **Rumble** on pads that have motors.
 
+**More than emulators**
+- **Ports**: games built for the console itself, in one list with Doom and Cave Story ([docs/native-games.md](docs/native-games.md)).
+- **Movies** (RetroStone2): your own videos, decoded by the console's video engine, with posters and descriptions ([docs/movies.md](docs/movies.md)).
+- **Steam** (RetroStone2): play the games of your PC over your network, with nothing but Steam on the PC ([docs/streaming.md](docs/streaming.md)).
+
 **Laptop-style display switching**
 - Plug HDMI in and the picture moves to the TV (720p, or 640x480 for the retro look). Unplug it and it's back on the LCD, even mid-game.
   The native **Ports** do the same: they render at 640x480 and the display engine scales them to the screen in use ([docs/native-games.md](docs/native-games.md)).
@@ -152,6 +157,8 @@ program also builds and tests on a PC: `cd frontend && make check`. Details: [do
 | [updates.md](docs/updates.md) | Signed system updates (`.rsu` packages, keys) |
 | [power.md](docs/power.md) | Battery, charging, shutdown |
 | [native-games.md](docs/native-games.md) | Ports: native games without an emulator, HDMI switching |
+| [movies.md](docs/movies.md) | Movies: which videos play, the buttons, a HandBrake preset |
+| [streaming.md](docs/streaming.md) | Steam streaming: games from a PC through Steam's own Remote Play |
 | [bluetooth-audio.md](docs/bluetooth-audio.md) | Bluetooth headphones (A2DP): routing, pairing, what to measure |
 | [pro-storage.md](docs/pro-storage.md) | RetroStone2 Pro: eMMC and M.2 storage, starter card; game covers, multi-disc games, memory speed |
 | [translating.md](docs/translating.md) | Adding or fixing a translation |

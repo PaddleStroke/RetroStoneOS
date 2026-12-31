@@ -283,6 +283,31 @@ static void menu_to_game(void)
 	rig_close(&r);
 }
 
+/* What the stream program builds the camera on (src/stream/one_stick.h). */
+static void select_held(void)
+{
+	struct rig r;
+
+	puts("input: buttons held together with Select");
+	rig_open(&r);
+	kernel_held = true;
+	r.pad.key_map[BTN_SELECT] = IN_SELECT;
+	r.pad.key_map[BTN_TL2] = IN_L2;
+	r.in.mode = INPUT_MODE_GAME;
+	key(&r, false, BTN_SELECT, 1);
+	key(&r, false, BTN_TL2, 1);
+	key(&r, false, BTN_EAST, 1);
+	CHECK(!HELD(&r, 0, IN_L2) && HELD(&r, 0, IN_A), "a hotkey's button does not reach the game, another one does");
+	CHECK(input_port_held(&r.in, 0) == (BTN_MASK(IN_SELECT) | BTN_MASK(IN_L2) | BTN_MASK(IN_A)),
+	      "input_port_held() has both");
+	key(&r, false, BTN_SELECT, 0);
+	CHECK(!HELD(&r, 0, IN_L2) && input_port_held(&r.in, 0) & BTN_MASK(IN_L2), "also once Select is let go");
+	key(&r, false, BTN_TL2, 0);
+	CHECK(!(input_port_held(&r.in, 0) & BTN_MASK(IN_L2)), "until it is let go itself");
+	CHECK(!input_port_held(&r.in, 1) && !input_port_held(&r.in, 3), "nothing on the other ports");
+	rig_close(&r);
+}
+
 static void stick_detect(void)
 {
 	struct rig r;
@@ -1250,6 +1275,7 @@ int main(void)
 	overflow(true);
 	held_check();
 	menu_to_game();
+	select_held();
 	stick_detect();
 	keyboard_in_game();
 	n64_pad();

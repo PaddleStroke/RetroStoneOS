@@ -222,6 +222,8 @@ void input_ports_assign(int *ports, bool incremental, bool builtin_present, bool
 
 /* -------------------------------------------------------- libretro host */
 uint16_t input_port_buttons(const struct input *in, int port);   /* bitmask of 1 << IN_* */
+/* The same as they are held, without remap: a hotkey's buttons included. */
+uint16_t input_port_held(const struct input *in, int port);
 int16_t input_port_analog(const struct input *in, int port, int stick, int axis);
 /* Analog value of a button (L2/R2 triggers), 0..0x7fff. */
 int16_t input_port_analog_button(const struct input *in, int port, int btn);

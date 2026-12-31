@@ -123,6 +123,11 @@ bool games_match(const char *name, const char *query);
 /* Cleans a file name for display: no extension, no (tags) or [tags]. */
 void games_clean_name(const char *file, char *out, size_t n);
 
+/* A video's details as rsos-covers wrote them (<...>/media/covers/<file name>.nfo,
+ * docs/movies.md) into the fields of g that are still empty: name, desc, genre,
+ * year, rating, developer = the director, players = the length in minutes. */
+void games_film_info(struct arena *a, struct game *g, const char *nfo);
+
 /* ------------------------------------------------------ per-game data */
 struct gamedb;
 struct gamedb *gamedb_open(const char *path);   /* /data/rsos/gamedb.tsv */
