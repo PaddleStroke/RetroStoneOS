@@ -910,8 +910,8 @@ msgstr ""
 #. TRANSLATORS: dialog button, uppercase, short
 #: src/ui/bt_ui.c:288 src/ui/screens.c:3062 src/ui/screens.c:3827 src/ui/storage.c:1058
 #: src/ui/storage.c:1088 src/ui/storage.c:1096 src/ui/storage.c:1143 src/ui/storage.c:1200
-#: src/ui/storage.c:1213 src/ui/storage.c:1225 src/ui/storage.c:1408 src/ui/storage.c:1915
-#: src/ui/update_ui.c:535 src/ui/update_ui.c:973
+#: src/ui/storage.c:1213 src/ui/storage.c:1225 src/ui/storage.c:1408 src/ui/storage.c:1916
+#: src/ui/storage.c:1958 src/ui/update_ui.c:535 src/ui/update_ui.c:973
 msgid "CANCEL"
 msgstr ""
 
@@ -960,7 +960,7 @@ msgid "%s forgotten"
 msgstr ""
 
 #: src/ui/bt_ui.c:376 src/ui/bt_ui.c:380 src/ui/screens.c:1246 src/ui/screens.c:1414
-#: src/ui/screens.c:1574 src/ui/storage.c:1776 src/ui/transfer_ui.c:1942
+#: src/ui/screens.c:1574 src/ui/storage.c:1777 src/ui/transfer_ui.c:1942
 msgid "failed"
 msgstr ""
 
@@ -1558,7 +1558,7 @@ msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: the search runs
 #. TRANSLATORS: Choose cover: the search runs
-#: src/ui/screens.c:1246 src/ui/storage.c:1774
+#: src/ui/screens.c:1246 src/ui/storage.c:1775
 msgid "searching..."
 msgstr ""
 
@@ -2456,7 +2456,7 @@ msgstr ""
 
 #. TRANSLATORS: game options: pick this game's picture from the cover server, or your own
 #. TRANSLATORS: menu title: the pictures for one game
-#: src/ui/screens.c:3648 src/ui/storage.c:1983
+#: src/ui/screens.c:3648 src/ui/storage.c:2002
 msgid "Choose cover"
 msgstr ""
 
@@ -2609,7 +2609,7 @@ msgid "The secure connection failed. Check the date and time (Settings > Date & 
 msgstr ""
 
 #. TRANSLATORS: game covers failed
-#: src/ui/storage.c:380 src/ui/storage.c:1947
+#: src/ui/storage.c:380 src/ui/storage.c:1966
 msgid "The storage is full."
 msgstr ""
 
@@ -2755,7 +2755,7 @@ msgid "Game covers: downloading in the background"
 msgstr ""
 
 #. TRANSLATORS: a storage task or cover download is still running
-#: src/ui/storage.c:773 src/ui/storage.c:1970
+#: src/ui/storage.c:773 src/ui/storage.c:1989
 msgid "Please wait: another task is still running."
 msgstr ""
 
@@ -3027,7 +3027,7 @@ msgid "Connect to WiFi first (Settings > Network), then try again."
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists > Download game covers
-#: src/ui/storage.c:1403 src/ui/storage.c:2104
+#: src/ui/storage.c:1403 src/ui/storage.c:2123
 msgid "All your games already have a picture."
 msgstr ""
 
@@ -3039,11 +3039,11 @@ msgid "Download pictures for %d games (%d systems) from the libretro thumbnail s
 msgstr ""
 
 #. TRANSLATORS: a picture style, in a sentence and after a name in Choose cover
-#: src/ui/storage.c:1416 src/ui/storage.c:1797
+#: src/ui/storage.c:1416 src/ui/storage.c:1798
 msgid "box art"
 msgstr ""
 
-#: src/ui/storage.c:1416 src/ui/storage.c:1797
+#: src/ui/storage.c:1416 src/ui/storage.c:1798
 msgid "title screen"
 msgstr ""
 
@@ -3059,76 +3059,76 @@ msgid "%d multi-disc games grouped: each is one entry now. Change discs in the i
 msgstr ""
 
 #. TRANSLATORS: a game's Choose cover: type words to look for
-#: src/ui/storage.c:1771
+#: src/ui/storage.c:1772
 msgid "Search by name..."
 msgstr ""
 
 #. TRANSLATORS: Choose cover without a network
-#: src/ui/storage.c:1779
+#: src/ui/storage.c:1780
 msgid "Connect to WiFi to search"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: section header; %s: the words typed
-#: src/ui/storage.c:1784
+#: src/ui/storage.c:1785
 #, c-format
 msgid "Found for \"%s\""
 msgstr ""
 
 #. TRANSLATORS: Choose cover: section header: the names that look like the game's
-#: src/ui/storage.c:1788
+#: src/ui/storage.c:1789
 msgid "Closest names"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: this picture is being downloaded
-#: src/ui/storage.c:1794
+#: src/ui/storage.c:1795
 msgid "downloading..."
 msgstr ""
 
 #. TRANSLATORS: Choose cover: the search found nothing close
-#: src/ui/storage.c:1802
+#: src/ui/storage.c:1803
 msgid "Nothing similar found"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: section header
-#: src/ui/storage.c:1806
+#: src/ui/storage.c:1807
 msgid "Other"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: how to use a picture of your own
-#: src/ui/storage.c:1808
+#: src/ui/storage.c:1809
 msgid "Use my own picture..."
 msgstr ""
 
 #. TRANSLATORS: Choose cover: delete this game's picture
-#: src/ui/storage.c:1811
+#: src/ui/storage.c:1812
 msgid "Remove the picture"
 msgstr ""
 
 #. TRANSLATORS: toast after Choose cover > Remove the picture
-#: src/ui/storage.c:1867
+#: src/ui/storage.c:1868
 msgid "Picture removed"
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Use my own picture: the drives
-#: src/ui/storage.c:1880
+#: src/ui/storage.c:1881
 msgid "internal storage: "
 msgstr ""
 
-#: src/ui/storage.c:1881
+#: src/ui/storage.c:1882
 msgid "SD card: "
 msgstr ""
 
-#: src/ui/storage.c:1882
+#: src/ui/storage.c:1883
 msgid "M.2 drive: "
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Search by name: keyboard title
-#: src/ui/storage.c:1903
+#: src/ui/storage.c:1904
 msgid "Search covers"
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Use my own picture; %s: the file name, then the folder
-#: src/ui/storage.c:1909
+#: src/ui/storage.c:1910
 #, c-format
 msgid ""
 "Copy a picture (PNG, or JPG) named\n"
@@ -3138,32 +3138,41 @@ msgid ""
 "from a computer. It is shown instead of a downloaded one; 640 x 480 looks like the RetroStone games."
 msgstr ""
 
-#: src/ui/storage.c:1915
+#: src/ui/storage.c:1916
 msgid "REMOVE"
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Remove the picture
-#: src/ui/storage.c:1918
+#: src/ui/storage.c:1919
 msgid "Remove this game's picture?"
 msgstr ""
 
 #. TRANSLATORS: toast after choosing a picture in Choose cover
-#: src/ui/storage.c:1945
+#: src/ui/storage.c:1955
 msgid "Picture saved"
 msgstr ""
 
+#: src/ui/storage.c:1958 src/ui/transfer_ui.c:1231
+msgid "REPLACE"
+msgstr ""
+
+#. TRANSLATORS: Choose cover: the player put a picture there, and picks one of the list
+#: src/ui/storage.c:1962
+msgid "This game has a picture of your own. Replace it with the one from the list? Your picture is deleted."
+msgstr ""
+
 #. TRANSLATORS: Choose cover: the download failed
-#: src/ui/storage.c:1950
+#: src/ui/storage.c:1969
 msgid "The picture could not be downloaded."
 msgstr ""
 
 #. TRANSLATORS: menu title: Settings > Game lists > Choose missing covers
-#: src/ui/storage.c:2108
+#: src/ui/storage.c:2127
 msgid "Games without a picture"
 msgstr ""
 
 #. TRANSLATORS: Choose missing covers: the list shows 90 games; %d more are not shown
-#: src/ui/storage.c:2120
+#: src/ui/storage.c:2139
 #, c-format
 msgid "%d more (give these a picture first)"
 msgstr ""
@@ -3855,10 +3864,6 @@ msgstr ""
 #. already on the console (this one / every next one)
 #: src/ui/transfer_ui.c:1231
 msgid "SKIP"
-msgstr ""
-
-#: src/ui/transfer_ui.c:1231
-msgid "REPLACE"
 msgstr ""
 
 #: src/ui/transfer_ui.c:1231

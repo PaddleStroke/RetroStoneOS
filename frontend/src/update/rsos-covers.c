@@ -6,7 +6,7 @@
  *   rsos-covers [--kind K] [--progress FILE] [--missing FILE] [--max PX] [--cache DIR]
  *               [--replace] REQUEST
  *   rsos-covers [--kind K] [--cache DIR] --suggest SYSTEM QUERY OUT
- *   rsos-covers [--kind K] [--max PX] --get SYSTEM NAME OUT
+ *   rsos-covers [--kind K] [--max PX] [--replace] --get SYSTEM NAME OUT
  *
  * --kind: "titles" (the server's Named_Titles: the game's title screen, 4:3,
  * like the pictures of the RetroStone games) or "boxarts" (Named_Boxarts,
@@ -34,7 +34,10 @@
  * QUERY (a ROM file name or words typed in the menu), best first, one per
  * line in OUT: "<kind> TAB <name>". When the first kind does not have the very
  * title, the names that only the other kind has are among them.
- * --get: the picture NAME of SYSTEM, saved as OUT (a .jpg).
+ * --get: the picture NAME of SYSTEM, saved as OUT (a .jpg). When the game has
+ * a picture of the player's own (OUT not from here, or a .png of its name),
+ * nothing is done ("error own") unless --replace is given: then the new one
+ * takes its place once it is saved.
  *
  * Progress, for the menu's task page: "<percent> covers <done> <total>
  * <system>" in FILE; at the end "100 done <found> <missing> <failed>", or
@@ -853,12 +856,12 @@ static enum rsu_err download(const char *url, struct membuf *m, char *err, size_
 }
 
 /* --suggest and --get: one system, for the menu's Choose cover. Prints "ok
- * <count>" or "error <reason>" (network, clock, tls, system, nospace, write). */
+ * <count>" or "error <reason>" (network, clock, tls, system, nospace, write, own). */
 static int one_system(const char *mode, int kind, const char *sys, const char *arg, const char *out, int max,
-		      const char *cache_dir)
+		      const char *cache_dir, bool replace)
 {
 	const char *lr = libretro_name(sys);
-	char err[512] = "", dir[1100], *slash;
+	char err[512] = "", dir[1100], png[1500], *slash, *dot;
 	enum rsu_err e = RSU_OK;
 	struct index ix = { 0 }, other = { 0 };
 	struct picks b = { 0 };
@@ -870,6 +873,15 @@ static int one_system(const char *mode, int kind, const char *sys, const char *a
 		return 1;
 	}
 	if (!strcmp(mode, "--get")) {
+		/* the .png is always the player's own (games.c shows it first) */
+		snprintf(png, sizeof(png) - 4, "%s", out);
+		slash = strrchr(png, '/');
+		dot = strrchr(slash ? slash : png, '.');
+		strcpy(dot ? dot : png + strlen(png), ".png");
+		if (!replace && (access(png, F_OK) == 0 || covers_img_is_own(out))) {
+			printf("error own\n");
+			return 1;
+		}
 		snprintf(dir, sizeof(dir), "%s", out);
 		slash = strrchr(dir, '/');
 		if (slash) {
@@ -885,6 +897,12 @@ static int one_system(const char *mode, int kind, const char *sys, const char *a
 			printf("error %s\n", e ? reason(e) : full ? "nospace" : "write");
 			fflush(stdout);
 			fprintf(stderr, "rsos-covers: %s: %s\n", arg, err);
+			return 1;
+		}
+		if (unlink(png) < 0 && errno != ENOENT) {
+			printf("error write\n");
+			fflush(stdout);
+			fprintf(stderr, "rsos-covers: %s: %s\n", png, strerror(errno));
 			return 1;
 		}
 		printf("ok 1\n");
@@ -954,14 +972,14 @@ int main(int argc, char **argv)
 		fprintf(stderr, "usage: rsos-covers [--kind titles|boxarts] [--progress FILE] [--missing FILE] [--max PX]\n"
 			"                   [--cache DIR] [--replace] REQUEST\n"
 			"       rsos-covers [--kind K] [--cache DIR] --suggest SYSTEM QUERY OUT\n"
-			"       rsos-covers [--kind K] [--max PX] --get SYSTEM NAME OUT\n");
+			"       rsos-covers [--kind K] [--max PX] [--replace] --get SYSTEM NAME OUT\n");
 		return 2;
 	}
 	signal(SIGTERM, on_term);
 	signal(SIGINT, on_term);
 	signal(SIGPIPE, SIG_IGN);
 	if (mode)
-		return one_system(mode, kind, margs[0], margs[1], margs[2], max, cache_dir);
+		return one_system(mode, kind, margs[0], margs[1], margs[2], max, cache_dir, replace);
 	/* it may run in the background while a game plays: below the emulator */
 	if (nice(10) < 0)
 		fprintf(stderr, "rsos-covers: nice: %s\n", strerror(errno));

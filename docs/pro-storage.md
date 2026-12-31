@@ -159,7 +159,9 @@ picture, ticked once they have one): the 20 names on the server closest to the f
 one does not have the very title), **Search by name...** for other words, and choosing
 one downloads it (`--get`). **Use my own picture...** shows where a picture of your own goes:
 `roms/<system>/media/covers/<file name>.png` (a `.png` wins over a downloaded `.jpg`; 640 x 480 looks like the
-RetroStone games). **Remove the picture** deletes it.
+RetroStone games). When the game has a picture of the player's own (a `.png`, or a `.jpg` without the comment), the
+menu asks before one from the list takes its place; the own picture is deleted only once the new one is saved
+(`--get` answers `error own`, `--replace --get` does it). **Remove the picture** deletes it.
 
 ## Multi-disc games
 

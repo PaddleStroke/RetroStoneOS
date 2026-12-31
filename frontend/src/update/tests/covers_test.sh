@@ -88,6 +88,22 @@ t "only the automatic ones with it" "$(covers --kind titles --replace "$D/req" |
 t "a picture of the player's own stays" "$(cmp "$C/Mine.jpg" "$D/mine" 2>&1)" ""
 t "a chosen one stays" "$(cmp "$C/Chosen.jpg" "$D/chosen" 2>&1)" ""
 
+# Choose cover for a game with a picture of the player's own: not unasked
+get() { COVERS_FAKE=. "$BIN" "$@" 2> "$D/err" | sed 's/^GET .*/GET/' | tr '\n' '|'; }
+t "Choose cover leaves a .jpg of the player's own" "$(get --get snes X "$C/Mine.jpg")" "error own|"
+t "... as it was" "$(cmp "$C/Mine.jpg" "$D/mine" 2>&1)" ""
+t "and a .png" "$(get --get snes X "$C/Mine too.jpg")" "error own|"
+t "... without a picture next to it" "$(ls "$C" | grep "^Mine too")" "Mine too.png"
+t "no picture is lost when the new one does not come" \
+	"$(COVERS_FAKE=x "$BIN" --replace --get snes X "$C/Mine too.jpg" 2> /dev/null | tail -n 1; ls "$C" | grep "^Mine too")" \
+	"error network
+Mine too.png"
+t "after the question the .jpg is the new one" "$(get --replace --get snes X "$C/Mine.jpg")" "GET|ok 1|"
+t "... marked as chosen" "$(get --get snes X "$C/Mine.jpg")" "GET|ok 1|"
+t "and it takes the place of the .png" "$(get --replace --get snes X "$C/Mine too.jpg"; ls "$C" | grep "^Mine too")" \
+	"GET|ok 1|Mine too.jpg"
+t "a downloaded picture is changed without a question" "$(get --get snes X "$C/Star Quest 2.jpg")" "GET|ok 1|"
+
 # a full card
 export COVERS_FAKE_FREE=1000000
 t "Choose cover on a full card says so" "$(COVERS_FAKE=. "$BIN" --get snes X "$C/Full.jpg" 2> "$D/err")" "error nospace"

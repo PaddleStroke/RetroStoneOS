@@ -134,19 +134,40 @@ static bool jpeg_is_old(const unsigned char *b, size_t n)
 	return same;
 }
 
-bool covers_img_is_auto(const char *path)
+/* Does the file start with the comment mark? */
+static bool has_mark(const unsigned char *b, size_t n, const char *mark)
+{
+	size_t ml = strlen(mark);
+
+	return n >= JFIF_LEN + 4 + ml && b[JFIF_LEN] == 0xff && b[JFIF_LEN + 1] == 0xfe &&
+	       b[JFIF_LEN + 3] == ml + 2 && !memcmp(b + JFIF_LEN + 4, mark, ml);
+}
+
+enum origin { NO_FILE, OWN, AUTO, CHOSEN };
+
+static enum origin origin_of(const char *path)
 {
 	unsigned char b[TABLES_LEN];
 	FILE *f = fopen(path, "rb");
-	size_t n, ml = strlen(g_mark_auto);
+	size_t n;
 
 	if (!f)
-		return false;
+		return errno == ENOENT ? NO_FILE : OWN;
 	n = fread(b, 1, sizeof(b), f);
 	fclose(f);
-	if (n >= JFIF_LEN + 4 + ml && b[JFIF_LEN] == 0xff && b[JFIF_LEN + 1] == 0xfe)
-		return b[JFIF_LEN + 3] == ml + 2 && !memcmp(b + JFIF_LEN + 4, g_mark_auto, ml);
-	return jpeg_is_old(b, n);
+	if (has_mark(b, n, g_mark_chosen))
+		return CHOSEN;
+	return has_mark(b, n, g_mark_auto) || jpeg_is_old(b, n) ? AUTO : OWN;
+}
+
+bool covers_img_is_auto(const char *path)
+{
+	return origin_of(path) == AUTO;
+}
+
+bool covers_img_is_own(const char *path)
+{
+	return origin_of(path) == OWN;
 }
 
 int covers_img_write(const void *data, size_t len, int max, bool chosen, const char *path)

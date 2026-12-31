@@ -1735,11 +1735,12 @@ static void cp_apply(struct ui *ui)
 	ui->dirty = true;
 }
 
-static void cp_start(struct ui *ui, const char *mode, const char *kind, const char *arg)
+/* replace (--get): also a picture of the player's own, who was asked */
+static void cp_start(struct ui *ui, const char *mode, const char *kind, const char *arg, bool replace)
 {
 	char out[1400];
 	const char *argv[] = { COVERS_HELPER, "--kind", kind, "--cache", S.p_cache, mode, CP.system, arg,
-			       out, NULL };
+			       out, replace ? "--replace" : NULL, NULL };
 
 	(void)ui;
 	if (CP.job)
@@ -1846,7 +1847,7 @@ static void cp_search_done(struct ui *ui, const char *text, bool ok, void *user)
 	strlcpy_(CP.query, text, sizeof(CP.query));
 	CP.typed = true;
 	CP.n = 0;
-	cp_start(ui, "--suggest", covers_kind(ui), text);
+	cp_start(ui, "--suggest", covers_kind(ui), text, false);
 	if (CP.m)
 		cp_build(ui, CP.m);
 }
@@ -1920,7 +1921,7 @@ static void cp_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir
 		int i = it->id - ID_CP0;
 
 		CP.get_row = i;
-		cp_start(ui, "--get", CP.kind[i], CP.names[i]);
+		cp_start(ui, "--get", CP.kind[i], CP.names[i], false);
 		cp_build(ui, m);
 	}
 }
@@ -1930,6 +1931,15 @@ static void cp_destroy(struct ui *ui, struct menu *m)
 	(void)ui;
 	if (CP.m == m)
 		CP.m = NULL;
+}
+
+static void cp_replace_answer(struct ui *ui, int choice, void *user)
+{
+	(void)user;
+	if (choice != 1 || !CP.m || CP.job || CP.get_row >= CP.n)
+		return;
+	cp_start(ui, "--get", CP.kind[CP.get_row], CP.names[CP.get_row], true);
+	cp_build(ui, CP.m);
 }
 
 static void cp_job_done(struct ui *ui, const struct hw_job_result *r)
@@ -1943,6 +1953,15 @@ static void cp_job_done(struct ui *ui, const struct hw_job_result *r)
 			cp_apply(ui);
 			/* TRANSLATORS: toast after choosing a picture in Choose cover */
 			ui_toastf(ui, "%s", _("Picture saved"));
+		} else if (strstr(r->out, "error own")) {
+			/* TRANSLATORS: dialog buttons, uppercase, short (CANCEL is selected) */
+			const char *const buttons[] = { _("CANCEL"), _("REPLACE"), NULL };
+
+			if (CP.m)
+				/* TRANSLATORS: Choose cover: the player put a picture there, and picks one of the list */
+				dialog_select(dialog_open(ui, _("This game has a picture of your own. Replace it with "
+								"the one from the list? Your picture is deleted."),
+							  buttons, cp_replace_answer, NULL), 0);
 		} else if (strstr(r->out, "error nospace")) {
 			ui_toastf(ui, "%s", _("The storage is full."));
 		} else {
@@ -1985,7 +2004,7 @@ void cover_choose(struct ui *ui, const char *system, const char *root, const cha
 		return;
 	CP.m = m;
 	if (access(COVERS_HELPER, X_OK) == 0 && hw_has_ipv4(ip, sizeof(ip)))
-		cp_start(ui, "--suggest", covers_kind(ui), CP.stem);
+		cp_start(ui, "--suggest", covers_kind(ui), CP.stem, false);
 	cp_build(ui, m);
 	m->on_item = cp_item;
 	m->on_destroy = cp_destroy;

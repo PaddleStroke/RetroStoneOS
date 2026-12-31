@@ -18,4 +18,8 @@ int covers_img_write(const void *data, size_t len, int max, bool chosen, const c
  * that was picked in Choose cover, nor a picture of the player's own. */
 bool covers_img_is_auto(const char *path);
 
+/* Is the file at path there and not one of this writer's (neither got by
+ * itself nor picked in Choose cover)? Then it is the player's own picture. */
+bool covers_img_is_own(const char *path);
+
 #endif
