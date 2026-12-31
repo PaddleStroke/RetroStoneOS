@@ -14,6 +14,7 @@
 
 #include "../src/i18n/i18n.h"
 #include "../src/ui/games.h"
+#include "../src/ui/hw.h"
 #include "../src/ui/systems.h"
 #include "../src/ui/util.h"
 
@@ -56,8 +57,10 @@ static void test_systems(const char *cores)
 		int n = systems_cores_for(nw[i].name, cs, MAX_CORES_PER_SYSTEM);
 
 		CHECK(sd && !strcmp(sd->fullname, nw[i].full) && sd->maker[0] && sd->year > 1900 && n > 0 &&
-		      !strcmp(cs[0]->id, nw[i].core) && pos(nw[i].name) >= 0,
-		      "%s: \"%s\" (%s, %d), default core %s, in the carousel at %d", nw[i].name, sd ? sd->fullname : "?",
+		      !strcmp(cs[0]->id, nw[i].core) &&
+		      /* Doom and Cave Story are listed inside the one Ports entry */
+		      (systems_is_ports_member(nw[i].name) ? pos(nw[i].name) < 0 : pos(nw[i].name) >= 0),
+		      "%s: \"%s\" (%s, %d), default core %s, carousel position %d", nw[i].name, sd ? sd->fullname : "?",
 		      sd ? sd->maker : "?", sd ? sd->year : 0, n ? cs[0]->id : "none", pos(nw[i].name));
 	}
 	for (int i = 0; i < systems_count(); i++)
@@ -69,8 +72,8 @@ static void test_systems(const char *cores)
 	      pos("amstradcpc") < pos("dos") && pos("dos") < pos("scummvm") && pos("c64") > pos("coleco") &&
 	      pos("scummvm") < pos("arcade"),
 	      "the computers together (C64, Spectrum, MSX, CPC, then DOS and ScummVM), before the arcade systems");
-	CHECK(pos("pico8") > pos("neocd") && pos("doom") == pos("pico8") + 1 && pos("cavestory") == pos("doom") + 1,
-	      "PICO-8, then the ports (Doom, Cave Story), after the arcade systems");
+	CHECK(pos("pico8") > pos("neocd") && pos("ports") == pos("pico8") + 1,
+	      "PICO-8, then the one Ports entry (Doom, Cave Story, native games), after the arcade systems");
 	CHECK(systems_find("dos")->theme[1] && !strcmp(systems_find("dos")->theme[1], "pc") &&
 	      !strcmp(systems_find("doom")->theme[1], "ports") && !strcmp(systems_find("supergrafx")->theme[2], "pcengine"),
 	      "theme folders: dos -> pc, doom -> ports, supergrafx -> pcengine (sets without their own)");
@@ -226,6 +229,49 @@ static void test_sort(void)
 	      "a game removed from a list");
 }
 
+static void put_file(const char *path, const char *mode, const char *text)
+{
+	FILE *f = fopen(path, mode);
+
+	if (f) {
+		fputs(text, f);
+		fclose(f);
+	}
+}
+
+/* WiFi network list: is a network already in wpa_supplicant.conf? */
+static void test_wifi_known(const char *work)
+{
+	static const char hand[] =
+		"country=DE\r\nctrl_interface=/var/run/wpa_supplicant\n"
+		"# ssid=\"Not me\"\n"
+		"network={\n\tssid=\"Home\"\n\tpsk=\"12345678\"\n\tpriority=2\n}\n"
+		"network={\n  ssid=576f726b\n  psk=\"12345678\"\n}\n"
+		"network={\n\tssid=\"Cafe \"Zoe\"\"\n\tkey_mgmt=NONE\n}\n"
+		"network={\n\tssid=\"Ancient\"\n\tkey_mgmt=NONE\n\twep_key0=\"abcde\"\n}\n";
+	char p[512];
+
+	printf("WiFi: the networks wpa_supplicant.conf knows\n");
+	snprintf(p, sizeof(p), "%s/wpa_none.conf", work);
+	CHECK(hw_wpa_find(p, "Home", true) == HW_WPA_UNKNOWN, "no file, no network");
+	snprintf(p, sizeof(p), "%s/wpa_known.conf", work);
+	hw_write_wpa(p, "Home \"1\"", "12345678");
+	CHECK(hw_wpa_find(p, "Home \"1\"", true) == HW_WPA_OURS, "the menu's own file");
+	CHECK(!hw_wpa_find(p, "Home \"1\"", false) && !hw_wpa_find(p, "Home", true) && !hw_wpa_find(p, "", true),
+	      "not an open one of the same name, nor another name");
+	hw_write_wpa(p, "Cafe", "");
+	CHECK(hw_wpa_find(p, "Cafe", false) == HW_WPA_OURS && !hw_wpa_find(p, "Cafe", true), "an open one");
+	put_file(p, "a", "network={\n\tssid=\"Home\"\n\tpsk=\"12345678\"\n}\n");
+	CHECK(hw_wpa_find(p, "Cafe", false) == HW_WPA_KNOWN && hw_wpa_find(p, "Home", true) == HW_WPA_KNOWN,
+	      "a network added to the menu's file by hand: no longer its own");
+	put_file(p, "w", hand);
+	CHECK(hw_wpa_find(p, "Home", true) == HW_WPA_KNOWN && hw_wpa_find(p, "Work", true) == HW_WPA_KNOWN &&
+	      hw_wpa_find(p, "Cafe \"Zoe\"", false) == HW_WPA_KNOWN,
+	      "a file made by hand: every network, also one with its name in hexadecimal");
+	CHECK(!hw_wpa_find(p, "Not me", true) && !hw_wpa_find(p, "Wor", true) && !hw_wpa_find(p, "Works", true) &&
+	      !hw_wpa_find(p, "Ancient", false), "no comment, no part of a name, and WEP is not open");
+}
+
 int main(int argc, char **argv)
 {
 	if (argc < 3) {
@@ -239,6 +285,7 @@ int main(int argc, char **argv)
 	test_search();
 	test_gamedb(argv[1]);
 	test_sort();
+	test_wifi_known(argv[1]);
 	printf("%s (%d failure%s)\n", failures ? "FAILED" : "ALL OK", failures, failures == 1 ? "" : "s");
 	return failures ? 1 : 0;
 }

@@ -22,7 +22,7 @@
 
 enum {
 	K_MAIN = 1, K_DISPLAY, K_CONTROLS, K_PADCFG, K_NET, K_THEME, K_LISTS, K_STORAGE,
-	K_INFO, K_POWER, K_GAME, K_TIME, K_TZ, K_GAMES, K_LANG,
+	K_INFO, K_POWER, K_GAME, K_TIME, K_TZ, K_GAMES, K_LANG, K_WIFI,
 };
 
 enum {
@@ -51,9 +51,10 @@ enum {
 	ID_SEARCHALL = 400, ID_RESUMEBOOT, ID_FFSPEED, ID_SHOWHIDDEN, ID_SORT, ID_RUMBLE,
 	ID_GSCALE = 410, ID_GCPU, ID_GSEARCH, ID_GHIDE, ID_GDELETE, ID_GPLAYTIME, ID_GRENAME,
 	ID_GCOVER = 470, ID_COVERKIND, ID_COVERPICK,
+	ID_WSCAN = 420, ID_WOTHER, ID_WNONE, ID_WNET0 = 430,
 };
 
-enum { JOB_WIFI = 1, JOB_ETH, JOB_BT };
+enum { JOB_WIFI = 1, JOB_ETH, JOB_BT, JOB_WSCAN = 10 };
 
 static void search_all_open(struct ui *ui);
 
@@ -478,16 +479,22 @@ struct wstep {
 	bool axis;            /* expects a stick axis */
 };
 
+/*
+ * One list of steps per kind of controller (input.h, enum input_pad_type),
+ * in the controller's own words. The buttons no pad of the kind can do
+ * without are waited for (d-pad, A, B, Select, Start); any other step is
+ * skipped by pressing a button already set, or by waiting.
+ */
 /* TRANSLATORS: controller set-up wizard: what to press now (big text, one line) */
-static const struct wstep g_steps[] = {
+static const struct wstep g_steps_modern[] = {
 	{ "dpup", N_("Press D-pad UP"), false, false },
 	{ "dpdown", N_("Press D-pad DOWN"), false, false },
 	{ "dpleft", N_("Press D-pad LEFT"), false, false },
 	{ "dpright", N_("Press D-pad RIGHT"), false, false },
 	{ "b", N_("Press the RIGHT face button (A)"), false, false },
 	{ "a", N_("Press the BOTTOM face button (B)"), false, false },
-	{ "y", N_("Press the TOP face button (X)"), false, false },
-	{ "x", N_("Press the LEFT face button (Y)"), false, false },
+	{ "y", N_("Press the TOP face button (X)"), true, false },
+	{ "x", N_("Press the LEFT face button (Y)"), true, false },
 	{ "leftshoulder", N_("Press L1"), true, false },
 	{ "rightshoulder", N_("Press R1"), true, false },
 	{ "lefttrigger", N_("Press L2"), true, false },
@@ -502,16 +509,62 @@ static const struct wstep g_steps[] = {
 	{ "righty", N_("Push the right stick DOWN"), true, true },
 };
 
-#define WIZ_STEPS ((int)ARRAY_SIZE(g_steps))
+/* N64, in the database's names for it (input.h): the C buttons on the
+ * right stick halves, Z on lefttrigger; no Select (Z + Start held) */
+static const struct wstep g_steps_n64[] = {
+	{ "dpup", N_("Press D-pad UP"), false, false },
+	{ "dpdown", N_("Press D-pad DOWN"), false, false },
+	{ "dpleft", N_("Press D-pad LEFT"), false, false },
+	{ "dpright", N_("Press D-pad RIGHT"), false, false },
+	{ "a", N_("Press A"), false, false },
+	{ "b", N_("Press B"), false, false },
+	{ "lefttrigger", N_("Press Z (the trigger underneath)"), true, false },
+	{ "leftshoulder", N_("Press L"), true, false },
+	{ "rightshoulder", N_("Press R"), true, false },
+	{ "start", N_("Press START"), false, false },
+	{ "-righty", N_("Press C-UP"), true, false },
+	{ "+righty", N_("Press C-DOWN"), true, false },
+	{ "-rightx", N_("Press C-LEFT"), true, false },
+	{ "+rightx", N_("Press C-RIGHT"), true, false },
+	{ "leftx", N_("Push the stick RIGHT"), true, true },
+	{ "lefty", N_("Push the stick DOWN"), true, true },
+};
+
+/* GameCube, by label (input.h): Z on rightshoulder, L / R on the triggers,
+ * the C stick on the right stick; no Select (Z + Start held) */
+static const struct wstep g_steps_gc[] = {
+	{ "dpup", N_("Press D-pad UP"), false, false },
+	{ "dpdown", N_("Press D-pad DOWN"), false, false },
+	{ "dpleft", N_("Press D-pad LEFT"), false, false },
+	{ "dpright", N_("Press D-pad RIGHT"), false, false },
+	{ "a", N_("Press A (the big button)"), false, false },
+	{ "b", N_("Press B"), false, false },
+	{ "x", N_("Press X"), true, false },
+	{ "y", N_("Press Y"), true, false },
+	{ "rightshoulder", N_("Press Z"), true, false },
+	{ "lefttrigger", N_("Press L all the way"), true, false },
+	{ "righttrigger", N_("Press R all the way"), true, false },
+	{ "start", N_("Press START"), false, false },
+	{ "leftx", N_("Push the stick RIGHT"), true, true },
+	{ "lefty", N_("Push the stick DOWN"), true, true },
+	{ "rightx", N_("Push the C stick RIGHT"), true, true },
+	{ "righty", N_("Push the C stick DOWN"), true, true },
+};
+
+#define WIZ_MAX_STEPS 20
 #define WIZ_SKIP_MS 6000
+#define WIZ_BOUNCE_MS 500
 
 struct wizard {
 	struct screen base;
 	int slot;
 	char name[80];
+	enum input_pad_type type;
+	const struct wstep *steps;
+	int nsteps;
 	int step;
 	int64_t step_t0;
-	char result[WIZ_STEPS][24];
+	char result[WIZ_MAX_STEPS][24];
 	bool done;
 };
 
@@ -530,16 +583,18 @@ static void wiz_render(struct ui *ui, struct screen *scr, struct gfx_surface *s)
 	draw_panel(s, x, y, pw, ph, MAX(4, H / 60), ms->bg);
 	draw_text_box(ui, s, f, _("Configure controller"), x, y + lh / 3, pw, lh, AL_CENTER, ms->title);
 	draw_text_box(ui, s, fs, w->name, x, y + lh, pw, lh, AL_CENTER, ms->text_dim);
-	if (w->step < WIZ_STEPS) {
-		const struct wstep *st = &g_steps[w->step];
+	if (w->step < w->nsteps) {
+		const struct wstep *st = &w->steps[w->step];
 		int left = (int)((WIZ_SKIP_MS - (ui->now - w->step_t0)) / 1000);
 
 		draw_text_box(ui, s, fb, _(st->prompt), x, y + ph / 2 - lh, pw, lh * 3 / 2, AL_CENTER,
 			      ms->accent);
-		snprintf(buf, sizeof(buf), _("Step %d of %d"), w->step + 1, WIZ_STEPS);
+		snprintf(buf, sizeof(buf), _("Step %d of %d"), w->step + 1, w->nsteps);
 		draw_text_box(ui, s, fs, buf, x, y + ph / 2 + lh / 2, pw, lh, AL_CENTER, ms->text_dim);
 		if (st->optional) {
-			snprintf(buf, sizeof(buf), _("Not on this pad? Wait %d s to skip"), MAX(0, left));
+			/* TRANSLATORS: controller wizard; %d is seconds */
+			snprintf(buf, sizeof(buf), _("Not on this pad? Press a button already set, or wait %d s"),
+				 MAX(0, left));
 			draw_text_box(ui, s, fs, buf, x, y + ph - lh * 3 / 2, pw, lh, AL_CENTER,
 				      ms->text_dim);
 		}
@@ -551,12 +606,18 @@ static void wiz_finish(struct ui *ui, struct wizard *w)
 	char map[1024] = "";
 	int r = -1;
 
-	for (int i = 0; i < WIZ_STEPS; i++) {
+	for (int i = 0; i < w->nsteps; i++) {
 		char e[40];
 
 		if (!w->result[i][0])
 			continue;
-		snprintf(e, sizeof(e), "%s%s:%s", map[0] ? "," : "", g_steps[i].target, w->result[i]);
+		snprintf(e, sizeof(e), "%s%s:%s", map[0] ? "," : "", w->steps[i].target, w->result[i]);
+		strncat(map, e, sizeof(map) - strlen(map) - 1);
+	}
+	if (w->type != IN_PAD_MODERN) {
+		char e[40];
+
+		snprintf(e, sizeof(e), ",type:%s", input_pad_type_id(w->type));
 		strncat(map, e, sizeof(map) - strlen(map) - 1);
 	}
 	if (ui->cfg.input) {
@@ -572,7 +633,7 @@ static void wiz_finish(struct ui *ui, struct wizard *w)
 
 static void wiz_record(struct ui *ui, struct wizard *w, const char *elem)
 {
-	const struct wstep *st = &g_steps[w->step];
+	const struct wstep *st = &w->steps[w->step];
 	char v[24];
 
 	if (st->axis) {
@@ -581,19 +642,33 @@ static void wiz_record(struct ui *ui, struct wizard *w, const char *elem)
 			return;
 		snprintf(v, sizeof(v), "%s%s", elem + 1, elem[0] == '-' ? "~" : "");
 	} else {
-		/* buttons, hats and half axes ("+a5" for analog triggers) */
+		/* buttons, hats and half axes ("+a5" for analog triggers, an
+		 * N64 adapter's C buttons on a stick) */
 		if ((elem[0] == '+' || elem[0] == '-') && strcmp(st->target, "lefttrigger") &&
-		    strcmp(st->target, "righttrigger") && strncmp(st->target, "dp", 2))
+		    strcmp(st->target, "righttrigger") && strncmp(st->target, "dp", 2) &&
+		    st->target[0] != '+' && st->target[0] != '-')
 			return;
 		strlcpy_(v, elem, sizeof(v));
 	}
-	/* refuse an element already used (bouncing buttons) */
+	/* an element already used: the last one again within the bounce time is
+	 * a bouncing button; otherwise it skips an optional step */
 	for (int i = 0; i < w->step; i++)
-		if (!strcmp(w->result[i], v))
+		if (!strcmp(w->result[i], v)) {
+			if (st->optional && (i != w->step - 1 || ui->now - w->step_t0 > WIZ_BOUNCE_MS)) {
+				w->step++;
+				w->step_t0 = ui->now;
+			}
 			return;
+		}
 	strlcpy_(w->result[w->step], v, sizeof(w->result[0]));
 	w->step++;
 	w->step_t0 = ui->now;
+}
+
+/* An optional step nobody answered: on to the next one */
+static bool wiz_waited(const struct wizard *w, int64_t now)
+{
+	return w->step < w->nsteps && w->steps[w->step].optional && now - w->step_t0 > WIZ_SKIP_MS;
 }
 
 static bool wiz_update(struct ui *ui, struct screen *scr)
@@ -607,21 +682,20 @@ static bool wiz_update(struct ui *ui, struct screen *scr)
 		ui_pop(ui);
 		return true;
 	}
-	while (w->step < WIZ_STEPS && input_capture_next(ui->cfg.input, elem, sizeof(elem))) {
+	while (w->step < w->nsteps && input_capture_next(ui->cfg.input, elem, sizeof(elem))) {
 		wiz_record(ui, w, elem);
 		redraw = true;
 	}
-	if (w->step < WIZ_STEPS && g_steps[w->step].optional &&
-	    ui->now - w->step_t0 > WIZ_SKIP_MS) {
+	if (wiz_waited(w, ui->now)) {
 		w->step++;
 		w->step_t0 = ui->now;
 		redraw = true;
 	}
-	if (w->step >= WIZ_STEPS) {
+	if (w->step >= w->nsteps) {
 		wiz_finish(ui, w);
 		return true;
 	}
-	return redraw || g_steps[w->step].optional;
+	return redraw || w->steps[w->step].optional;
 }
 
 static int wiz_timeout(struct ui *ui, struct screen *s)
@@ -660,13 +734,29 @@ static const struct screen_ops wiz_ops = {
 	.opaque = false,
 };
 
-static void wizard_open(struct ui *ui, int slot)
+static void wiz_set_type(struct wizard *w, enum input_pad_type type)
+{
+	w->type = type;
+	if (type == IN_PAD_N64) {
+		w->steps = g_steps_n64;
+		w->nsteps = (int)ARRAY_SIZE(g_steps_n64);
+	} else if (type == IN_PAD_GC) {
+		w->steps = g_steps_gc;
+		w->nsteps = (int)ARRAY_SIZE(g_steps_gc);
+	} else {
+		w->steps = g_steps_modern;
+		w->nsteps = (int)ARRAY_SIZE(g_steps_modern);
+	}
+}
+
+static void wizard_open(struct ui *ui, int slot, enum input_pad_type type)
 {
 	struct wizard *w = xcalloc(1, sizeof(*w));
 	struct input_device_info di;
 
 	w->base.ops = &wiz_ops;
 	w->slot = slot;
+	wiz_set_type(w, type);
 	w->step_t0 = ui->now;
 	if (ui->cfg.input) {
 		input_device_info(ui->cfg.input, slot, &di);
@@ -676,11 +766,80 @@ static void wizard_open(struct ui *ui, int slot)
 	ui_push(ui, &w->base);
 }
 
+/* "What kind of controller is this?": the wizard's steps and the layouts
+ * derived from the mapping follow the answer (input.h, enum input_pad_type) */
+static int g_padtype_slot = -1;
+#define ID_PAD_FORGET (ID_PAD0 + IN_PAD_TYPES)
+
+static void open_padcfg(struct ui *ui);
+
+static void padtype_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir)
+{
+	int slot = g_padtype_slot;
+
+	(void)m;
+	if (dir != 0 || it->id < ID_PAD0 || slot < 0)
+		return;
+	if (it->id == ID_PAD_FORGET) {
+		int r = ui->cfg.input ? input_forget_user_mapping(ui->cfg.input, slot) : -1;
+
+		ui_pop(ui);       /* frees m */
+		ui_pop(ui);       /* the list of controllers: its values changed */
+		open_padcfg(ui);
+		if (r == 0)
+			/* TRANSLATORS: toast after removing a controller's own set-up */
+			ui_toastf(ui, "%s", _("Controller set up automatically again"));
+		return;
+	}
+	ui_pop(ui);           /* frees m */
+	wizard_open(ui, slot, (enum input_pad_type)(it->id - ID_PAD0));
+}
+
+static void padtype_open(struct ui *ui, int slot)
+{
+	/* TRANSLATORS: controller set-up: the first question, a menu title */
+	struct menu *m = menu_new(ui, _("What kind of controller is it?"), K_PADCFG);
+	struct input_device_info di = { 0 };
+
+	g_padtype_slot = slot;
+	if (ui->cfg.input)
+		input_device_info(ui->cfg.input, slot, &di);
+	/* TRANSLATORS: kinds of controller (menu entries) */
+	menu_add(m, MI_ACTION, ID_PAD0 + IN_PAD_MODERN, _("SNES, Xbox, PlayStation, Switch or similar"));
+	menu_add(m, MI_ACTION, ID_PAD0 + IN_PAD_N64, _("Nintendo 64"));
+	menu_add(m, MI_ACTION, ID_PAD0 + IN_PAD_GC, _("GameCube"));
+	if (di.present && di.source == IN_MAP_USER)
+		/* TRANSLATORS: controller set-up: remove your own set-up of this
+		 * controller and use the automatic one (or none) */
+		menu_add(m, MI_ACTION, ID_PAD_FORGET, _("Forget my set-up (automatic)"));
+	m->on_item = padtype_item;
+	menu_open(ui, m);
+}
+
+/* How a controller is set up, for the list: its kind and where the mapping
+ * comes from */
+static const char *padcfg_value(const struct input_device_info *di)
+{
+	bool user = di->source == IN_MAP_USER;
+	bool known = di->source == IN_MAP_GCDB || di->source == IN_MAP_PROFILE;
+
+	/* TRANSLATORS: how a controller is set up (the value next to its name):
+	 * your own mapping of an N64 / GameCube / other pad, a known N64 /
+	 * GameCube / other pad, the Linux standard, a keyboard, none */
+	if (di->type == IN_PAD_N64 && (user || known))
+		return user ? _("N64, custom") : _("N64");
+	if (di->type == IN_PAD_GC && (user || known))
+		return user ? _("GameCube, custom") : _("GameCube");
+	return user ? _("custom") : known ? _("known pad") :
+	       di->source == IN_MAP_GAMEPAD_SPEC ? _("standard") :
+	       di->source == IN_MAP_KEYBOARD ? _("keyboard") : _("not configured");
+}
+
 static void padcfg_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir)
 {
 	(void)m;
 	if (dir == 0 && it->id >= ID_PAD0)
-		wizard_open(ui, it->id - ID_PAD0);
+		padtype_open(ui, it->id - ID_PAD0);
 }
 
 static void open_padcfg(struct ui *ui)
@@ -697,13 +856,7 @@ static void open_padcfg(struct ui *ui)
 			if (!di.present || di.builtin || !strncmp(di.path, "", 1))
 				continue;
 			it = menu_add(m, MI_ACTION, ID_PAD0 + i, di.name);
-				/* TRANSLATORS: how a controller is set up: your own mapping, from the
-			 * database of known pads, the Linux standard, a keyboard, none */
-			snprintf(it->value, sizeof(it->value), "%s",
-				 di.source == IN_MAP_USER ? _("custom") :
-				 di.source == IN_MAP_GCDB ? _("known pad") :
-				 di.source == IN_MAP_GAMEPAD_SPEC ? _("standard") :
-				 di.source == IN_MAP_KEYBOARD ? _("keyboard") : _("not configured"));
+			snprintf(it->value, sizeof(it->value), "%s", padcfg_value(&di));
 			/* its keys are fixed: a mapping would be saved and never used */
 			it->disabled = di.source == IN_MAP_KEYBOARD;
 			n++;
@@ -836,7 +989,18 @@ static void net_refresh(struct ui *ui, struct menu *m)
 			continue;
 		if (!ui->net_busy[i])
 			it->on = settings_get_bool(ui->settings, g_net_names[i], false);
-		strlcpy_(it->value, ui->net_busy[i] ? _("please wait...") : "", sizeof(it->value));
+		if (ui->net_busy[i])
+			strlcpy_(it->value, _("please wait..."), sizeof(it->value));
+		else if (i < 2 && it->on) {
+			/* WiFi, Ethernet: the address once connected (DHCP done) */
+			char ip[64];
+
+			if (!hw_iface_ipv4(i == 0, ip, sizeof(ip)))
+				/* TRANSLATORS: Settings > Network: WiFi or Ethernet is on, but has no address (yet) */
+				strlcpy_(ip, _("not connected"), sizeof(ip));
+			strlcpy_(it->value, ip, sizeof(it->value));
+		} else
+			it->value[0] = 0;
 		it->disabled = ui->net_busy[i];
 	}
 	hw_read_wpa_ssid(ui->cfg.wpa_conf, ssid, sizeof(ssid));
@@ -963,10 +1127,298 @@ static void psk_done(struct ui *ui, const char *text, bool ok, void *user)
 	ui_toastf(ui, "%s", _("WiFi password saved"));
 }
 
+/* ------------------------------------------------------ WiFi network list
+ * Settings > Network > WiFi network: the networks around (rsos-net wifi
+ * scan; with WiFi off only the search runs, WiFi stays off), strongest first;
+ * choosing one asks for its password when it has one, writes
+ * wpa_supplicant.conf and switches WiFi on or restarts it (wifi_restart()).
+ * One that is saved already leaves that file alone. An open network and one
+ * with a password are two rows even with the same name; the ones that cannot
+ * be joined (WEP, WPA3 only, a company's) are greyed out. "Other network..."
+ * is the name typed by hand (ssid_done(): a hidden network, or none). */
+#define WIFI_MAX 40
+
+enum { WIFI_OPEN, WIFI_SECURED, WIFI_UNSUPPORTED };    /* as rsos-net writes it */
+
+static struct {
+	struct menu *m;               /* the open list (NULL: closed) */
+	int job;                      /* the scan that runs (0: none) */
+	bool failed;
+	int n;
+	char ssid[WIFI_MAX][64];
+	int signal[WIFI_MAX];         /* 0-100 */
+	int kind[WIFI_MAX];           /* WIFI_* */
+	char pick[64];                /* the network being joined */
+} W;
+
+static const char *wifi_scan_path(void)
+{
+	const char *p = getenv("RSOS_WIFI_SCAN");
+
+	return p && *p ? p : "/run/rsos-net/scan.txt";
+}
+
+/* wpa_cli prints names with \\, \", \e, \n, \r, \t and \xNN escapes. False:
+ * a name with a control character, which wpa_supplicant's file cannot hold
+ * between quotes (nor a keyboard type). */
+static bool wifi_unescape(const char *s, char *out, size_t n)
+{
+	size_t k = 0;
+
+	while (*s && k + 1 < n) {
+		char c = *s++;
+
+		if (c == '\\' && *s) {
+			c = *s++;
+			if (strchr("nrte", c))
+				return false;
+			if (c == 'x' && isxdigit((unsigned char)s[0]) && isxdigit((unsigned char)s[1])) {
+				char h[3] = { s[0], s[1], 0 };
+
+				c = (char)strtol(h, NULL, 16);
+				s += 2;
+			}
+		}
+		if ((unsigned char)c < 0x20 || c == 0x7f)
+			return false;
+		out[k++] = c;
+	}
+	out[k] = 0;
+	return k > 0 && k <= HW_SSID_MAX;
+}
+
+static void wifi_read(void)
+{
+	FILE *f = fopen(wifi_scan_path(), "r");
+	char line[256];
+
+	W.n = 0;
+	if (!f)
+		return;
+	while (W.n < WIFI_MAX && fgets(line, sizeof(line), f)) {
+		char *sec, *name;
+
+		line[strcspn(line, "\r\n")] = 0;
+		if (!(sec = strchr(line, '\t')) || !(name = strchr(sec + 1, '\t')))
+			continue;
+		*sec++ = 0;
+		*name++ = 0;
+		if (!wifi_unescape(name, W.ssid[W.n], sizeof(W.ssid[W.n])))
+			continue;
+		W.signal[W.n] = atoi(line);
+		W.kind[W.n] = atoi(sec);
+		W.n++;
+	}
+	fclose(f);
+}
+
+static void wifi_scan_start(struct ui *ui)
+{
+	const char *argv[] = { ui->cfg.net_helper, "wifi", "scan", wifi_scan_path(), NULL };
+	int r;
+
+	if (W.job)
+		return;
+	r = hw_job_start(argv, JOB_WSCAN);
+	if (r < 0) {
+		ui_toastf(ui, _("Cannot run %s"), ui->cfg.net_helper);
+		W.failed = true;
+		return;
+	}
+	W.job = r;
+	W.failed = false;
+}
+
+static void wifi_refresh(struct ui *ui, struct menu *m)
+{
+	char cur[64], ip[64];
+	struct menu_item *it;
+	bool on, has_ip, secured;
+
+	settings_reload(ui->settings);
+	on = settings_get_bool(ui->settings, "wifi", false);
+	has_ip = on && hw_iface_ipv4(true, ip, sizeof(ip));
+	hw_read_wpa_ssid(ui->cfg.wpa_conf, cur, sizeof(cur));
+	secured = hw_wpa_find(ui->cfg.wpa_conf, cur, true) != HW_WPA_UNKNOWN;
+	if ((it = menu_find(m, ID_WSCAN)))
+		strlcpy_(it->value, W.job ?
+			 /* TRANSLATORS: Settings > Network > WiFi network: the search runs */
+			 _("searching...") : W.failed ? _("failed") : "", sizeof(it->value));
+	for (int i = 0; i < W.n; i++) {
+		if (!(it = menu_find(m, ID_WNET0 + i)))
+			continue;
+		if (W.kind[i] == WIFI_UNSUPPORTED)
+			/* TRANSLATORS: a WiFi network of a kind the console cannot join */
+			strlcpy_(it->value, _("not supported"), sizeof(it->value));
+		else if (cur[0] && !strcmp(cur, W.ssid[i]) && on && (W.kind[i] == WIFI_SECURED) == secured)
+			strlcpy_(it->value, has_ip ?
+				 /* TRANSLATORS: Settings > Network > WiFi network: this network is in use */
+				 _("connected") :
+				 /* TRANSLATORS: Settings > Network > WiFi network: joining this network */
+				 _("connecting..."), sizeof(it->value));
+		else
+			/* TRANSLATORS: a WiFi network in the list: "secured · 78%" (needs a password) or
+			 * "open · 40%" (none); the number is the signal strength */
+			snprintf(it->value, sizeof(it->value), "%s \xc2\xb7 %d%%",
+				 W.kind[i] == WIFI_SECURED ? _("secured") : _("open"), W.signal[i]);
+	}
+}
+
+static void wifi_build(struct ui *ui, struct menu *m)
+{
+	/* the cursor stays on its row; the networks of a new search are others */
+	int cursor = 0, id = m->n && m->items[m->cursor].id < ID_WNET0 ? m->items[m->cursor].id : ID_WSCAN;
+	struct menu_item *it;
+
+	m->n = 0;
+	/* TRANSLATORS: Settings > Network > WiFi network: search for networks again */
+	menu_add(m, MI_ACTION, ID_WSCAN, _("Search again"));
+	if (W.n) {
+		/* TRANSLATORS: Settings > Network > WiFi network: section header */
+		menu_add(m, MI_HEADER, 0, _("Networks around"));
+		for (int i = 0; i < W.n; i++) {
+			it = menu_add(m, MI_ACTION, ID_WNET0 + i, W.ssid[i]);
+			it->disabled = W.kind[i] == WIFI_UNSUPPORTED;
+		}
+	} else if (!W.job) {
+		/* TRANSLATORS: Settings > Network > WiFi network: the search found nothing */
+		it = menu_add(m, MI_INFO, ID_WNONE, _("No network found"));
+		it->disabled = true;
+	}
+	/* TRANSLATORS: Settings > Network > WiFi network: type the name of a network (a hidden one) */
+	menu_add(m, MI_ACTION, ID_WOTHER, _("Other network..."));
+	for (int i = 0; i < m->n; i++)
+		if (m->items[i].id == id && !m->items[i].disabled)
+			cursor = i;
+	m->cursor = cursor;
+	m->top = MIN(m->top, cursor);
+	wifi_refresh(ui, m);
+}
+
+/* Joins with wpa_supplicant.conf as it is. */
+static void wifi_join(struct ui *ui, const char *ssid)
+{
+	if (settings_get_bool(ui->settings, "wifi", false))
+		wifi_restart(ui);
+	else
+		net_job(ui, 0, true);
+	/* TRANSLATORS: %s: the WiFi network's name */
+	ui_toastf(ui, _("Connecting to %s..."), ssid);
+	if (W.m)
+		wifi_refresh(ui, W.m);
+}
+
+static void wifi_connect(struct ui *ui, const char *ssid, const char *psk, bool secured)
+{
+	if (secured && strlen(psk) < 8) {
+		message_open(ui, _("A WiFi password has at least 8 characters."));
+		return;
+	}
+	if (hw_write_wpa(ui->cfg.wpa_conf, ssid, psk) < 0)
+		ui_toastf(ui, "%s", _("Could not save the WiFi settings"));
+	else
+		wifi_join(ui, ssid);
+}
+
+/* A saved network: its file, perhaps made by hand with more networks, stays
+ * as it is. Nothing to do while it is connected, else WiFi starts (again).
+ * Only one that the menu saved and that does not connect with WiFi on asks
+ * for its password (false): perhaps it was mistyped. */
+static bool wifi_known(struct ui *ui, const char *ssid, bool secured)
+{
+	enum hw_wpa_known k = hw_wpa_find(ui->cfg.wpa_conf, ssid, secured);
+	char cur[64], ip[64];
+	bool on = settings_get_bool(ui->settings, "wifi", false);
+
+	if (k == HW_WPA_UNKNOWN)
+		return false;
+	if (on && hw_iface_ipv4(true, ip, sizeof(ip))) {
+		hw_read_wpa_ssid(ui->cfg.wpa_conf, cur, sizeof(cur));
+		if (!strcmp(cur, ssid))
+			return true;
+	} else if (on && secured && k == HW_WPA_OURS && !ui->net_busy[0]) {
+		return false;
+	}
+	wifi_join(ui, ssid);
+	return true;
+}
+
+static void wifi_psk_done(struct ui *ui, const char *text, bool ok, void *user)
+{
+	(void)user;
+	if (ok)
+		wifi_connect(ui, W.pick, text, true);
+}
+
+static void wifi_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir)
+{
+	char t[128];
+
+	if (dir)
+		return;
+	if (it->id == ID_WSCAN) {
+		wifi_scan_start(ui);
+		wifi_build(ui, m);
+	} else if (it->id == ID_WOTHER) {
+		hw_read_wpa_ssid(ui->cfg.wpa_conf, t, sizeof(t));
+		osk_open(ui, _("WiFi network name"), t, false, ssid_done, NULL);
+	} else if (it->id >= ID_WNET0 && it->id < ID_WNET0 + W.n) {
+		int i = it->id - ID_WNET0;
+
+		if (W.kind[i] == WIFI_UNSUPPORTED ||
+		    wifi_known(ui, W.ssid[i], W.kind[i] == WIFI_SECURED))
+			return;
+		strlcpy_(W.pick, W.ssid[i], sizeof(W.pick));
+		if (W.kind[i] == WIFI_OPEN) {
+			wifi_connect(ui, W.pick, "", false);
+			return;
+		}
+		/* TRANSLATORS: keyboard title; %s: the WiFi network's name */
+		snprintf(t, sizeof(t), _("Password for %s"), W.pick);
+		osk_open(ui, t, "", true, wifi_psk_done, NULL);
+	}
+}
+
+static void wifi_destroy(struct ui *ui, struct menu *m)
+{
+	(void)ui;
+	if (W.m == m)
+		W.m = NULL;
+}
+
+static void wifi_list_open(struct ui *ui)
+{
+	/* TRANSLATORS: Settings > Network > WiFi network: the list of networks */
+	struct menu *m = menu_new(ui, _("WiFi networks"), K_WIFI);
+
+	if (!m)
+		return;
+	W.m = m;
+	wifi_scan_start(ui);
+	wifi_build(ui, m);
+	m->on_item = wifi_item;
+	m->on_refresh = wifi_refresh;
+	m->on_destroy = wifi_destroy;
+	m->refresh_every = 1000;
+	menu_open(ui, m);
+}
+
+static void wifi_scan_done(struct ui *ui, const struct hw_job_result *r)
+{
+	W.job = 0;
+	if (r->status == 0) {
+		wifi_read();
+	} else {
+		W.failed = true;
+		/* r->out: the helper's own message (English) */
+		ui_toastf(ui, "WiFi: %s", r->out[0] ? r->out : _("failed"));
+	}
+	if (W.m)
+		wifi_build(ui, W.m);
+}
+
 static void net_item(struct ui *ui, struct menu *m, struct menu_item *it, int dir)
 {
-	char ssid[64];
-
 	switch (it->id) {
 	case ID_WIFI:
 	case ID_ETH:
@@ -978,10 +1430,8 @@ static void net_item(struct ui *ui, struct menu *m, struct menu_item *it, int di
 			bt_devices_open(ui);
 		return;
 	case ID_SSID:
-		if (dir == 0) {
-			hw_read_wpa_ssid(ui->cfg.wpa_conf, ssid, sizeof(ssid));
-			osk_open(ui, _("WiFi network name"), ssid, false, ssid_done, NULL);
-		}
+		if (dir == 0)
+			wifi_list_open(ui);
 		break;
 	case ID_PSK:
 		if (dir == 0)
@@ -1101,6 +1551,10 @@ void screens_job_done(struct ui *ui, const struct hw_job_result *r)
 	}
 	if (bt_job_done(ui, r))
 		return;
+	if (r->tag == JOB_WSCAN) {
+		wifi_scan_done(ui, r);
+		return;
+	}
 	if (r->tag >= JOB_WIFI && r->tag <= JOB_BT) {
 		int i = r->tag - JOB_WIFI;
 		static const char *const names[3] = { "WiFi", "Ethernet", "Bluetooth" };
@@ -2452,11 +2906,16 @@ static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 	struct ui_launch req;
 	char stem[256], ext[32] = "", root[1024], dir[1100], *dot;
 	static const char *const kinds[2] = { "saves", "states" };
+	const char *system = systems_effective(d->system, d->path);
 	int n = 0;
 
+	/* Ports: the saves are in the folder of the system the game runs as;
+	 * a native game keeps its own, elsewhere */
+	if (systems_is_native(system))
+		return 0;
 	memset(&req, 0, sizeof(req));
 	req.rom_path = d->path;
-	req.system = d->system;
+	req.system = system;
 	req.core_path = d->core_path;
 	req.game_name = d->name;
 	if (ui->cfg.cb.game_saves)
@@ -2471,7 +2930,7 @@ static int game_saves(struct ui *ui, const struct del_ctx *d, bool remove)
 		DIR *dh;
 		struct dirent *de;
 
-		snprintf(dir, sizeof(dir), "%s/%s/%s", root, kinds[k], d->system);
+		snprintf(dir, sizeof(dir), "%s/%s/%s", root, kinds[k], system);
 		dh = opendir(dir);
 		while (dh && (de = readdir(dh))) {
 			char p[1400];
@@ -2616,7 +3075,7 @@ static void game_delete_ask(struct ui *ui, struct game *g)
  * or .m3u keeps the track / disc files it lists (they are not renamed).
  */
 struct ren_ctx {
-	char system[32], path[1024], rel[1024], root[1024], stem[256], ext[32], core_path[512];
+	char system[32], esys[32], path[1024], rel[1024], root[1024], stem[256], ext[32], core_path[512];
 	char now[256];       /* its new name, once it has it */
 };
 
@@ -2713,9 +3172,9 @@ struct made {
  * unpacks, a very long name shortened). true: another ROM uses it too */
 static bool save_name_of(struct ui *ui, const char *path, const char *stem, char *name, size_t n)
 {
-	const struct ui_launch req = { .rom_path = path, .system = g_ren.system, .core_path = g_ren.core_path };
+	const struct ui_launch req = { .rom_path = path, .system = g_ren.esys, .core_path = g_ren.core_path };
 
-	if (ui->cfg.cb.save_name)
+	if (ui->cfg.cb.save_name && !systems_is_native(g_ren.esys))
 		return ui->cfg.cb.save_name(&req, name, n, ui->cfg.cb.user);
 	strlcpy_(name, stem, n);
 	return false;
@@ -2825,7 +3284,7 @@ static void rename_cover_answer(struct ui *ui, int choice, void *user)
 {
 	(void)user;
 	if (choice == 0)
-		covers_start_one(ui, g_ren.system, g_ren.root, g_ren.path);
+		covers_start_one(ui, g_ren.esys, g_ren.root, g_ren.path);
 }
 
 /* The saves and states follow (to NULL: stay). How many, or -errno */
@@ -2839,7 +3298,7 @@ static int rename_saves(struct ui *ui, const char *from, const char *to, struct 
 	for (int i = 0; i < 2; i++) {
 		int r;
 
-		snprintf(sub, sizeof(sub), "%s/%s/%s", root, k[i].dir, g_ren.system);
+		snprintf(sub, sizeof(sub), "%s/%s/%s", root, k[i].dir, g_ren.esys);
 		r = rename_by_stem(ui, sub, from, to, k[i].kind, made);
 		if (r < 0)
 			return r;
@@ -2963,6 +3422,8 @@ static void game_rename_ask(struct ui *ui, struct game *g)
 		return;
 	memset(&g_ren, 0, sizeof(g_ren));
 	strlcpy_(g_ren.system, g->system, sizeof(g_ren.system));
+	/* its saves and covers go by the system it launches as */
+	strlcpy_(g_ren.esys, systems_effective(g->system, g->path), sizeof(g_ren.esys));
 	strlcpy_(g_ren.path, g->path, sizeof(g_ren.path));
 	strlcpy_(g_ren.rel, g->rel, sizeof(g_ren.rel));
 	strlcpy_(g_ren.core_path, ci ? ci->library : "", sizeof(g_ren.core_path));
@@ -3004,7 +3465,8 @@ static void game_item(struct ui *ui, struct menu *m, struct menu_item *it, int d
 		gamedb_save(ui->db);
 		break;
 	case ID_SYSCORE:
-		snprintf(key, sizeof(key), "core.%s", g->system);
+		/* Ports: the choice is the one of the system the game runs as */
+		snprintf(key, sizeof(key), "core.%s", systems_effective(g->system, g->path));
 		save_setting(ui, key, it->val == 0 ? "" : g_core_ids[it->val], false);
 		break;
 	case ID_LAUNCH:
@@ -3067,7 +3529,8 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 	struct menu_item *it;
 	char key[64];
 	const char *sys_core;
-	const struct sysdef *sd = systems_find(g->system);
+	const char *system = systems_effective(g->system, g->path);
+	const struct sysdef *sd = systems_find(system);
 	struct game_ref *ref = xcalloc(1, sizeof(*ref));
 
 	strlcpy_(ref->system, g->system, sizeof(ref->system));
@@ -3088,7 +3551,7 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 		strlcpy_(it->value, q, sizeof(it->value));
 	}
 	/* core choices: [0] = inherit */
-	snprintf(key, sizeof(key), "core.%s", g->system);
+	snprintf(key, sizeof(key), "core.%s", system);
 	sys_core = settings_get(ui->settings, key, "");
 	/* TRANSLATORS: core for this game: the one chosen for the whole system */
 	snprintf(g_default_label, sizeof(g_default_label), "%s", _("System default"));
@@ -3127,7 +3590,7 @@ void game_options_open(struct ui *ui, struct sysent *se, struct game *g)
 			char l[96];
 
 			/* TRANSLATORS: %s is a system name ("Core for all Game Boy games") */
-			snprintf(l, sizeof(l), _("Core for all %s games"), sd ? C_("system", sd->fullname) : g->system);
+			snprintf(l, sizeof(l), _("Core for all %s games"), sd ? C_("system", sd->fullname) : system);
 			it = menu_add(m, MI_CHOICE, ID_SYSCORE, l);
 		}
 		set_choices(it, labels, nc + 1, sel);

@@ -266,8 +266,9 @@ check-power: $(POWER_TEST)
 check-transfer: $(TR_BUILD)/test_transfer
 	$(TR_BUILD)/test_transfer
 	@# USB import and network upload know every system of the carousel
-	@# (sysmap.c lacked the second batch of cores until 0.1.4)
-	@sed -n 's/^\t{ "\([a-z0-9]*\)", NC_("system".*/\1/p' src/ui/systems.c | grep -vx retrostone | sort > $(TR_BUILD)/sys-ui.txt
+	@# (sysmap.c lacked the second batch of cores until 0.1.4); "ports" only
+	@# lists the games of doom, cavestory and native, which have their own folders
+	@sed -n 's/^\t{ "\([a-z0-9]*\)", NC_("system".*/\1/p' src/ui/systems.c | grep -vxE 'retrostone|ports' | sort > $(TR_BUILD)/sys-ui.txt
 	@sed -n 's/^\t{ "\([a-z0-9]*\)", "[^"]*", {.*/\1/p' src/transfer/sysmap.c | sort > $(TR_BUILD)/sys-tr.txt
 	@diff $(TR_BUILD)/sys-ui.txt $(TR_BUILD)/sys-tr.txt || \
 		{ echo "check-transfer: src/ui/systems.c (<) and src/transfer/sysmap.c (>) list different systems"; exit 1; }
@@ -332,50 +333,55 @@ check-ui: $(UIPREVIEW)
 	@echo "check-ui: the on-screen keyboard lives through timer ticks (review F-C1: it ran the dialog's"
 	@echo "          countdown code on its own, smaller struct; check-asan catches the overflow)"
 	$(UIPREVIEW) --root $(UI_CHECK_DIR) --quiet \
-		--keys "start down down a expect:menu:Network|WiFi down a wait:1500 expect:osk:WiFi_network_name| \
+		--keys "start down down a expect:menu:Network|WiFi down a wait:1500 jobs expect:menu:WiFi_networks| \
+			down expect:menu:WiFi_networks|Other_network a wait:1500 expect:osk:WiFi_network_name| \
 			a wait:1500 expect:osk:WiFi_network_name|q x wait:300 expect:osk:WiFi_network_name|q_ \
-			select wait:300 expect:menu:Network|WiFi_network down a wait:1500 expect:osk:WiFi_password| \
+			select wait:300 expect:menu:WiFi_networks|Other_network b wait:300 expect:menu:Network|WiFi_network \
+			down a wait:1500 expect:osk:WiFi_password| \
 			select wait:300 expect:menu:Network|WiFi_password"
 	@echo "check-ui: a new WiFi name while WiFi is on: WiFi restarts (wpa_supplicant reads its file only when"
 	@echo "          it starts), the password stays, hidden networks are looked for; no name: no network;"
 	@echo "          a name over 32 bytes is refused (wpa_supplicant would refuse the whole file)"
 	mkdir -p $(UI_CHECK_DIR)/net/data/rsos $(UI_CHECK_DIR)/net/data/roms
-	printf '#!/bin/sh\necho "$$*" >> "$$0.log"\n' > $(UI_CHECK_DIR)/net/rename
+	@# a helper that notes what it is asked, but for the search the list starts (it finds nothing)
+	printf '#!/bin/sh\n[ "$$2" = scan ] && exit 0\necho "$$*" >> "$$0.log"\n' > $(UI_CHECK_DIR)/net/rename
 	cp $(UI_CHECK_DIR)/net/rename $(UI_CHECK_DIR)/net/forget
 	chmod +x $(UI_CHECK_DIR)/net/rename $(UI_CHECK_DIR)/net/forget
 	printf 'wifi=1\n' > $(UI_CHECK_DIR)/net/data/rsos/settings.ini
 	printf 'network={\n\tssid="Old Net"\n\tpsk="pass w$$x"y"\n}\n' > $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/rename \
-		--keys "start down down a down a wait:300 expect:osk:WiFi_network_name|Old_Net \
+		--keys "start down down a down a jobs down a wait:300 expect:osk:WiFi_network_name|Old_Net \
 			type:123456789012345678901234567890123 start wait:300 expect:dialog:A_WiFi_network_name a wait:300 \
 			a wait:300 expect:osk:WiFi_network_name|Old_Net type:New_Net start sleep:800 \
-			expect:menu:Network|WiFi_network"
+			expect:menu:WiFi_networks|Other_network b wait:300 expect:menu:Network|WiFi_network"
 	grep -q 'ssid="New Net"$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	grep -qF 'psk="pass w$$x"y"' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	grep -q 'scan_ssid=1$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/rename.log)" = "-n wifi off wifi on "
 	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/forget \
-		--keys "start down down a down a wait:300 b b b b b b b expect:osk:WiFi_network_name| start sleep:800 \
-			expect:menu:Network|WiFi_network"
+		--keys "start down down a down a jobs down a wait:300 b b b b b b b expect:osk:WiFi_network_name| start \
+			sleep:800 expect:menu:WiFi_networks|Other_network"
 	test ! -e $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/forget.log)" = "-n wifi off wifi on "
 	@echo "          the password typed while WiFi still restarts for the new name restarts it once more;"
 	@echo "          the same name again changes nothing (a file made by hand stays)"
-	printf '#!/bin/sh\necho "$$*" >> "$$0.log"\ncase "$$*" in\n"wifi off") echo wifi=0 > "$$SET" ;;\n"wifi on") sleep 3; echo wifi=1 > "$$SET" ;;\nesac\n' \
+	printf '#!/bin/sh\n[ "$$2" = scan ] && exit 0\necho "$$*" >> "$$0.log"\ncase "$$*" in\n"wifi off") echo wifi=0 > "$$SET" ;;\n"wifi on") sleep 3; echo wifi=1 > "$$SET" ;;\nesac\n' \
 		> $(UI_CHECK_DIR)/net/setup
 	cp $(UI_CHECK_DIR)/net/rename $(UI_CHECK_DIR)/net/same
 	chmod +x $(UI_CHECK_DIR)/net/setup
 	SET=$(UI_CHECK_DIR)/net/data/rsos/settings.ini $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
 		--net-helper $(UI_CHECK_DIR)/net/setup \
-		--keys "start down down a down a wait:300 type:New_Net start sleep:500 wait:1500 down a wait:300 \
+		--keys "start down down a down a jobs down a wait:300 type:New_Net start sleep:500 wait:1500 \
+			b wait:300 down a wait:300 \
 			expect:osk:WiFi_password type:pass_word start sleep:800"
 	test "$$(grep -cx -- '-n wifi off' $(UI_CHECK_DIR)/net/setup.log)" = 2
 	@echo "          the WiFi switch waits for that second restart too (it would switch WiFi on again)"
-	printf '#!/bin/sh\necho "$$*" >> "$$0.log"\n[ "$$*" = "wifi on" ] || exit 0\n[ -e "$$0.2" ] && sleep 5\n: > "$$0.2"\nsleep 1\n' \
+	printf '#!/bin/sh\n[ "$$2" = scan ] && exit 0\necho "$$*" >> "$$0.log"\n[ "$$*" = "wifi on" ] || exit 0\n[ -e "$$0.2" ] && sleep 5\n: > "$$0.2"\nsleep 1\n' \
 		> $(UI_CHECK_DIR)/net/switch
 	chmod +x $(UI_CHECK_DIR)/net/switch
 	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/switch \
-		--keys "start down down a down a wait:300 type:Net_3 start sleep:300 down a wait:300 type:pass_word start \
+		--keys "start down down a down a jobs down a wait:300 type:Net_3 start sleep:300 \
+			b wait:300 down a wait:300 type:pass_word start \
 			sleep:2000 up up expect:menu:Network|WiFi a sleep:300"
 	test "$$(grep -cx -- '-n wifi off' $(UI_CHECK_DIR)/net/switch.log)" = 2
 	! grep -qx 'wifi off' $(UI_CHECK_DIR)/net/switch.log
@@ -383,10 +389,56 @@ check-ui: $(UIPREVIEW)
 		> $(UI_CHECK_DIR)/net/two.conf
 	cp $(UI_CHECK_DIR)/net/two.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	$(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet --net-helper $(UI_CHECK_DIR)/net/same \
-		--keys "start down down a down a wait:300 expect:osk:WiFi_network_name|Home start sleep:800 \
-			expect:menu:Network|WiFi_network"
+		--keys "start down down a down a jobs down a wait:300 expect:osk:WiFi_network_name|Home start sleep:800 \
+			expect:menu:WiFi_networks|Other_network"
 	cmp $(UI_CHECK_DIR)/net/two.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
 	test ! -e $(UI_CHECK_DIR)/net/same.log
+	@echo "check-ui: WiFi networks (tests/fake-rsos-net.sh): one with a password, then with WiFi off an open"
+	@echo "          one with quotes in its name; a name with a line break is not offered; an open network"
+	@echo "          with the name of a secured one is a row of its own; one that cannot be joined does nothing"
+	cp tests/fake-rsos-net.sh $(UI_CHECK_DIR)/net/join
+	cp tests/fake-rsos-net.sh $(UI_CHECK_DIR)/net/open
+	chmod +x $(UI_CHECK_DIR)/net/join $(UI_CHECK_DIR)/net/open
+	RSOS_WIFI_SCAN=$(UI_CHECK_DIR)/net/scan.txt $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
+		--net-helper $(UI_CHECK_DIR)/net/join \
+		--keys "start down down a down a jobs expect:menu:WiFi_networks|Search_again down expect:|Home_Net a wait:300 \
+			expect:osk:Password_for_Home_Net| type:short start wait:300 expect:dialog:A_WiFi_password a wait:300 \
+			a wait:300 type:pass_word start sleep:800 expect:menu:WiFi_networks|Home_Net \
+			down expect:|Cafe down expect:|Home_Net down expect:|Office a sleep:300 \
+			expect:menu:WiFi_networks|Office down expect:|Other_network"
+	grep -q 'ssid="Home Net"$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	grep -q 'psk="pass word"$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/join.log)" = "-n wifi off wifi on "
+	@echo "          the saved one that does not connect: its password again, or as it was"
+	cp $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf $(UI_CHECK_DIR)/net/one.conf
+	RSOS_WIFI_SCAN=$(UI_CHECK_DIR)/net/scan.txt $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
+		--net-helper $(UI_CHECK_DIR)/net/join \
+		--keys "start down down a down a jobs down expect:|Home_Net a wait:300 expect:osk:Password_for_Home_Net| \
+			select wait:300 expect:menu:WiFi_networks|Home_Net"
+	cmp $(UI_CHECK_DIR)/net/one.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	test "$$(wc -l < $(UI_CHECK_DIR)/net/join.log)" = 2
+	@echo "          a file made by hand with more networks: choosing any of them leaves it alone,"
+	@echo "          WiFi on (it restarts) and off (it is switched on)"
+	printf 'country=DE\nnetwork={\n\tssid="Work"\n\tpsk="workpassword"\n}\nnetwork={\n\tssid="Home Net"\n\tpsk="homepassword"\n}\n' \
+		> $(UI_CHECK_DIR)/net/hand.conf
+	cp $(UI_CHECK_DIR)/net/hand.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	for on in 1 0; do cp $(UI_CHECK_DIR)/net/open $(UI_CHECK_DIR)/net/hand$$on; \
+		printf "wifi=$$on\n" > $(UI_CHECK_DIR)/net/data/rsos/settings.ini; \
+		RSOS_WIFI_SCAN=$(UI_CHECK_DIR)/net/scan.txt $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
+			--net-helper $(UI_CHECK_DIR)/net/hand$$on \
+			--keys "start down down a down a jobs down expect:|Home_Net a sleep:800 \
+				expect:menu:WiFi_networks|Home_Net" || exit 1; \
+		cmp $(UI_CHECK_DIR)/net/hand.conf $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf || exit 1; \
+	done
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/hand1.log)" = "-n wifi off wifi on "
+	test "$$(tr '\n' ' ' < $(UI_CHECK_DIR)/net/hand0.log)" = "wifi on "
+	printf 'wifi=0\n' > $(UI_CHECK_DIR)/net/data/rsos/settings.ini
+	RSOS_WIFI_SCAN=$(UI_CHECK_DIR)/net/scan.txt $(UIPREVIEW) --root $(UI_CHECK_DIR)/net --quiet \
+		--net-helper $(UI_CHECK_DIR)/net/open \
+		--keys "start down down a down a jobs down down expect:|Cafe a sleep:800 expect:menu:WiFi_networks|Cafe"
+	grep -qF 'ssid="Cafe "Zoe""' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	grep -q 'key_mgmt=NONE$$' $(UI_CHECK_DIR)/net/data/rsos/wpa_supplicant.conf
+	test "$$(cat $(UI_CHECK_DIR)/net/open.log)" = "wifi on"
 	@echo "check-ui: Bluetooth devices (tests/fake-rsos-bt.sh): only while Bluetooth is on; pair a found"
 	@echo "          pad, disconnect and forget a paired one, a failed pairing; the scan stops on close"
 	rm -rf $(UI_CHECK_DIR)/bt && printf 'bt=0\n' > $(UI_CHECK_DIR)/data/rsos/settings.ini
@@ -688,6 +740,38 @@ check-frontend: $(FRONTEND) $(HOST_TESTCORE) $(SPLASH)
 	grep -q 'crashed' $(FE_LOG)
 	grep -q 'signal 15: exiting' $(FE_LOG)
 	grep -q 'exit 0 after' $(FE_LOG)
+	@echo "check-frontend: 2a. a native game: its script runs in its folder, HOME on /data, SDL on KMS"
+	@# the native games only: the menu starts on them
+	mv $(FE_CHECK_DIR)/data/roms/nes $(FE_CHECK_DIR)/data/nes.aside
+	rm -f $(FE_CHECK_DIR)/data/rsos/cache/systems.idx
+	printf 'language = en\nlast_system = native\n' > $(FE_SETTINGS)
+	rm -f $(FE_LOG)
+	mkdir -p $(FE_CHECK_DIR)/data/roms/native/files
+	printf 'echo "$$PWD|$$HOME|$$SDL_VIDEODRIVER|$$RSOS_GAME_DIR" > files/ran.txt\nexit $${RSOS_TEST_NATIVE_EXIT:-0}\n' \
+		> "$(FE_CHECK_DIR)/data/roms/native/Native Test.sh"
+	$(FE_RUN) --script "wait:600 a wait:500 a wait:1500 shot:$(FE_CHECK_DIR)/native.png term"
+	grep -q 'launch native Native Test' $(FE_LOG)
+	grep -q 'native game ended: 0' $(FE_LOG)
+	test "$$(cat $(FE_CHECK_DIR)/data/roms/native/files/ran.txt)" = \
+		"$(FE_CHECK_DIR)/data/roms/native|$(FE_CHECK_DIR)/data/rsos/native-home|kmsdrm|$(FE_CHECK_DIR)/data/roms/native"
+	grep -q '^=== \[.*\] launch native: .*Native Test.sh' $(FE_GAME_LOG)
+	@echo "check-frontend: 2b. a native game that fails: its exit code is shown"
+	printf 'language = en\nlast_system = native\n' > $(FE_SETTINGS)
+	rm -f $(FE_LOG)
+	RSOS_TEST_NATIVE_EXIT=3 $(FE_RUN) --script "wait:600 a wait:500 a wait:1500 term"
+	grep -q 'native game ended: 3' $(FE_LOG)
+	@echo "check-frontend: 2c. the menu stops: the native game and what it started go too"
+	printf 'language = en\nlast_system = native\n' > $(FE_SETTINGS)
+	rm -f $(FE_LOG) $(FE_CHECK_DIR)/data/roms/native/files/bg.pid
+	printf 'sleep 300 &\necho $$! > files/bg.pid\nwait\n' > "$(FE_CHECK_DIR)/data/roms/native/Native Test.sh"
+	$(FE_RUN) --script "wait:600 a wait:500 a game:wait:1000 game:term"
+	grep -q 'signal 15: asking the game to quit' $(FE_LOG)
+	grep -q 'native game ended: 143' $(FE_LOG)
+	test -s $(FE_CHECK_DIR)/data/roms/native/files/bg.pid
+	! kill -0 $$(cat $(FE_CHECK_DIR)/data/roms/native/files/bg.pid) 2> /dev/null
+	rm -rf $(FE_CHECK_DIR)/data/roms/native
+	mv $(FE_CHECK_DIR)/data/nes.aside $(FE_CHECK_DIR)/data/roms/nes
+	rm -f $(FE_CHECK_DIR)/data/rsos/cache/systems.idx
 	@echo "check-frontend: 3. charge mode, charger already unplugged: power-off"
 	rm -f $(FE_LOG)
 	printf 'charger\n' > $(FE_CHECK_DIR)/run/rsos/bootreason

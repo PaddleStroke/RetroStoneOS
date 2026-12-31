@@ -282,6 +282,21 @@ t "three games grouped" sh -c "! grep 'EXPECT FAILED' '$P/pv.out'"
 t "the right ones" [ "$(cd "$P/data/roms/psx" && ls ./*.m3u | tr '\n' '|')" = \
 	"./Long Game (USA).m3u|./Whole Game.m3u|./Word Game.m3u|" ]
 t "their discs in order" [ "$(tr '\n' '|' < "$P/data/roms/psx/Word Game.m3u")" = "Word Game CD1.cue|Word Game CD2.cue|Word Game CD3.cue|" ]
+echo "b2-ui: Ports: the core for the whole system is Doom's or Cave Story's, not one of the list"
+P=$W/ports
+mkdir -p "$P/data/roms/doom" "$P/data/rsos" "$P/usr/share/rsos/cores"
+for c in a b; do
+	printf '[core]\nid = d_%s\nname = Engine %s\nsystems = doom\nextensions = wad\n' $c $c > "$P/usr/share/rsos/cores/d_$c.ini"
+done
+printf 'WAD' > "$P/data/roms/doom/Free Game.wad"
+pp() { "$UIP" --root "$P" --quiet --keys "$1" > "$P/pv.out" 2>&1 && ! grep 'EXPECT FAILED' "$P/pv.out"; }
+pp "a wait:500 expect:list:ports select wait:300 down down down expect:|Core_for_all_Doom_games right right wait:200 \
+	b wait:200 b"
+t "saved for Doom" grep -qE '^core\.doom *= *d_b' "$P/data/rsos/settings.ini"
+t "nothing for the list" sh -c "! grep -q '^core.ports' '$P/data/rsos/settings.ini'"
+# the choice is on Engine b: the next one is the default again (it would be Engine a from the default)
+pp "a wait:500 select wait:300 down down down expect:|Core_for_all_Doom_games right wait:200 b wait:200 b"
+t "and shown again" sh -c "! grep -qE '^core\.doom *= *d_' '$P/data/rsos/settings.ini'"
 
 if [ $fails = 0 ]; then
 	echo "b2-ui: ALL OK"
