@@ -28,6 +28,8 @@ LIBRETRO_PARALLEL_N64_DEPENDENCIES = libgles $(if $(BR2_x86_64),host-nasm)
 # Buildroot): the parallel-n64-CountPerOp and parallel-n64-frameskip core
 # options (docs/cores.md, "N64 performance"), and the "auto" GFX plugin
 # value no longer swallowing the gln64 choice at startup.
+# 0002-rsp-hle-neon-audio.patch: the games' sound mixing in NEON.
+# It gives the same sound, sample by sample.
 # -z noexecstack: keep GNU_STACK non-executable whatever the dynarec asm
 # says (glibc >= 2.41 refuses to dlopen() libraries that need an executable
 # stack).
@@ -81,7 +83,8 @@ endif
 # (-Werror=coverage-mismatch is GCC's default: leave it on), and so does
 # another GCC, which would ignore the records with just a warning. Then make
 # new records and set the GCC version below, or remove this block for the
-# plain build.
+# plain build. The files that patch 0002 changes (alist.c, audio.c) and
+# new_dynarec.c have no records in it until the next recording.
 ifeq ($(BR2_arm)$(BR2_cortex_a7),yy)
 LIBRETRO_PARALLEL_N64_PROFILE_GCC = 14.3.0
 LIBRETRO_PARALLEL_N64_MAKE_ENV += \
