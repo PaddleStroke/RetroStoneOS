@@ -91,9 +91,10 @@ COVERS_BIN = $(BUILDDIR)/rsos-covers
 COVERS_OBJS = $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/http.o \
 	$(UPD_BUILD)/src/update/covers_img.o
 
+# -fwrapv: stb's JPEG writer shifts bits out of the top of an int (check-asan)
 $(UPD_BUILD)/src/update/covers_img.o: $(UPD_DIR)/src/update/covers_img.c
 	@mkdir -p $(dir $@)
-	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
+	$(CC) $(CPPFLAGS) $(CFLAGS) -std=gnu11 -fwrapv -O2 -g -D_GNU_SOURCE -I$(UPD_DIR)/src/update -MMD -MP -c -o $@ $<
 
 $(COVERS_BIN): $(COVERS_OBJS)
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_TLS_LIBS) -lm
@@ -102,11 +103,13 @@ update-all: $(COVERS_BIN)
 
 # rsos-covers against a fake server that fails when told to
 COVERS_TEST = $(UPD_BUILD)/test-covers
-$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/tests/covers_fake.o
-	$(CC) $(LDFLAGS) -o $@ $^
+$(COVERS_TEST): $(UPD_BUILD)/src/update/rsos-covers.o $(UPD_BUILD)/src/update/covers_img.o \
+		$(UPD_BUILD)/src/update/tests/covers_fake.o
+	$(CC) $(LDFLAGS) -o $@ $^ -lm
 
-check-covers: $(COVERS_TEST)
+check-covers: $(COVERS_TEST) $(COVERS_BIN)
 	sh $(UPD_DIR)/src/update/tests/covers_test.sh $(COVERS_TEST) $(abspath $(UPD_BUILD))
+	sh $(UPD_DIR)/src/update/tests/choose_cover_test.sh $(COVERS_BIN) $(abspath $(BUILDDIR))/covers-check/$$(date +%s%N)
 
 $(UPD_TEST): $(UPD_OBJS) $(UPD_BUILD)/src/update/tests/test_update.o
 	$(CC) $(LDFLAGS) -o $@ $^ $(UPD_LIBS)
