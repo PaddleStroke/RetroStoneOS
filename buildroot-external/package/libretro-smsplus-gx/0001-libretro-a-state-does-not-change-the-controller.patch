@@ -1,0 +1,29 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] libretro: a saved state does not change the controller
+
+A saved state also holds the kind of controller that was plugged in. With the
+analog stick fitted, RetroStoneOS 0.1.6 and older plugged in the paddle,
+which ignores the d-pad (issue #60). Since 0.1.7 the normal pad is plugged in,
+but loading a state from before brought the old one back, and the next state
+saved kept it. The controller is the frontend's choice, not the state's. The
+format of the states is unchanged.
+---
+--- a/source/ports/libretro/smsplus_libretro.c
++++ b/source/ports/libretro/smsplus_libretro.c
+@@ -924,10 +924,16 @@
+ 
+ bool retro_unserialize(const void *data, size_t size)
+ {
++   uint8_t device[2];
++
+    if (size != libretro_serialize_size)
+       return 0;
+ 
++   /* The state has the controllers that were plugged in when it was saved.
++    * The present ones (the game's, or the frontend's choice) stay. */
++   memcpy(device, sms.device, sizeof(device));
+    system_load_state_mem(data, size);
++   memcpy(sms.device, device, sizeof(device));
+    return 1;
+ }
+ 
