@@ -71,185 +71,185 @@ msgid "%s needs %s in %s"
 msgstr ""
 
 #. TRANSLATORS: toast over the last game picture while the saves are written
-#: src/host/host.c:468 src/ui/ui.c:1681
+#: src/host/host.c:468 src/ui/ui.c:1691
 msgid "Powering off..."
 msgstr ""
 
-#: src/host/host.c:826
+#: src/host/host.c:830
 msgid "Player 1 controller disconnected: paused"
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the controller's name
-#: src/host/host.c:833 src/ui/ui.c:1225
+#: src/host/host.c:837 src/ui/ui.c:1235
 #, c-format
 msgid "Player 1: %s"
 msgstr ""
 
-#: src/host/host.c:870
+#: src/host/host.c:874
 msgid "Saving..."
 msgstr ""
 
-#: src/host/host.c:893
+#: src/host/host.c:897
 msgid "This game cannot save a state now"
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the system's English error text
-#: src/host/host.c:896
+#: src/host/host.c:900
 #, c-format
 msgid "State NOT saved: %s"
 msgstr ""
 
-#: src/host/host.c:905
+#: src/host/host.c:909
 #, c-format
 msgid "State loaded, slot %d"
 msgstr ""
 
-#: src/host/host.c:907
+#: src/host/host.c:911
 #, c-format
 msgid "No state in slot %d"
 msgstr ""
 
-#: src/host/host.c:909
+#: src/host/host.c:913
 #, c-format
 msgid "Cannot load the state of slot %d"
 msgstr ""
 
-#: src/host/host.c:917
+#: src/host/host.c:921
 #, c-format
 msgid "State slot %d"
 msgstr ""
 
 #. TRANSLATORS: toast after Select+Left/Right: the slot holds no state
-#: src/host/host.c:920
+#: src/host/host.c:924
 #, c-format
 msgid "State slot %d (empty)"
 msgstr ""
 
-#: src/host/host.c:1033
+#: src/host/host.c:1037
 msgid "No picture to save yet"
 msgstr ""
 
 #. TRANSLATORS: toast after Select+L2
-#: src/host/host.c:1066
+#: src/host/host.c:1070
 msgid "Screenshot saved"
 msgstr ""
 
-#: src/host/host.c:1069
+#: src/host/host.c:1073
 msgid "Screenshot NOT saved"
 msgstr ""
 
 #. TRANSLATORS: toast after Select+Y when no other game was played yet
-#: src/host/host.c:1084
+#: src/host/host.c:1088
 msgid "No other game played recently"
 msgstr ""
 
 #. TRANSLATORS: toast: the game was reset (Select+B)
-#: src/host/host.c:1150 src/host/menu.c:571
+#: src/host/host.c:1154 src/host/menu.c:580
 msgctxt "toast"
 msgid "Reset"
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the controller's name
-#: src/host/host.c:1168
+#: src/host/host.c:1172
 #, c-format
 msgid "Connected: %s"
 msgstr ""
 
 #. TRANSLATORS: shown 10 s before the automatic power-off (no input
 #. for the time set in Settings > Power); any button cancels it
-#: src/host/host.c:1399 src/ui/ui.c:1697 src/ui/ui.c:1704
+#: src/host/host.c:1403 src/ui/ui.c:1707 src/ui/ui.c:1714
 msgid "Powering off in 10 s — press any button to cancel"
 msgstr ""
 
-#: src/host/host.c:1481
+#: src/host/host.c:1485
 msgid "Battery empty: game saved"
 msgstr ""
 
-#: src/host/host.c:1486
+#: src/host/host.c:1490
 #, c-format
 msgid "Battery low (%d%%)"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Benchmark, value of the "Runs" row
 #. (right half of a 640 px row: keep it short)
-#: src/host/host.c:1833
+#: src/host/host.c:1837
 #, c-format
 msgid "%d setting, about %d min"
 msgid_plural "%d settings, about %d min"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/host/host.c:1862
+#: src/host/host.c:1866
 msgid "No benchmark for this system"
 msgstr ""
 
-#: src/host/host.c:1891
+#: src/host/host.c:1895
 msgid "Benchmark: this game cannot save a state now"
 msgstr ""
 
-#: src/host/host.c:1907
+#: src/host/host.c:1911
 #, c-format
 msgid "Benchmark: cannot write %s"
 msgstr ""
 
-#: src/host/host.c:2115
+#: src/host/host.c:2119
 msgid "No result to use"
 msgstr ""
 
 #. TRANSLATORS: %s is a benchmark configuration id ("glide-640")
-#: src/host/host.c:2121
+#: src/host/host.c:2125
 #, c-format
 msgid "Unknown configuration %s"
 msgstr ""
 
 #. TRANSLATORS: %s is the system's English error text
-#: src/host/host.c:2130
+#: src/host/host.c:2134
 #, c-format
 msgid "Could not save: %s"
 msgstr ""
 
 #. TRANSLATORS: %s is a benchmark configuration id ("glide-640")
-#: src/host/host.c:2135
+#: src/host/host.c:2139
 #, c-format
 msgid "Saved \"%s\" for this game (applies next start)"
 msgstr ""
 
 #. TRANSLATORS: configuration id, then the core's name ("mupen64plus_next")
-#: src/host/host.c:2139
+#: src/host/host.c:2143
 #, c-format
 msgid "Saved \"%s\": next start uses %s"
 msgstr ""
 
-#: src/host/host.c:2207
+#: src/host/host.c:2211
 msgid "The emulator stopped responding"
 msgstr ""
 
-#: src/host/host.c:2540
+#: src/host/host.c:2551
 msgid "Cannot load the emulator core"
 msgstr ""
 
-#: src/host/host.c:2557
+#: src/host/host.c:2568
 msgid "Benchmark: bad plan"
 msgstr ""
 
-#: src/host/host.c:2561
+#: src/host/host.c:2572
 msgid "Cannot start the save thread"
 msgstr ""
 
-#: src/host/host.c:2607
+#: src/host/host.c:2618
 msgid "Cannot open the display"
 msgstr ""
 
-#: src/host/host.c:2632
+#: src/host/host.c:2643
 msgid "This core needs a game file"
 msgstr ""
 
-#: src/host/host.c:2639
+#: src/host/host.c:2650
 msgid "The emulator could not load this game"
 msgstr ""
 
 #. TRANSLATORS: toast: the game continues from the resume state
-#: src/host/host.c:2685 src/host/host.c:2692
+#: src/host/host.c:2696 src/host/host.c:2703
 msgid "Resumed"
 msgstr ""
 
@@ -295,85 +295,85 @@ msgid "The emulator failed (code %d)"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Scaling values (right-aligned on a 640 px row)
-#: src/host/menu.c:110 src/ui/screens.c:3608 src/ui/screens.c:3612
+#: src/host/menu.c:112 src/ui/screens.c:3608 src/ui/screens.c:3612
 msgctxt "scaling"
 msgid "Integer"
 msgstr ""
 
-#: src/host/menu.c:111 src/ui/screens.c:3613
+#: src/host/menu.c:113 src/ui/screens.c:3613
 msgctxt "scaling"
 msgid "Stretch"
 msgstr ""
 
-#: src/host/menu.c:111 src/ui/screens.c:3609 src/ui/screens.c:3611
+#: src/host/menu.c:113 src/ui/screens.c:3609 src/ui/screens.c:3611
 msgctxt "scaling"
 msgid "Aspect"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > CPU profile values: the emulator's own
 #. setting / full speed / slower and cooler, saves battery
-#: src/host/menu.c:126 src/ui/screens.c:3621
+#: src/host/menu.c:128 src/ui/screens.c:3621
 msgctxt "cpu profile"
 msgid "Performance"
 msgstr ""
 
-#: src/host/menu.c:127 src/ui/screens.c:3622
+#: src/host/menu.c:129 src/ui/screens.c:3622
 msgctxt "cpu profile"
 msgid "Battery saver"
 msgstr ""
 
-#: src/host/menu.c:127 src/ui/screens.c:3620
+#: src/host/menu.c:129 src/ui/screens.c:3620
 msgctxt "cpu profile"
 msgid "Automatic"
 msgstr ""
 
 #. TRANSLATORS: in-game menu switch values, shown as "< On >" / "< Off >"
-#: src/host/menu.c:134
+#: src/host/menu.c:136
 msgctxt "switch"
 msgid "On"
 msgstr ""
 
-#: src/host/menu.c:134
+#: src/host/menu.c:136
 msgctxt "switch"
 msgid "Off"
 msgstr ""
 
 #. TRANSLATORS: after a core option's value: saved for this game
 #. (keep it short; the help line of the page explains it)
-#: src/host/menu.c:147
+#: src/host/menu.c:149
 msgctxt "option source"
 msgid "(game)"
 msgstr ""
 
 #. TRANSLATORS: after a core option's value: saved for all games of this core
-#: src/host/menu.c:150
+#: src/host/menu.c:152
 msgctxt "option source"
 msgid "(all)"
 msgstr ""
 
 #. TRANSLATORS: after a core option's value: set by a benchmark run
-#: src/host/menu.c:153
+#: src/host/menu.c:155
 msgctxt "option source"
 msgid "(bench)"
 msgstr ""
 
 #. TRANSLATORS: benchmark results page: what happened to a run
-#: src/host/menu.c:163
+#: src/host/menu.c:165
 msgctxt "benchmark"
 msgid "crashed"
 msgstr ""
 
-#: src/host/menu.c:164
+#: src/host/menu.c:166
 msgctxt "benchmark"
 msgid "hung"
 msgstr ""
 
-#: src/host/menu.c:165
+#: src/host/menu.c:167
 msgctxt "benchmark"
 msgid "stopped"
 msgstr ""
 
-#: src/host/menu.c:166
+#: src/host/menu.c:168
 msgctxt "benchmark"
 msgid "failed"
 msgstr ""
@@ -381,257 +381,262 @@ msgstr ""
 #. TRANSLATORS: in-game menu (Select+X) rows: the label on the left
 #. of a 372 px row, a value like "< Slot 1 >" on the right; longer
 #. text is cut with "..."
-#: src/host/menu.c:202
+#: src/host/menu.c:204
 msgid "Resume"
 msgstr ""
 
 #. TRANSLATORS: in-game menu value, shown as "< Slot 3 >"
 #. TRANSLATORS: in-game menu: under the preview (176 px)
-#: src/host/menu.c:204 src/host/menu.c:439
+#: src/host/menu.c:206 src/host/menu.c:443
 #, c-format
 msgid "Slot %d"
 msgstr ""
 
-#: src/host/menu.c:206
+#: src/host/menu.c:208
 msgid "Save state"
 msgstr ""
 
-#: src/host/menu.c:207
+#: src/host/menu.c:209
 msgid "Load state"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: the CD of a multi-disc game
-#: src/host/menu.c:211
+#: src/host/menu.c:213
 msgid "Disc"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: restart the game (as the console's reset button)
-#: src/host/menu.c:214
+#: src/host/menu.c:216
 msgid "Reset"
 msgstr ""
 
-#: src/host/menu.c:216 src/host/menu.c:389
+#: src/host/menu.c:218 src/host/menu.c:393
 msgid "Core options"
 msgstr ""
 
 #. TRANSLATORS: game options: how the picture fills the screen, for this game
-#: src/host/menu.c:218 src/ui/screens.c:3618
+#: src/host/menu.c:220 src/ui/screens.c:3618
 msgid "Scaling"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: how fast the processor runs for this game
 #. TRANSLATORS: game options: how fast the processor runs for this game
-#: src/host/menu.c:222 src/ui/screens.c:3628
+#: src/host/menu.c:224 src/ui/screens.c:3628
 msgid "CPU profile"
 msgstr ""
 
-#: src/host/menu.c:223
+#: src/host/menu.c:225
 msgid "Show FPS"
 msgstr ""
 
-#: src/host/menu.c:228
+#: src/host/menu.c:230
 msgid "Fast-forward"
 msgstr ""
 
-#: src/host/menu.c:230
+#: src/host/menu.c:232
 msgid "Benchmark this game"
 msgstr ""
 
-#: src/host/menu.c:231 src/host/menu.c:389 src/ui/screens.c:920 src/ui/screens.c:2408
+#: src/host/menu.c:233 src/host/menu.c:393 src/ui/screens.c:920 src/ui/screens.c:2408
 msgid "Controls"
 msgstr ""
 
-#: src/host/menu.c:232
+#: src/host/menu.c:234
 msgid "Exit game"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Core options (640 px rows)
-#: src/host/menu.c:248
+#: src/host/menu.c:250
 msgid "Save for this game"
 msgstr ""
 
-#: src/host/menu.c:249
+#: src/host/menu.c:251
 msgid "Save for all games (this core)"
 msgstr ""
 
-#: src/host/menu.c:250
+#: src/host/menu.c:252
 msgid "Reset to defaults"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Controls: the row of a player
-#: src/host/menu.c:259 src/ui/screens.c:937
+#: src/host/menu.c:261 src/ui/screens.c:937
 #, c-format
 msgid "Player %d"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Controls: a controller's name, and it has an analog stick
-#: src/host/menu.c:265
+#: src/host/menu.c:267
 #, c-format
 msgid "%s (stick)"
 msgstr ""
 
-#: src/host/menu.c:271
+#: src/host/menu.c:273
 msgid "D-pad as left stick (P1)"
 msgstr ""
 
-#: src/host/menu.c:276
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+#: src/host/menu.c:275
+msgid "Stick as D-pad"
+msgstr ""
+
+#: src/host/menu.c:280
 msgctxt "d-pad"
 msgid "Up"
 msgstr ""
 
-#: src/host/menu.c:276
+#: src/host/menu.c:280
 msgctxt "d-pad"
 msgid "Down"
 msgstr ""
 
-#: src/host/menu.c:277
+#: src/host/menu.c:281
 msgctxt "d-pad"
 msgid "Left"
 msgstr ""
 
-#: src/host/menu.c:277
+#: src/host/menu.c:281
 msgctxt "d-pad"
 msgid "Right"
 msgstr ""
 
-#: src/host/menu.c:288
+#: src/host/menu.c:292
 msgid "Left stick"
 msgstr ""
 
-#: src/host/menu.c:288
+#: src/host/menu.c:292
 msgid "Right stick"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Benchmark this game: info rows
 #. (label on the left, value on the right of a 640 px row)
-#: src/host/menu.c:301
+#: src/host/menu.c:305
 msgid "Runs"
 msgstr ""
 
-#: src/host/menu.c:302
+#: src/host/menu.c:306
 msgid "Each run"
 msgstr ""
 
-#: src/host/menu.c:302
+#: src/host/menu.c:306
 msgid "from now, no input"
 msgstr ""
 
 #. TRANSLATORS: benchmark info row; its value is the key combination that stops it
-#: src/host/menu.c:304
+#: src/host/menu.c:308
 msgid "Stop"
 msgstr ""
 
 #. TRANSLATORS: where the benchmark report is written: keep the path
-#: src/host/menu.c:306
+#: src/host/menu.c:310
 msgid "/rsos/logs (SD card)"
 msgstr ""
 
-#: src/host/menu.c:307
+#: src/host/menu.c:311
 msgid "Results"
 msgstr ""
 
-#: src/host/menu.c:308
+#: src/host/menu.c:312
 msgid "Start benchmark"
 msgstr ""
 
 #. TRANSLATORS: benchmark results: a run that started from
 #. the game's boot (not comparable), or whose last picture
 #. was one colour
-#: src/host/menu.c:331
+#: src/host/menu.c:335
 msgid "not ranked"
 msgstr ""
 
-#: src/host/menu.c:331
+#: src/host/menu.c:335
 msgid "blank?"
 msgstr ""
 
-#: src/host/menu.c:336
+#: src/host/menu.c:340
 msgid "Use this for this game"
 msgstr ""
 
-#: src/host/menu.c:337
+#: src/host/menu.c:341
 msgid "Resume game"
 msgstr ""
 
 #. TRANSLATORS: in-game menu page titles (640 px, large text)
-#: src/host/menu.c:391
+#: src/host/menu.c:395
 msgid "Benchmark"
 msgstr ""
 
-#: src/host/menu.c:391
+#: src/host/menu.c:395
 msgid "Benchmark results"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: the save state slot holds nothing
 #. (centred in a 176 px preview box)
-#: src/host/menu.c:435
+#: src/host/menu.c:439
 msgid "Empty"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Core options, help line (one 592 px
 #. line in small text): "(game)", "(all)" and "*" must match the
 #. tags shown after the values
-#: src/host/menu.c:458
+#: src/host/menu.c:462
 msgid "(game) saved for this game, (all) for all games, * saved on leaving"
 msgstr ""
 
 #. TRANSLATORS: in-game menu, button help (one 592 px line): A and B are
 #. the button names, "</>" the d-pad Left/Right
-#: src/host/menu.c:464
+#: src/host/menu.c:468
 msgid "A: select  B: resume  </>: change"
 msgstr ""
 
-#: src/host/menu.c:465
+#: src/host/menu.c:469
 msgid "A: select  B: back  </>: change"
 msgstr ""
 
 #. TRANSLATORS: in-game menu status line (one 592 px line, small text)
-#: src/host/menu.c:546
+#: src/host/menu.c:555
 #, c-format
 msgid "Saving slot %d..."
 msgstr ""
 
-#: src/host/menu.c:551
+#: src/host/menu.c:560
 #, c-format
 msgid "Slot %d is empty"
 msgstr ""
 
-#: src/host/menu.c:563
+#: src/host/menu.c:572
 #, c-format
 msgid "Disc %d inserted"
 msgstr ""
 
-#: src/host/menu.c:565
+#: src/host/menu.c:574
 #, c-format
 msgid "Cannot change to disc %d"
 msgstr ""
 
-#: src/host/menu.c:590 src/host/menu.c:598 src/host/menu.c:646
+#: src/host/menu.c:599 src/host/menu.c:607 src/host/menu.c:656
 msgid "Could not save the options"
 msgstr ""
 
 #. TRANSLATORS: status line; %s is the game's name
-#: src/host/menu.c:593
+#: src/host/menu.c:602
 #, c-format
 msgid "Saved for %s"
 msgstr ""
 
 #. TRANSLATORS: status line; %s is the emulator core's name ("snes9x")
-#: src/host/menu.c:601
+#: src/host/menu.c:610
 #, c-format
 msgid "Saved for all %s games"
 msgstr ""
 
-#: src/host/menu.c:605
+#: src/host/menu.c:614
 msgid "Defaults restored (saved when you leave)"
 msgstr ""
 
-#: src/host/menu.c:644
+#: src/host/menu.c:654
 msgid "Options saved for this game"
 msgstr ""
 
 #. TRANSLATORS: benchmark results page, status line: the report's path
-#: src/host/menu.c:742
+#: src/host/menu.c:755
 #, c-format
 msgid "Table: %s"
 msgstr ""
@@ -750,75 +755,75 @@ msgstr ""
 msgid "The screen refused this refresh rate"
 msgstr ""
 
-#: src/main.c:2479
+#: src/main.c:2480
 msgid "This game cannot start: its launch script is missing."
 msgstr ""
 
 #. TRANSLATORS: %s is a system error message (in English)
-#: src/main.c:2549 src/main.c:2797
+#: src/main.c:2550 src/main.c:2798
 #, c-format
 msgid "Cannot start the game process (%s)."
 msgstr ""
 
 #. TRANSLATORS: a native game (no emulator) ended with an
 #. error; %d is its exit code
-#: src/main.c:2559
+#: src/main.c:2560
 #, c-format
 msgid "The game ended with an error (%d). Its messages are in rsos/logs on the SD card."
 msgstr ""
 
-#: src/main.c:2608
+#: src/main.c:2609
 msgid "No emulator is installed for this game."
 msgstr ""
 
-#: src/main.c:2615
+#: src/main.c:2616
 msgid "This game cannot start (missing BIOS?)."
 msgstr ""
 
 #. TRANSLATORS: the automatic power-off (no input for a while)
 #. was stopped because the game's state could not be saved
-#: src/main.c:2812
+#: src/main.c:2813
 msgid "Automatic power-off cancelled: the game could not be saved."
 msgstr ""
 
-#: src/main.c:2824 src/ui/ui.c:587
+#: src/main.c:2825 src/ui/ui.c:587
 msgid "The game could not be started."
 msgstr ""
 
 #. TRANSLATORS: boot message: the SD card's data partition (games, saves)
-#: src/main.c:2909
+#: src/main.c:2910
 msgid "The data partition could not be restored. Your games and saves may need to be copied again."
 msgstr ""
 
-#: src/main.c:2913
+#: src/main.c:2914
 msgid "The data partition was unreadable and was reformatted."
 msgstr ""
 
-#: src/main.c:2916
+#: src/main.c:2917
 msgid "The data partition has errors: saving may fail. Back up your saves."
 msgstr ""
 
 #. TRANSLATORS: boot toast: the SD card's data partition is mounted read-only
 #. (its first-boot setup finishes at the next start)
-#: src/main.c:2924
+#: src/main.c:2925
 msgid "Storage is read-only until the console restarts"
 msgstr ""
 
-#: src/main.c:2929 src/ui/update_ui.c:1066
+#: src/main.c:2930 src/ui/update_ui.c:1066
 msgid "The last update didn't start; the previous version was restored."
 msgstr ""
 
-#: src/main.c:2935
+#: src/main.c:2936
 msgid "The SD card was checked after an unexpected power loss"
 msgstr ""
 
 #. TRANSLATORS: boot screen under the logo (first start, or after an update)
-#: src/main.c:3207
+#: src/main.c:3208
 msgid "Preparing the SD card, please wait..."
 msgstr ""
 
 #. TRANSLATORS: boot screen under the logo, after the power was cut
-#: src/main.c:3209
+#: src/main.c:3210
 msgid "Checking the SD card, please wait..."
 msgstr ""
 
@@ -1164,7 +1169,7 @@ msgstr ""
 msgid "Display"
 msgstr ""
 
-#: src/ui/screens.c:289 src/ui/ui.c:1427
+#: src/ui/screens.c:289 src/ui/ui.c:1437
 msgid "Brightness"
 msgstr ""
 
@@ -1846,7 +1851,7 @@ msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short (LATER is selected)
 #: src/ui/screens.c:1818 src/ui/screens.c:2140 src/ui/storage.c:1158 src/ui/storage.c:1173
-#: src/ui/storage.c:1360 src/ui/ui.c:1174 src/ui/update_ui.c:898
+#: src/ui/storage.c:1360 src/ui/ui.c:1184 src/ui/update_ui.c:898
 msgid "LATER"
 msgstr ""
 
@@ -4259,11 +4264,11 @@ msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short: continue the saved game /
 #. start the game from the beginning
-#: src/ui/ui.c:741 src/ui/ui.c:935
+#: src/ui/ui.c:741 src/ui/ui.c:945
 msgid "RESUME"
 msgstr ""
 
-#: src/ui/ui.c:742 src/ui/ui.c:936
+#: src/ui/ui.c:742 src/ui/ui.c:946
 msgid "START FRESH"
 msgstr ""
 
@@ -4284,110 +4289,110 @@ msgstr ""
 msgid "Resume %s?"
 msgstr ""
 
-#: src/ui/ui.c:837 src/ui/ui.c:940
+#: src/ui/ui.c:837 src/ui/ui.c:950
 msgid "No emulator is installed for this system."
 msgstr ""
 
-#: src/ui/ui.c:950
+#: src/ui/ui.c:960
 msgid "Files are being copied. Wait for the copy to finish, or cancel it."
 msgstr ""
 
-#: src/ui/ui.c:974
+#: src/ui/ui.c:984
 msgid "Resume where you left off?"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/ui.c:1173
+#: src/ui/ui.c:1183
 msgid "SETTINGS"
 msgstr ""
 
-#: src/ui/ui.c:1196
+#: src/ui/ui.c:1206
 #, c-format
 msgid "Controller connected: %s"
 msgstr ""
 
-#: src/ui/ui.c:1199
+#: src/ui/ui.c:1209
 #, c-format
 msgid "Controller removed: %s"
 msgstr ""
 
 #. TRANSLATORS: %s is the controller's name; "Settings > Controls" is
 #. the menu path: use your translations of "Settings" and "Controls"
-#: src/ui/ui.c:1209 src/ui/ui.c:1216
+#: src/ui/ui.c:1219 src/ui/ui.c:1226
 #, c-format
 msgid "New controller: %s (Settings > Controls)"
 msgstr ""
 
-#: src/ui/ui.c:1213
+#: src/ui/ui.c:1223
 #, c-format
 msgid "New controller: %s. Configure it in Settings > Controls?"
 msgstr ""
 
 #. TRANSLATORS: first boot, "Preparing your console": %s is a system name
-#: src/ui/ui.c:1271
+#: src/ui/ui.c:1281
 #, c-format
 msgid "Reading %s games"
 msgstr ""
 
 #. TRANSLATORS: first boot, while the game lists are read
-#: src/ui/ui.c:1395
+#: src/ui/ui.c:1405
 msgid "Preparing your console..."
 msgstr ""
 
-#: src/ui/ui.c:1667
+#: src/ui/ui.c:1677
 #, c-format
 msgid "Battery low (%d %%)"
 msgstr ""
 
-#: src/ui/ui.c:1676
+#: src/ui/ui.c:1686
 msgid "Battery empty, saving..."
 msgstr ""
 
-#: src/ui/ui.c:1681
+#: src/ui/ui.c:1691
 msgid "Restarting..."
 msgstr ""
 
 #. TRANSLATORS: the console is hot and runs slower to cool down
-#: src/ui/ui.c:1690
+#: src/ui/ui.c:1700
 msgid "Hot, slowing down"
 msgstr ""
 
 #. TRANSLATORS: charge screen (the console is off, on the charger)
-#: src/ui/ui.c:1733
+#: src/ui/ui.c:1743
 msgid "Charging"
 msgstr ""
 
-#: src/ui/ui.c:1738
+#: src/ui/ui.c:1748
 msgid "Fully charged"
 msgstr ""
 
-#: src/ui/ui.c:1740
+#: src/ui/ui.c:1750
 msgid "Charger unplugged"
 msgstr ""
 
-#: src/ui/ui.c:1743
+#: src/ui/ui.c:1753
 msgid "Not charging"
 msgstr ""
 
 #. TRANSLATORS: the big battery percentage of the charge screen ("80%")
 #. TRANSLATORS: battery level in the help bar ("%d %%" in French)
-#: src/ui/ui.c:1756 src/ui/widgets.c:750
+#: src/ui/ui.c:1766 src/ui/widgets.c:750
 #, c-format
 msgctxt "battery"
 msgid "%d%%"
 msgstr ""
 
 #. TRANSLATORS: charge screen: time until the battery is full (hours, minutes)
-#: src/ui/ui.c:1763
+#: src/ui/ui.c:1773
 #, c-format
 msgid "Full in %d h %02d min"
 msgstr ""
 
-#: src/ui/ui.c:1769
+#: src/ui/ui.c:1779
 msgid "Press the power button to start"
 msgstr ""
 
-#: src/ui/ui.c:1780
+#: src/ui/ui.c:1790
 msgid "Battery very low: plug in the charger"
 msgstr ""
 
