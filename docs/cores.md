@@ -814,6 +814,9 @@ Other points for the frontend's `.ini` parser and BIOS check:
 - BIOS section names can contain spaces, parentheses and a slash: `[bios:7800 BIOS (U).rom]`,
   `[bios:Machines/Shared Roms/MSX2P.rom]`. The name after `bios:` is the path relative to the system directory, up to
   the closing `]`.
+- **RetroStoneOS patch** in gearsystem and smsplus (`0001-libretro-a-state-does-not-change-the-controller.patch`): their
+  saved states hold the kind of controller, so a state made with a Sports Pad or a paddle (0.1.6 with the analog stick)
+  brought it back and the d-pad did nothing. The controller the host plugged in now stays; same state format.
 - BIOS names are case-sensitive: smsplus opens `BIOS.col`, gearcoleco `colecovision.rom` (the same file).
 - `required = <systems>` is used where systems share a core: `syscard3.pce` is required for `pcenginecd` only, and
   `BIOS.col` for `coleco` only.
