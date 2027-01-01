@@ -793,7 +793,8 @@ Nothing GL-related runs unless a core calls `SET_HW_RENDER`. Then:
   paces), and a two-attribute textured-quad program.
 - **Each frame** (`video_refresh(RETRO_HW_FRAME_BUFFER_VALID, w, h)`), `hwr_present()`:
   1. in audio-clock mode, if `display_flip_pending()` the frame is skipped before any GPU work;
-  2. the `w x h` region of the core's FBO texture is drawn with one quad into the top-left `w x h` of the window
+  2. the window is cleared (without that the Mali loads its old contents before drawing over them), and the `w x h`
+     region of the core's FBO texture is drawn with one quad into the top-left `w x h` of the window
      (viewport `(0, H − h, w, h)`: GL rows are bottom-up and Mesa presents window surfaces upright). **The plane cannot
      flip vertically**, so `bottom_left_origin` is handled here: a bottom-left frame is copied as is, a top-left one
      is flipped by the texture coordinates. The GL state the quad touches (program, texture unit and binding, array
