@@ -2257,7 +2257,8 @@ static void launch_status(const char *kind, const char *arg, void *user)
 		if (!v || v - arg >= (long)sizeof(key))
 			return;
 		snprintf(key, sizeof(key), "%.*s", (int)(v - arg), arg);
-		mlog("game setting %s = %s (saved for %s)", key, v + 1, req->game_name);
+		mlog("game setting %s = %s (saved for %s)", key, v + 1,
+		     !strcmp(key, "stick_dpad") ? req->system : req->game_name);
 		ui_game_set_option(M.ui, req->system, req->rom_path, key, v + 1);
 	}
 }

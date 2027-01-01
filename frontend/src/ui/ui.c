@@ -895,6 +895,16 @@ void ui_game_set_option(struct ui *ui, const char *system, const char *rom_path,
 
 	if (!ui || !system || !rom_path || !key)
 		return;
+	if (!strcmp(key, "stick_dpad")) {
+		char k[128];
+
+		snprintf(k, sizeof(k), "stick_dpad.%s", system);
+		settings_set(ui->settings, k, value && !strcmp(value, "1") ? "1" : "0");
+		if (settings_save(ui->settings) < 0)
+			LOGW("ui: %s not saved", k);
+		LOGI("ui: %s = %s (saved for this system)", k, value ? value : "");
+		return;
+	}
 	g = game_for(ui, system, rom_path, &tmp, rel, sizeof(rel));
 	if (!strcmp(key, "scale")) {
 		gamedb_set_scale(ui->db, g, value);

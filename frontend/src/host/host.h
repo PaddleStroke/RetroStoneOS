@@ -168,7 +168,8 @@ struct host_launch_opts {
 	 * then the rest of the line), while the game runs: "playtime <s>" (the
 	 * seconds played in this session, every few minutes and at exit),
 	 * "setting scale <mode>" / "setting cpu <profile>" (changed in the
-	 * in-game menu: save them for this game), "nostate" (the core has no
+	 * in-game menu: save them for this game), "setting stick_dpad 0|1"
+	 * (save it for the system), "nostate" (the core has no
 	 * save states: hold the idle power-off until the game process ends),
 	 * "busy bench" / "busy off" (a benchmark runs: hold the idle power-off
 	 * until "busy off" or the end of the game process), plus the ones res

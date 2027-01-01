@@ -146,6 +146,7 @@ struct input {
 	struct away away[INPUT_MAX_DEVICES];   /* in player order */
 	int n_away;
 	bool dpad_analog[INPUT_MAX_PORTS];
+	bool stick_dpad[INPUT_MAX_PORTS];
 	uint8_t remap[IN_NUM_BUTTONS];
 	/* nav */
 	uint16_t nav_state;
@@ -1328,6 +1329,23 @@ void input_set_mode(struct input *in, enum input_mode mode)
 	in->nav_head = in->nav_tail = 0;
 }
 
+/* The d-pad buttons the left stick presses; an axis the d-pad itself holds
+ * (`held`) is left alone. */
+static uint16_t stick_dpad(const struct pad *p, uint16_t held)
+{
+	uint16_t b = 0;
+
+	if (!(held & (BTN_MASK(IN_UP) | BTN_MASK(IN_DOWN)))) {
+		if (p->stick_nav[0]) b |= BTN_MASK(IN_UP);
+		if (p->stick_nav[1]) b |= BTN_MASK(IN_DOWN);
+	}
+	if (!(held & (BTN_MASK(IN_LEFT) | BTN_MASK(IN_RIGHT)))) {
+		if (p->stick_nav[2]) b |= BTN_MASK(IN_LEFT);
+		if (p->stick_nav[3]) b |= BTN_MASK(IN_RIGHT);
+	}
+	return b;
+}
+
 uint16_t input_port_buttons(const struct input *in, int port)
 {
 	const struct pad *p = port_pad(in, port);
@@ -1338,6 +1356,8 @@ uint16_t input_port_buttons(const struct input *in, int port)
 	raw = pad_buttons(p) & (uint16_t)~p->suppress;
 	if (in->dpad_analog[port])
 		raw &= (uint16_t)~DPAD_MASK;
+	if (in->stick_dpad[port])
+		raw |= stick_dpad(p, raw);
 	for (int i = 0; i < IN_NUM_BUTTONS; i++)
 		if ((raw & BTN_MASK(i)) && in->remap[i] < IN_NUM_BUTTONS)
 			out |= BTN_MASK(in->remap[i]);
@@ -1408,6 +1428,8 @@ int16_t input_port_analog(const struct input *in, int port, int stick, int axis)
 		return (int16_t)((b & BTN_MASK(IN_UP)) ? -0x7fff :
 				 (b & BTN_MASK(IN_DOWN)) ? 0x7fff : 0);
 	}
+	if (stick == 0 && in->stick_dpad[port])
+		return 0;
 	return p->analog[stick][axis];
 }
 
@@ -1459,6 +1481,12 @@ void input_set_dpad_to_analog(struct input *in, int port, bool on)
 {
 	if (port >= 0 && port < INPUT_MAX_PORTS)
 		in->dpad_analog[port] = on;
+}
+
+void input_set_stick_to_dpad(struct input *in, int port, bool on)
+{
+	if (port >= 0 && port < INPUT_MAX_PORTS)
+		in->stick_dpad[port] = on;
 }
 
 /* ---------------------------------------------------------------- rumble */

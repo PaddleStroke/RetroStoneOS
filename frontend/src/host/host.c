@@ -809,6 +809,10 @@ static void start_ports(void)
 	const char *remap;
 
 	update_ports(true);
+	for (int p = 0; p < HOST_MAX_PORTS; p++)
+		hin_set_stick_to_dpad(p, H.stick_dpad);
+	if (H.stick_dpad)
+		hlog(HLOG_INFO, "ports: the left stick presses the d-pad (stick_dpad.%s)", H.system);
 	remap = hin_load_remap(H.system, H.game);
 	if (remap)
 		hlog(HLOG_INFO, "remap: %s", remap);
@@ -967,11 +971,11 @@ void host_setting_changed(const char *key, const char *value)
 {
 	char line[96];
 
-	/* the menu saves it for this game (gamedb) and applies what it owns
-	 * (the CPU profile) at once */
+	/* the menu saves it for this game (gamedb; "stick_dpad" for the system,
+	 * in the settings) and applies what it owns (the CPU profile) at once */
 	snprintf(line, sizeof(line), "%s %s", key, value);
 	host_status("setting", line);
-	hlog(HLOG_INFO, "setting for this game: %s", line);
+	hlog(HLOG_INFO, "setting changed in the menu: %s", line);
 }
 
 /* The in-game menu and the switcher stop the play-time clock and the motors:
@@ -2278,6 +2282,13 @@ static void load_settings(void)
 		H.ff_cap = 3;
 	/* Settings > Controls > Controller vibration (default on) */
 	H.rumble = H.cfg.rumble >= 0 ? H.cfg.rumble != 0 : ini_get_bool(&s, "", "rumble", true);
+	/* in-game menu > Controls > Stick as D-pad, per system (default off) */
+	{
+		char key[sizeof("stick_dpad.") + sizeof(H.system)];
+
+		snprintf(key, sizeof(key), "stick_dpad.%s", H.system);
+		H.stick_dpad = ini_get_bool(&s, "", key, false);
+	}
 	hstrlcpy(H.cpu_profile, H.cfg.cpu_profile && *H.cfg.cpu_profile ? H.cfg.cpu_profile : "auto",
 		 sizeof(H.cpu_profile));
 	/* Input: the same keys the UI applies to its own input layer. */
@@ -2496,10 +2507,7 @@ int host_run(const struct host_config *cfg)
 	 * that came meanwhile are delivered now, to the handlers */
 	host_supervisor_signals(false, NULL, NULL, NULL);
 
-	load_settings();
-	setup_language(g_lang);
-
-	/* Identity. */
+	/* Identity, before the settings: some are per system. */
 	coreinfo_id_from_path(cfg->core_path, H.core_id, sizeof(H.core_id));
 	if (cfg->rom_path)
 		hstrlcpy(H.rom_path, cfg->rom_path, sizeof(H.rom_path));
@@ -2511,6 +2519,9 @@ int host_run(const struct host_config *cfg)
 	} else {
 		hstrlcpy(H.system, H.core_id, sizeof(H.system));
 	}
+	load_settings();
+	setup_language(g_lang);
+
 	hstrlcpy(H.bios_dir, cfg->bios_dir, sizeof(H.bios_dir));
 	hpath(H.save_dir, sizeof(H.save_dir), "%s/%s", cfg->saves_root, H.system);
 	hpath(H.state_dir, sizeof(H.state_dir), "%s/%s", cfg->states_root, H.system);

@@ -342,6 +342,10 @@ msgstr "%s（スティック）"
 msgid "D-pad as left stick (P1)"
 msgstr "十字ボタンを左スティックに（1P）"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "スティックを十字ボタンに"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "上"

@@ -344,6 +344,10 @@ msgstr "%s (стік)"
 msgid "D-pad as left stick (P1)"
 msgstr "Хрестовина як лівий стік (P1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Стік як хрестовина"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Вгору"

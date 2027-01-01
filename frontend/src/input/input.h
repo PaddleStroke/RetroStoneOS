@@ -230,6 +230,10 @@ void input_port_info(const struct input *in, int port, struct input_port_info *o
 /* N64 without a stick: the d-pad drives the left analog at full deflection
  * (the d-pad bits are then cleared). */
 void input_set_dpad_to_analog(struct input *in, int port, bool on);
+/* Games without a stick: the left stick presses the d-pad (from half way, with
+ * the menus' hysteresis; diagonals press two). The stick itself then reads
+ * centred. Where the real d-pad is held, it wins: never left and right at once. */
+void input_set_stick_to_dpad(struct input *in, int port, bool on);
 
 /*
  * Remap layer (RetroPad position -> RetroPad id delivered to the core),

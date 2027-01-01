@@ -188,6 +188,7 @@ struct host {
 	int64_t pt_next_report;    /* ms: next "playtime" status line */
 	int switch_to;             /* the switcher entry to launch next, -1 = none */
 	bool rumble;               /* controller vibration (settings rumble) */
+	bool stick_dpad;           /* the left stick presses the d-pad (settings stick_dpad.<system>) */
 	bool ff_on_plane;          /* the fast-forward indicator is on the overlay plane */
 	char cpu_profile[16];      /* auto / performance / powersave (in-game menu) */
 };

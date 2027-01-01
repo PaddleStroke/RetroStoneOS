@@ -343,6 +343,10 @@ msgstr "%s (spak)"
 msgid "D-pad as left stick (P1)"
 msgstr "Styrkors som vänster spak (P1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Spak som styrkors"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Upp"
