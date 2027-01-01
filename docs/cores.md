@@ -388,8 +388,8 @@ harmless, so the package stops instead of using one:
 
 - **Changed source** (a new version, a changed patch): GCC stops with `coverage-mismatch` and names the function. This
   is its default; do not turn it off. A changed file can also be built without records: take its `.gcda` file out of
-  `profile.tar.gz`. That was done for the files of patch 0002 below (`alist.c`, `audio.c`) and for
-  `new_dynarec.c`, until the next recording.
+  `profile.tar.gz`. That was done for the three files of patches 0002 and 0003 below (`alist.c`, `audio.c` and
+  `new_dynarec.c`), until the next recording.
 - **Another GCC**: it would ignore the records with only a warning. The package compares the version with
   `LIBRETRO_PARALLEL_N64_PROFILE_GCC` before it compiles anything.
 - **Other compiler options** are not checked. Without `-D_FORTIFY_SOURCE=2` (`BR2_FORTIFY_SOURCE_2`), GCC 14.3.0 itself
@@ -408,10 +408,12 @@ To make new records:
 **Other boards.** The RetroStone1, the H3 boards and the Pi 2 are Cortex-A7 too and get this build. It was not run on
 them.
 
-**A speed patch** goes with it. It keeps the picture, the sound and the saved states exactly as they were:
+**Two speed patches** go with it. Both keep the picture, the sound and the saved states exactly as they were:
 
 - `0002-rsp-hle-neon-audio.patch`: the games' sound is mixed four to eight samples at a time (NEON) instead of one by
   one. 32-bit ARM only.
+- `0003-new-dynarec-arm-returns.patch`: in the recompiled game code, most returns from a function find their target in
+  a small table. It was there before, but nothing ever filled it, so every return searched the big one.
 
 **Undo.** Remove the `ifeq ($(BR2_arm)$(BR2_cortex_a7),yy)` block in `libretro-parallel-n64.mk` and run
 `make O=~/rsos/output libretro-parallel-n64-dirclean all`.
