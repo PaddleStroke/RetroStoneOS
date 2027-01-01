@@ -51,6 +51,7 @@ enum {
 	ID_SEARCHALL = 400, ID_RESUMEBOOT, ID_FFSPEED, ID_SHOWHIDDEN, ID_SORT, ID_RUMBLE,
 	ID_GSCALE = 410, ID_GCPU, ID_GSEARCH, ID_GHIDE, ID_GDELETE, ID_GPLAYTIME, ID_GRENAME,
 	ID_GCOVER = 470, ID_COVERKIND, ID_COVERPICK,
+	ID_CPUSPEED = 480, ID_CPUINFO,
 	ID_WSCAN = 420, ID_WOTHER, ID_WNONE, ID_WNET0 = 430,
 };
 
@@ -2087,12 +2088,69 @@ static const char *const g_gauge_labels[] = { N_("Automatic"), N_("Voltage"), N_
 /* TRANSLATORS: Settings > Power > Memory speed: the DRAM clock (normal 384 MHz,
  * +12 % = 432 MHz, +25 % = 480 MHz) */
 static const char *const g_mem_labels[] = { N_("Normal"), N_("Faster (+12 %)"), N_("Fastest (+25 %)") };
+/* TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %) */
+static const char *const g_cpu_labels[] = { N_("Normal"), N_("Faster (+5 %)"), N_("Fastest (+10 %)") };
 
 static void mem_restart(struct ui *ui, int choice, void *user)
 {
 	(void)user;
 	if (choice == 0)
 		ui_power(ui, UI_REBOOT);
+}
+
+/* CPU speed: both faster levels run the processor above its maximum voltage,
+ * so nothing is saved before the player accepted the risk. */
+static struct {
+	struct menu *m;       /* the open Power menu, NULL without one */
+	int level;            /* the saved one */
+	int wanted;           /* the one the question is about */
+} CS;
+
+static void cpu_row(int level)
+{
+	struct menu_item *it = CS.m ? menu_find(CS.m, ID_CPUSPEED) : NULL;
+
+	if (!it)
+		return;
+	it->val = level;
+	strlcpy_(it->value, _(g_cpu_labels[level]), sizeof(it->value));
+}
+
+static void cpu_save(struct ui *ui, int level)
+{
+	/* TRANSLATORS: dialog buttons, uppercase, short */
+	const char *const buttons[] = { _("RESTART NOW"), _("LATER"), NULL };
+
+	if (cpuspeed_set(level) < 0) {
+		cpu_row(CS.level);
+		message_open(ui, _("The setting could not be saved."));
+		return;
+	}
+	CS.level = level;
+	cpu_row(level);
+	dialog_open(ui, level ?
+		    /* TRANSLATORS: Settings > Power > CPU speed, a faster level chosen */
+		    _("The next start tries the faster CPU speed, and a quick test checks it. It is kept "
+		      "while the console is turned off normally. If it freezes, hold the power button to "
+		      "turn it off: it then starts at the normal speed by itself.") :
+		    _("Restart required: the change applies at the next start."), buttons, mem_restart, NULL);
+}
+
+static void cpu_risk_answer(struct ui *ui, int choice, void *user)
+{
+	(void)user;
+	if (choice == 1)
+		cpu_save(ui, CS.wanted);
+	else
+		cpu_row(CS.level);
+	ui->dirty = true;
+}
+
+static void power_destroy(struct ui *ui, struct menu *m)
+{
+	(void)ui;
+	if (CS.m == m)
+		CS.m = NULL;
 }
 
 static void power_setting(struct ui *ui, const char *key, const char *value)
@@ -2135,6 +2193,22 @@ static void power_item(struct ui *ui, struct menu *m, struct menu_item *it, int 
 	case ID_GAUGE:
 		power_setting(ui, "battery_gauge", g_gauge_vals[it->val]);
 		break;
+	case ID_CPUSPEED: {
+		/* TRANSLATORS: dialog buttons, uppercase (CANCEL is selected) */
+		const char *const buttons[] = { _("CANCEL"), _("I ACCEPT THE RISK"), NULL };
+
+		if (!it->val) {
+			cpu_save(ui, 0);
+			break;
+		}
+		CS.wanted = it->val;
+		dialog_select(dialog_open(ui,
+			/* TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved */
+			_("At your own risk. This runs the processor above the limits set by its maker. It can cause "
+			  "slow and permanent damage to the console, even if everything seems to work."),
+			buttons, cpu_risk_answer, NULL), 0);
+		break;
+	}
 	case ID_MEMSPEED: {
 		/* TRANSLATORS: dialog buttons, uppercase, short */
 		const char *const buttons[] = { _("RESTART NOW"), _("LATER"), NULL };
@@ -2178,30 +2252,55 @@ static void open_power(struct ui *ui)
 	it = menu_add(m, MI_CHOICE, ID_GAUGE, _("Battery gauge"));
 	set_choices(it, g_gauge_labels, 3, index_of(g_gauge_vals, 3,
 		    settings_get(ui->settings, "battery_gauge", "auto")));
-	/* The RetroStone2's DRAM clock (U-Boot's SPL, the AXP209 register) */
-	if (memspeed_available()) {
-		bool failed;
-		int mhz, lvl = memspeed_get(&failed, &mhz);
+	/* The RetroStone2's DRAM clock (U-Boot's SPL, the AXP209 register) and
+	 * CPU clock (boot.cmd's cpu-oc overlays) */
+	if (memspeed_available() || cpuspeed_available()) {
+		bool mfailed = false, cfailed = false, mem = memspeed_available(), cpu = cpuspeed_available();
+		int mmhz = 0, cmhz = 0, mlvl = mem ? memspeed_get(&mfailed, &mmhz) : 0;
+		int clvl = cpu ? cpuspeed_get(&cfailed, &cmhz) : 0;
 
 		/* TRANSLATORS: Settings > Power section header */
 		menu_add(m, MI_HEADER, 0, _("Performance"));
-		/* the state first: the choice is the last row (always in view) */
-		if (failed) {
+		/* the state first: the choices are the last rows (always in view) */
+		if (mem && mfailed) {
 			/* TRANSLATORS: Settings > Power: the faster memory did not work on this unit */
-			it = menu_add(m, MI_INFO, ID_MEMINFO, _("Last faster try failed"));
-			/* TRANSLATORS: value: the console went back to the normal memory speed */
+			it = menu_add(m, MI_INFO, ID_MEMINFO, _("Last faster memory try failed"));
+			/* TRANSLATORS: value: the console went back to the normal speed */
 			strlcpy_(it->value, _("normal speed"), sizeof(it->value));
 			it->disabled = true;
-		} else if (mhz > 0) {
+		} else if (mem && mmhz > 0) {
 			it = menu_add(m, MI_INFO, ID_MEMINFO, _("Memory clock now"));
-			snprintf(it->value, sizeof(it->value), "%d MHz", mhz);
+			snprintf(it->value, sizeof(it->value), "%d MHz", mmhz);
 			it->disabled = true;
 		}
-		/* TRANSLATORS: Settings > Power: the DRAM clock */
-		it = menu_add(m, MI_CHOICE, ID_MEMSPEED, _("Memory speed"));
-		set_choices(it, g_mem_labels, 3, lvl < 0 ? 0 : lvl);
+		if (cpu && cfailed) {
+			/* TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit */
+			it = menu_add(m, MI_INFO, ID_CPUINFO, _("Last faster CPU try failed"));
+			strlcpy_(it->value, _("normal speed"), sizeof(it->value));
+			it->disabled = true;
+		} else if (cpu && cmhz > 0) {
+			/* TRANSLATORS: Settings > Power: the CPU's top clock in this start */
+			it = menu_add(m, MI_INFO, ID_CPUINFO, _("CPU clock now"));
+			snprintf(it->value, sizeof(it->value), _("up to %d MHz"), cmhz);
+			it->disabled = true;
+		}
+		if (mem) {
+			/* TRANSLATORS: Settings > Power: the DRAM clock */
+			it = menu_add(m, MI_CHOICE, ID_MEMSPEED, _("Memory speed"));
+			set_choices(it, g_mem_labels, 3, mlvl < 0 ? 0 : mlvl);
+		}
+		if (cpu) {
+			/* TRANSLATORS: Settings > Power: the processor's clock */
+			it = menu_add(m, MI_CHOICE, ID_CPUSPEED, _("CPU speed"));
+			/* after a failure it runs at the normal speed: one press is
+			 * then the first level again, not the second */
+			CS.level = clvl < 0 || cfailed ? 0 : clvl;
+			set_choices(it, g_cpu_labels, 3, CS.level);
+			CS.m = m;
+		}
 	}
 	m->on_item = power_item;
+	m->on_destroy = power_destroy;
 	menu_open(ui, m);
 }
 

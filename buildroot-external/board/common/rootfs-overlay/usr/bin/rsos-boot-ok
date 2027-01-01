@@ -232,4 +232,7 @@ done
 sleep "$DELAY"
 same_menu || exit 1
 dram_trial
+# the RetroStone2's faster CPU (Settings > Power > CPU speed): a check at the
+# first start of a new level (it restarts at the normal speed if it fails)
+[ -x /usr/bin/rsos-cpuspeed ] && /usr/bin/rsos-cpuspeed verify
 confirm

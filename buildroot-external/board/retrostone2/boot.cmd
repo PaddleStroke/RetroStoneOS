@@ -81,6 +81,8 @@
 #                   "fw_setenv rsos_lowvolt")
 #   rsos_model      pro|regular, probed at the first start (see below;
 #                   informative: it never changes rsos_overlays)
+#   rsos_cpuspeed   1|2: the overlay cpu-oc1/cpu-oc2 as a trial (rsos_cpuoc,
+#                   rsos_cputry), only on the chip rsos_cpuchip (see below)
 #   rsos_extraargs  appended to the kernel command line (e.g. "initcall_debug")
 #   rsos_verbose    1: U-Boot prints on the UART (silent otherwise, see bootcmd)
 #
@@ -301,11 +303,91 @@ if test ${l_lowvolt} = 1; then
 	fi
 fi
 
+# CPU speed (Settings > Power > CPU speed, /usr/bin/rsos-cpuspeed):
+# rsos_cpuspeed 1 or 2 adds the overlay cpu-oc1 (1008 MHz) or cpu-oc2
+# (1056 MHz). Every start with it is a trial (rsos_cpuoc=trial) that only an
+# orderly shutdown ends (rcK: rsos-cpuspeed shutdown): a start that finds
+# "trial" still set (the last one froze, lost power or was turned off with
+# the power button) skips it and sets rsos_cpuoc=failed, which stays until
+# the menu sets a level again.
+# Both levels run the CPU above its maximum voltage, so the player accepts
+# that for one console, not for every console the card is put into:
+# rsos_cpuchip is the serial number of the chip it was chosen on (the four
+# words of the A20's security ID, as "%x-%x-%x-%x"). On another chip nothing
+# is applied or changed. It is read from the chip: the variable "serial#" is
+# saved with the environment and goes with the card. All zero: a chip
+# without a number, never a match.
+l_cpuoc=0
+l_chip=
+if test "${rsos_cpuspeed}" = 1 || test "${rsos_cpuspeed}" = 2; then
+	setexpr.l rsos_t *1c23800
+	l_chip="${rsos_t}"
+	setexpr.l rsos_t *1c23804
+	l_chip="${l_chip}-${rsos_t}"
+	setexpr.l rsos_t *1c23808
+	l_chip="${l_chip}-${rsos_t}"
+	setexpr.l rsos_t *1c2380c
+	l_chip="${l_chip}-${rsos_t}"
+	setenv rsos_t
+fi
+if test -n "${l_chip}"; then
+	if test "${rsos_cpuchip}" != "${l_chip}" || test "${l_chip}" = "0-0-0-0"; then
+		echo "rsos: CPU speed ${rsos_cpuspeed} was chosen on another console: normal speed"
+	elif test "${rsos_cpuoc}" = "trial"; then
+		echo "rsos: the last start with CPU speed ${rsos_cpuspeed} did not shut down cleanly: normal speed"
+		setenv rsos_cpuoc failed
+		l_save=1
+	elif test "${rsos_cpuoc}" = "failed"; then
+		echo "rsos: CPU speed ${rsos_cpuspeed} skipped (rsos_cpuoc=failed)"
+	else
+		# (the overlay is added below, once this is safely on the card)
+		setenv rsos_cpuoc trial
+		if test -z "${rsos_cputry}"; then
+			setenv rsos_cputry 0
+		fi
+		setexpr rsos_cputry ${rsos_cputry} + 1
+		l_save=1
+		l_cpuoc=1
+	fi
+fi
+
 if test ${l_save} = 1; then
 	# (the bootcmd of older images left its variable rsos_p there)
 	setenv rsos_p
-	saveenv
+	l_saved=0
+	if saveenv; then
+		l_saved=1
+	fi
 	bootstage mark env-saved
+fi
+
+# The faster CPU only when its trial is on the card: a freeze would not be
+# remembered otherwise, and every start would try it again. A worn card may
+# also take a write without an error and lose it, so the environment is read
+# back: one of its two copies (64 KiB at 1 MiB, each with a 5-byte header)
+# must hold rsos_cputry, a number no earlier start had.
+if test ${l_cpuoc} = 1; then
+	l_cpuoc=0
+	l_try="${rsos_cputry}"
+	if test ${l_saved} = 1 && mmc dev ${l_envdev} && mmc read ${kernel_addr_r} 800 100; then
+		for l_off in 5 10005; do
+			if test ${l_cpuoc} = 0; then
+				setexpr rsos_t ${kernel_addr_r} + ${l_off}
+				if env import -b ${rsos_t} fffb rsos_cputry; then
+					if test "${rsos_cputry}" = "${l_try}"; then
+						l_cpuoc=1
+					fi
+				fi
+			fi
+		done
+	fi
+	setenv rsos_t
+	setenv rsos_cputry ${l_try}
+	if test ${l_cpuoc} = 1; then
+		l_ovs="${l_ovs} cpu-oc${rsos_cpuspeed}"
+	else
+		echo "rsos: the trial of CPU speed ${rsos_cpuspeed} could not be saved: normal speed"
+	fi
 fi
 
 # "quiet": printing the whole kernel log on the 115200 baud UART cost ~1.4 s

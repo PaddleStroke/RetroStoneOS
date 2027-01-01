@@ -309,6 +309,32 @@ t "three games grouped" sh -c "! grep 'EXPECT FAILED' '$P/pv.out'"
 t "the right ones" [ "$(cd "$P/data/roms/psx" && ls ./*.m3u | tr '\n' '|')" = \
 	"./Long Game (USA).m3u|./Whole Game.m3u|./Word Game.m3u|" ]
 t "their discs in order" [ "$(tr '\n' '|' < "$P/data/roms/psx/Word Game.m3u")" = "Word Game CD1.cue|Word Game CD2.cue|Word Game CD3.cue|" ]
+
+echo "b2-ui: CPU speed: nothing is saved before the risk is accepted"
+P=$W/cpu
+mkdir -p "$P/data/roms" "$P/data/rsos"
+cat > "$P/cpuspeed" <<'EOF'
+#!/bin/sh
+d=$(dirname "$0")
+case $1 in get) cat "$d/state" ;; set) echo "set $2" >> "$d/log"; echo "$2 pending 960" > "$d/state" ;; esac
+EOF
+chmod +x "$P/cpuspeed"
+echo "0 none 960" > "$P/state"
+cs() { RSOS_CPUSPEED="$P/cpuspeed" "$UIP" --root "$P" --quiet --keys "$1" > "$P/pv.out" 2>&1 && ! grep 'EXPECT FAILED' "$P/pv.out"; }
+CPU="start up up up a wait:300 expect:menu:Power up expect:|CPU_speed"
+WARN="expect:dialog:At_your_own_risk."
+t "the warning, CANCEL is selected" cs "$CPU right wait:200 $WARN expect:|CANCEL a wait:200 expect:|CPU_speed"
+t "A on the row too, B is no" cs "$CPU a wait:200 $WARN down b wait:200 expect:|CPU_speed"
+t "nothing was saved" [ ! -e "$P/log" ]
+t "I ACCEPT THE RISK" cs "$CPU right wait:200 down expect:|I_ACCEPT_THE_RISK a wait:200 expect:dialog:The_next_start_tries_the_faster_CPU"
+t "the first level was saved" [ "$(cat "$P/log")" = "set 1" ]
+t "the second one asks again" cs "$CPU right wait:200 $WARN b"
+t "and back to normal does not" cs "$CPU left wait:200 expect:dialog:Restart_required"
+t "which was saved" [ "$(tail -n 1 "$P/log")" = "set 0" ]
+echo "2 failed 960" > "$P/state"
+t "after a failed one, the first level comes next" cs "$CPU right wait:200 down a wait:200"
+t "not the second" [ "$(tail -n 1 "$P/log")" = "set 1" ]
+
 echo "b2-ui: Ports: the core for the whole system is Doom's or Cave Story's, not one of the list"
 P=$W/ports
 mkdir -p "$P/data/roms/doom" "$P/data/rsos" "$P/usr/share/rsos/cores"
