@@ -50,6 +50,7 @@ struct audio_stats {
 	uint64_t frames_written;
 	uint64_t frames_dropped;   /* no room in the buffer */
 	unsigned underruns;
+	uint64_t refilled;         /* silence written after underruns */
 	unsigned opens;
 };
 
@@ -99,8 +100,8 @@ bool audio_is_bluetooth(void);
 bool audio_lost(void);
 void audio_keepalive(void);
 
-/* Adds silence (e.g. to reach a target fill). */
-void audio_write_silence(int frames);
+/* Adds silence (e.g. to reach a target fill). Returns the frames written. */
+int audio_write_silence(int frames);
 
 void audio_get_stats(struct audio_stats *st);
 

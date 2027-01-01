@@ -19,6 +19,8 @@ void pacing_setup(struct pacing *p, double core_fps, double core_rate, double di
 	p->max_delta = 0.005;
 	p->tolerance = tolerance > 0 ? tolerance : 0.01;
 	p->target_fill = 0.5;
+	p->behind = 0;
+	pacing_vsync_reset(p);
 
 	if (!have_display && !have_audio)
 		p->mode = PACE_FREE;
@@ -58,6 +60,41 @@ int64_t pacing_audio_wait_us(const struct pacing *p, int queued, int target)
 	if (queued <= target)
 		return 0;
 	return (int64_t)((double)(queued - target) * 1e6 / p->out_rate);
+}
+
+int pacing_audio_target(struct pacing *p, int buffer, int refilled)
+{
+	int run = (int)(p->out_rate / p->core_fps) + 1, half = buffer / 2, max = buffer - half - run, target;
+
+	if (refilled > 0)
+		p->behind = refilled < max - p->behind ? p->behind + refilled : max;
+	if (p->behind > max)
+		p->behind = max;
+	if (p->behind < 0)
+		p->behind = 0;
+	target = half + p->behind;
+	p->behind -= p->behind < run / 100 + 1 ? p->behind : run / 100 + 1;
+	return target;
+}
+
+void pacing_vsync_reset(struct pacing *p)
+{
+	p->vblank_on = false;
+	p->vblank_due = 0;
+}
+
+unsigned pacing_vsync_wait(struct pacing *p, uint32_t now, bool full)
+{
+	uint32_t due = p->vblank_on ? p->vblank_due + 1 : now;
+	int32_t ahead = (int32_t)(due - now);
+
+	if (ahead > 1 || (full && ahead < 1))    /* > 1: the count went back (another CRTC) */
+		due = now + 1;
+	else if (ahead < -PACE_MAX_LATE)
+		due = now;
+	p->vblank_on = true;
+	p->vblank_due = due;
+	return due == now + 1 ? 1 : 0;
 }
 
 const char *pacing_mode_name(enum pace_mode m)

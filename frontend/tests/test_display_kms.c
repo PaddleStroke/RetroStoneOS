@@ -919,6 +919,33 @@ static void test_first_boot_sequence(void)
 	}
 }
 
+/*
+ * 10. Audio-clock pacing skips a frame when the screen is busy. A flip that
+ * completed while the core ran is seen by that question itself, before
+ * anyone calls display_handle_events(): without this every other frame of a
+ * game with long frames was thrown away.
+ */
+static void test_flip_done_unread(void)
+{
+	static uint32_t px[320 * 240];
+
+	printf("a flip done while the core ran\n");
+	CHECK(mock_open(true, false) == 0, "open");
+	CHECK(display_set_game_surface(320, 240, DRM_FORMAT_XRGB8888, 0) != NULL, "surface");
+	present_red();
+	for (int i = 0; i < 5; i++) {
+		CHECK(display_begin_frame(0) >= 0, "frame %d: a buffer is free", i);
+		CHECK(display_present_frame(px, 320, 240, 320 * 4) == 0 && K.flip_pending, "frame %d: queued", i);
+	}
+	CHECK(!display_flip_pending() && !K.flip_pending, "the last flip is done");
+	K.no_vblank = true;
+	CHECK(display_present_frame(px, 320, 240, 320 * 4) == 0, "one more frame");
+	CHECK(display_flip_pending() && display_begin_frame(0) == -ETIMEDOUT, "a flip still in flight: busy, no wait");
+	K.no_vblank = false;
+	complete_flip();
+	display_shutdown();
+}
+
 int main(void)
 {
 	const char *tmp = getenv("TMPDIR");
@@ -938,6 +965,7 @@ int main(void)
 	test_panel_picture();
 	test_composite();
 	test_first_boot_sequence();
+	test_flip_done_unread();
 	{
 		char cmd[400];
 

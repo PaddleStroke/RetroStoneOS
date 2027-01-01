@@ -134,7 +134,9 @@ struct host {
 
 	/* Pacing. */
 	struct pacing pace;
+	uint64_t refill_seen;      /* audio_stats.refilled at the last run */
 	int64_t next_frame_us;
+	int64_t vsync_end_us;      /* PACE_VSYNC: when the last run's wait ended */
 
 	/* Run state. */
 	volatile sig_atomic_t quit_sig;

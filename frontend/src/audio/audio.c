@@ -304,7 +304,7 @@ static void recover(int err)
 		snd_pcm_prepare(A.pcm);
 	}
 	/* Refill to half the buffer so we do not sit at the edge. */
-	audio_write_silence((int)A.buffer / 2);
+	A.st.refilled += (uint64_t)audio_write_silence((int)A.buffer / 2);
 	A.fade_in = FADE_IN_FRAMES;
 }
 
@@ -337,12 +337,13 @@ static int write_raw(const int16_t *frames, int n)
 	return done;
 }
 
-void audio_write_silence(int frames)
+int audio_write_silence(int frames)
 {
 	static const int16_t zero[512 * 2];
+	int done = 0;
 
 	if (!A.pcm)
-		return;
+		return 0;
 	while (frames > 0) {
 		int n = frames > 512 ? 512 : frames;
 		snd_pcm_sframes_t w = snd_pcm_writei(A.pcm, zero, (snd_pcm_uframes_t)n);
@@ -356,7 +357,9 @@ void audio_write_silence(int frames)
 		if (w <= 0)
 			break;
 		frames -= (int)w;
+		done += (int)w;
 	}
+	return done;
 }
 
 int audio_write(const int16_t *frames, int n)

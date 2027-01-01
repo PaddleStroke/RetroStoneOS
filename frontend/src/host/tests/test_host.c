@@ -186,6 +186,136 @@ static void test_policy(void)
 }
 
 /*
+ * Vsync mode: a core that gives a new frame every `every` runs, each of them
+ * cost_new ms, the others cost_dup ms, on a 60 Hz screen, as the host does
+ * it: a new frame waits for the previous flip, then pacing_vsync_wait().
+ * Returns the runs per vblank (1 = full speed).
+ */
+static double vsync_sim(int every, double cost_new, double cost_dup, double stall_ms, int *max_burst)
+{
+	const double T = 1000.0 / 60;
+	struct pacing p;
+	double t = 0, flip = 0, start = 0;      /* ms; flip: when the last one is done */
+	int runs = 6000, burst = 0;
+	long last = 0;
+
+	*max_burst = 0;
+	pacing_setup(&p, 60, 48000, 60, 48000, true, true, 0.01);
+	for (int i = 0; i < runs; i++) {
+		unsigned n;
+
+		if (i == 100)
+			start = t;
+		if (i == 3000)
+			t += stall_ms;
+		t += i % every ? cost_dup : cost_new;
+		if (i % every == 0) {
+			if (t < flip)
+				t = flip;
+			flip = (floor(t / T + 1e-9) + 1) * T;
+		}
+		n = pacing_vsync_wait(&p, (uint32_t)floor(t / T + 1e-9), false);
+		if (n)
+			t = (floor(t / T + 1e-9) + n) * T;
+		/* runs that ended within one vblank */
+		if ((long)floor(t / T + 1e-9) == last) {
+			burst++;
+		} else {
+			burst = 1;
+			last = (long)floor(t / T + 1e-9);
+		}
+		if (i > 100 && burst > *max_burst)
+			*max_burst = burst;
+	}
+	return (runs - 100) / ((t - start) / T);
+}
+
+/*
+ * Audio clock: a core that needs cost ms per run, the buffer of audio.c
+ * (64 ms; an underrun refills half of it with silence), the host's wait
+ * before each run. Returns the speed (1 = full).
+ */
+static double audio_sim(double cost, double slow_ms, int slow_runs, int *over, int *end_queue)
+{
+	const int buffer = 3072, frame = 800;
+	struct pacing p;
+	double t = 0, q = buffer / 2.0, start = 0;
+	int runs = 6000, refilled = 0;
+
+	*over = 0;
+	pacing_setup(&p, 60, 48000, 78.571, 48000, true, true, 0.01);
+	for (int i = 0; i < runs; i++) {
+		int target = pacing_audio_target(&p, buffer, refilled);
+		double w = (double)pacing_audio_wait_us(&p, (int)q, target) / 1000;
+		double c = i >= 1000 && i < 1000 + slow_runs ? slow_ms : cost;
+
+		refilled = 0;
+		if (i == 100)
+			start = t;
+		t += w + c;
+		q -= (w + c) * 48;
+		if (q < 0) {
+			q = buffer / 2.0;
+			refilled = buffer / 2;
+		}
+		q += frame;
+		if (q > buffer) {
+			q = buffer;
+			++*over;
+		}
+	}
+	*end_queue = (int)q;
+	return (runs - 100) * (1000.0 / 60) / (t - start);
+}
+
+static void test_late_runs(void)
+{
+	double v;
+	int b, q;
+
+	printf("late runs and runs without a new frame\n");
+	v = vsync_sim(1, 5, 0, 0, &b);
+	CHECK(fabs(v - 1) < 0.001 && b == 1, "vsync, 60 fps, 5 ms: %.3f runs per vblank", v);
+	v = vsync_sim(2, 5, 5, 0, &b);
+	CHECK(fabs(v - 1) < 0.001 && b == 1, "vsync, 30 fps, 5 + 5 ms: %.3f (not twice the speed)", v);
+	v = vsync_sim(3, 5, 1, 0, &b);
+	CHECK(fabs(v - 1) < 0.001 && b == 1, "vsync, 20 fps, 5 + 1 + 1 ms: %.3f", v);
+	v = vsync_sim(2, 24, 8, 0, &b);
+	CHECK(fabs(v - 1) < 0.001, "vsync, 30 fps, 24 + 8 ms: %.3f", v);
+	v = vsync_sim(2, 26, 10, 0, &b);
+	CHECK(v > 0.9 && v < 0.93, "vsync, 30 fps, 26 + 10 ms: %.3f (36 ms of work in 33.3: 0.926, not 0.667)", v);
+	v = vsync_sim(1, 5, 0, 500, &b);
+	CHECK(b <= PACE_MAX_LATE + 1, "vsync, a stall of 500 ms: at most %d runs in one vblank after it", b);
+
+	{
+		struct pacing p;
+
+		pacing_setup(&p, 60, 48000, 60, 48000, true, true, 0.01);
+		pacing_vsync_wait(&p, 100, false);      /* due 101, 102 */
+		CHECK(pacing_vsync_wait(&p, 102, false) == 0 && pacing_vsync_wait(&p, 102, true) == 1 &&
+		      pacing_vsync_wait(&p, 103, false) == 1,
+		      "vsync, late but the sound buffer is full: waits, and the debt is gone");
+		CHECK(pacing_vsync_wait(&p, 5, false) == 1 && pacing_vsync_wait(&p, 6, false) == 1,
+		      "vsync, the count went back (another CRTC): one vblank per run");
+	}
+
+	v = audio_sim(12, 0, 0, &b, &q);
+	CHECK(fabs(v - 1) < 0.001 && !b, "audio clock, 12 ms: speed %.3f", v);
+	v = audio_sim(20, 0, 0, &b, &q);
+	CHECK(v > 0.81 && v < 0.84 && !b, "audio clock, 20 ms: speed %.3f (16.7 / 20 = 0.833: a slow core never waits)", v);
+	v = audio_sim(12, 25, 60, &b, &q);
+	CHECK(!b && q <= 1536 + 800, "audio clock, 1 s too slow, then 12 ms: overflows %d, %d frames queued at the end "
+	      "(back to the normal latency)", b, q);
+	{
+		struct pacing p;
+
+		pacing_setup(&p, 60, 48000, 0, 48000, false, true, 0.01);
+		CHECK(pacing_audio_target(&p, 1024, 512) == 512 && pacing_audio_target(&p, 1024, 512) == 512,
+		      "audio clock, a buffer with no room for more: half of it");
+	}
+}
+
+/*
  * DRC simulation: vsync-locked loop at disp_hz (one retro_run per vblank),
  * the core produces core_rate / core_fps frames per run, the real resampler
  * converts them with pacing_ratio(fill), and a model DAC drains the buffer
@@ -1384,6 +1514,7 @@ int main(void)
 #endif
 	test_resampler();
 	test_policy();
+	test_late_runs();
 	test_drc();
 	test_playtime();
 	test_sram_bak_retry();

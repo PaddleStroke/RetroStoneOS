@@ -274,7 +274,8 @@ void host_video_invalidate(void)
 	surf_fmt = 0;
 }
 
-static void wait_vblank(void)
+/* The vblank count of the game's CRTC, n vblanks from now (0: at once). */
+static int vblank_count(unsigned n, uint32_t *count)
 {
 	const struct display_output_info *o = display_output();
 	drmVBlank vbl;
@@ -286,13 +287,55 @@ static void wait_vblank(void)
 		vbl.request.type |= DRM_VBLANK_SECONDARY;
 	else if (crtc > 1)
 		vbl.request.type |= (crtc << DRM_VBLANK_HIGH_CRTC_SHIFT) & DRM_VBLANK_HIGH_CRTC_MASK;
-	vbl.request.sequence = 1;
-	if (drmWaitVBlank(display_get_drm_fd(), &vbl) != 0) {
-		struct timespec ts = { 0, (long)(1e9 / (H.pace.disp_hz > 1 ? H.pace.disp_hz : 60)) };
+	vbl.request.sequence = n;
+	if (drmWaitVBlank(display_get_drm_fd(), &vbl) != 0)
+		return -1;
+	*count = vbl.reply.sequence;
+	return 0;
+}
 
-		nanosleep(&ts, NULL);
+/*
+ * Vsync mode, after each retro_run() (the last one of a fast-forwarded
+ * frame): one run per vblank, whether the run presented a frame or not. A
+ * presented frame has usually waited in display_present_*() already; what
+ * remains is the run without a new frame, and the frame right after one.
+ * No count (the screen is gone or off): one run per period by the clock; a
+ * presented frame may not have waited for anything then.
+ */
+static void vsync_wait(void)
+{
+	int64_t t0 = hnow_us();
+	uint32_t now;
+	unsigned n;
+
+	if (vblank_count(0, &now) < 0) {
+		int64_t period = (int64_t)(1e6 / (H.pace.disp_hz > 1 ? H.pace.disp_hz : 60));
+		int64_t left = H.vsync_end_us + period - t0;
+
+		if (left > 0 && left <= period) {
+			struct timespec ts = { 0, (long)left * 1000 };
+
+			nanosleep(&ts, NULL);
+		}
+		pacing_vsync_reset(&H.pace);
+	} else {
+		bool full = false;
+
+		if (audio_is_open()) {
+			int in;
+
+			core_audio_lock();
+			in = H.ain_n;
+			core_audio_unlock();
+			full = in && audio_queued() + (int)(in * H.pace.base_ratio) > audio_buffer_frames();
+		}
+		n = pacing_vsync_wait(&H.pace, now, full);
+		if (n && vblank_count(n, &now) < 0)
+			pacing_vsync_reset(&H.pace);
 	}
+	H.vsync_end_us = hnow_us();
 	display_handle_events();
+	present_wait_us += hnow_us() - t0;
 }
 
 static void present(const void *data, unsigned w, unsigned h, size_t pitch)
@@ -382,14 +425,8 @@ void host_video_refresh(const void *data, unsigned w, unsigned h, size_t pitch)
 		H.hw_capture = false;
 	}
 	if (!data) {
-		/* Dupe: nothing changed. In vsync mode still wait one refresh. */
+		/* Dupe: nothing changed (vsync mode: vsync_wait() keeps the pace). */
 		H.frames_duped++;
-		if (H.display_ok && H.pace.mode == PACE_VSYNC && !H.skip_video) {
-			int64_t t0 = hnow_us();
-
-			wait_vblank();
-			present_wait_us += hnow_us() - t0;
-		}
 		return;
 	}
 	if (!H.hw_requested && !H.skip_video)
@@ -1290,10 +1327,18 @@ static void wait_us(int64_t us)
 
 static void pace_wait(void)
 {
+	struct audio_stats st;
+	int refilled;
+
+	audio_get_stats(&st);
+	refilled = (int)(st.refilled - H.refill_seen);
+	H.refill_seen = st.refilled;
+	if (refilled)
+		pacing_vsync_reset(&H.pace);   /* the silence made up for the late runs */
 	switch (H.pace.mode) {
 	case PACE_AUDIO:
 		if (audio_is_open()) {
-			int target = audio_buffer_frames() / 2;
+			int target = pacing_audio_target(&H.pace, audio_buffer_frames(), refilled);
 
 			for (int i = 0; i < 4; i++) {
 				int64_t w = pacing_audio_wait_us(&H.pace, audio_queued(), target);
@@ -1671,6 +1716,8 @@ static void run_one(void)
 			H.frame_time.callback(d);
 		}
 		H.core.run();
+		if (H.pace.mode == PACE_VSYNC && H.display_ok && !H.skip_video)
+			vsync_wait();
 		audio_process();
 	}
 	H.skip_video = false;
