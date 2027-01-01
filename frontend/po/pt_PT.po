@@ -1245,6 +1245,45 @@ msgstr "Desligar o ecrã após"
 msgid "Battery gauge"
 msgstr "Medidor de bateria"
 
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Mais rápida (+5%)"
+
+msgid "Fastest (+10 %)"
+msgstr "A mais rápida (+10%)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "O próximo arranque experimenta a velocidade mais alta do CPU, e um teste rápido verifica-a. Mantém-se desde que a consola seja sempre desligada normalmente. Se a consola bloquear, mantém premido o botão de ligar para a desligar: depois volta sozinha à velocidade normal."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "ACEITO O RISCO"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "Por tua conta e risco. Isto faz o processador funcionar acima dos limites definidos pelo seu fabricante. Pode danificar a consola de forma lenta e permanente, mesmo que tudo pareça funcionar."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "Última tentativa de memória rápida falhou"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Última tentativa de CPU rápido falhou"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "Frequência atual do CPU"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "até %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "Velocidade do CPU"
+
 #, c-format
 msgid "Time zone: %s"
 msgstr "Fuso horário: %s"

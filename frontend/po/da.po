@@ -1245,6 +1245,45 @@ msgstr "Sluk skærmen efter"
 msgid "Battery gauge"
 msgstr "Batterimåler"
 
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Hurtigere (+5 %)"
+
+msgid "Fastest (+10 %)"
+msgstr "Hurtigst (+10 %)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "Ved næste start prøves den højere CPU-hastighed, og en kort test kontrollerer den. Den beholdes, så længe konsollen slukkes normalt. Hvis konsollen fryser, så hold tænd-knappen nede for at slukke den: derefter går den selv tilbage til normal hastighed."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "JEG ACCEPTERER RISIKOEN"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "På eget ansvar. Processoren kører over de grænser, som dens producent har fastsat. Det kan langsomt give konsollen permanente skader, selvom alt ser ud til at virke."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "Sidste forsøg med hurtigere RAM fejlede"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Sidste forsøg med hurtigere CPU fejlede"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "CPU-frekvens nu"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "op til %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "CPU-hastighed"
+
 #, c-format
 msgid "Time zone: %s"
 msgstr "Tidszone: %s"

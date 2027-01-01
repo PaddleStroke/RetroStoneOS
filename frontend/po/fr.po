@@ -3029,8 +3029,8 @@ msgid "Performance"
 msgstr "Performances"
 
 #. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
-msgid "Last faster try failed"
-msgstr "Dernier essai plus rapide raté"
+msgid "Last faster memory try failed"
+msgstr "Dernier essai mémoire rapide raté"
 
 #. TRANSLATORS: value: the console went back to the normal memory speed
 msgid "normal speed"
@@ -3042,6 +3042,41 @@ msgstr "Fréquence mémoire actuelle"
 #. TRANSLATORS: Settings > Power: the DRAM clock
 msgid "Memory speed"
 msgstr "Vitesse de la mémoire"
+
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Plus rapide (+5 %)"
+
+msgid "Fastest (+10 %)"
+msgstr "La plus rapide (+10 %)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "Le prochain démarrage essaie la vitesse plus rapide du processeur, et un test rapide la vérifie. Elle est gardée tant que tu éteins la console normalement. Si la console se bloque, maintiens le bouton marche pour l’éteindre : elle repart ensuite d’elle-même à la vitesse normale."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "J’ACCEPTE LE RISQUE"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "À tes risques et périls. Le processeur tournera au-delà des limites fixées par son fabricant. Cela peut endommager la console lentement et de façon irréversible, même si tout semble fonctionner."
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Dernier essai processeur rapide raté"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "Fréquence processeur actuelle"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "jusqu’à %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "Vitesse du processeur"
 
 #. TRANSLATORS: Rename this game: the characters a file name cannot have on the card
 msgid "A game name cannot start with a dot or contain / \\ : * ? \" < > |"

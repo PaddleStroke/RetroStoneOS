@@ -1242,6 +1242,45 @@ msgstr "画面を消すまで"
 msgid "Battery gauge"
 msgstr "バッテリー残量の測り方"
 
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "高速（+5%）"
+
+msgid "Fastest (+10 %)"
+msgstr "最高速（+10%）"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "次に起動したとき、CPUを速くして短いテストで確認します。いつも普通に電源を切っていれば、この速度が続きます。画面が固まったら、電源ボタンを長押しして電源を切ってください。次の起動では自動で通常の速度に戻ります。"
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "リスクを受け入れる"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "自己責任で使ってください。CPUのメーカーが定めた上限を超えて、CPUを動かします。すべて正常に動いているように見えても、本体に少しずつ、元に戻らない損傷を与えるおそれがあります。"
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "前回のメモリ高速化は失敗"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "前回のCPU高速化は失敗"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "現在のCPUクロック"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "最大%d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "CPUの速度"
+
 #, c-format
 msgid "Time zone: %s"
 msgstr "タイムゾーン：%s"

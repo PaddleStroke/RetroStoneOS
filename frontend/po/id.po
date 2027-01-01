@@ -1242,6 +1242,45 @@ msgstr "Matikan layar setelah"
 msgid "Battery gauge"
 msgstr "Pengukur baterai"
 
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Lebih cepat (+5%)"
+
+msgid "Fastest (+10 %)"
+msgstr "Paling cepat (+10%)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "Saat mulai berikutnya, kecepatan CPU yang lebih tinggi dicoba dan diperiksa dengan tes singkat. Kecepatan ini tetap dipakai selama konsol selalu dimatikan secara normal. Jika konsol macet, tahan tombol power untuk mematikannya: setelah itu konsol kembali sendiri ke kecepatan normal."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "SAYA TERIMA RISIKONYA"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "Risiko ditanggung sendiri. Prosesor akan berjalan di atas batas yang ditetapkan pembuatnya. Ini dapat merusak konsol secara perlahan dan permanen, meskipun semuanya tampak berfungsi."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "Percobaan memori cepat terakhir gagal"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Percobaan CPU cepat terakhir gagal"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "Frekuensi CPU sekarang"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "hingga %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "Kecepatan CPU"
+
 #, c-format
 msgid "Time zone: %s"
 msgstr "Zona waktu: %s"

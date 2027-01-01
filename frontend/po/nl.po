@@ -1245,6 +1245,45 @@ msgstr "Scherm uit na"
 msgid "Battery gauge"
 msgstr "Batterijmeter"
 
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Sneller (+5%)"
+
+msgid "Fastest (+10 %)"
+msgstr "Snelst (+10%)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "Bij de volgende start wordt de hogere CPU-snelheid geprobeerd en met een korte test gecontroleerd. Die blijft ingesteld zolang de console normaal wordt uitgezet. Loopt de console vast, houd dan de aan-knop ingedrukt om hem uit te zetten: daarna gaat hij vanzelf terug naar de normale snelheid."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "IK ACCEPTEER HET RISICO"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "Op eigen risico. De processor werkt dan boven de grenzen die de fabrikant ervan heeft vastgesteld. Dit kan de console langzaam en blijvend beschadigen, ook als alles lijkt te werken."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "Laatste poging sneller geheugen mislukt"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Laatste poging snellere CPU mislukt"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "CPU-frequentie nu"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "tot %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "CPU-snelheid"
+
 #, c-format
 msgid "Time zone: %s"
 msgstr "Tijdzone: %s"
