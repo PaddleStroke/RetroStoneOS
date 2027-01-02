@@ -1,4 +1,6 @@
 * text=auto eol=lf
+# Changes a file with Windows line ends, so the patch has to keep them
+buildroot-external/package/libretro-fbneo/0001-*.patch -text
 *.png binary
 *.brd binary
 *.sch binary
