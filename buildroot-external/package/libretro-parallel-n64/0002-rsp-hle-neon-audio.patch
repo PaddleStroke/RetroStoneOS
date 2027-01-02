@@ -1,0 +1,942 @@
+From: 8BCraft <pierrelouis.boyer@gmail.com>
+Subject: [PATCH] rsp-hle: NEON versions of the audio commands' inner loops
+
+The sound of a game is mixed by the emulated RSP. rsp-hle does it sample by
+sample in C, which is about a quarter of the core's own work on a Cortex-A7.
+These loops do four to eight samples at a time and give the same values:
+resampling, ADPCM, the envelope mixers, the plain mixers, interleaving and
+the copies. Where vectors could give something else (buffers that overlap by
+less than a vector, addresses that wrap inside DMEM), the C loop still runs.
+
+sample_scale: -32768 * -32768 overflowed 32 bits in C. It is now 32767, as
+the RSP gives it and as the NEON version does.
+
+Not sent upstream.
+
+---
+--- a/mupen64plus-rsp-hle/src/alist.c
++++ b/mupen64plus-rsp-hle/src/alist.c
+@@ -103,7 +103,7 @@
+  * for bit-exact output. */
+ static int16_t alist_envmix_premix(int16_t src, int16_t phase)
+ {
+-    return clamp_s16((((int32_t)src * phase) * 2 + 0x8000) >> 16);
++    return clamp_s16((int32_t)(((int64_t)src * phase * 2 + 0x8000) >> 16));
+ }
+ 
+ static int16_t ramp_step(struct ramp_t* ramp)
+@@ -125,6 +125,8 @@
+     return (int16_t)(ramp->value >> 16);
+ }
+ 
++#include "alist_neon.h"
++
+ /* global functions */
+ void alist_process(struct hle_t* hle, const acmd_callback_t abi[], unsigned int abi_size)
+ {
+@@ -175,6 +177,11 @@
+ 
+ void alist_clear(struct hle_t* hle, uint16_t dmem, uint16_t count)
+ {
++    if (((dmem | count) & 3) == 0 && (dmem & 0xfff) + count <= 0x1000) {
++        memset(hle->alist_buffer + (dmem & 0xfff), 0, count);
++        return;
++    }
++
+     while(count != 0) {
+         *alist_u8(hle, dmem++) = 0;
+         --count;
+@@ -220,6 +227,14 @@
+     address &= ~7;
+     count = align(count, 8);
+ 
++    if ((dmem & 0xff8) + count <= 0x1000) {
++        if (to_dram)
++            memcpy(hle->dram + address, hle->alist_buffer + (dmem & 0xff8), count);
++        else
++            memcpy(hle->alist_buffer + (dmem & 0xff8), hle->dram + address, count);
++        return;
++    }
++
+     for (i = 0; i < count; i += 8) {
+         uint8_t* const sp  = hle->alist_buffer + ((dmem + i) & 0xff8);
+         uint8_t* const ram = hle->dram + address + i;
+@@ -243,6 +258,16 @@
+ 
+ void alist_move(struct hle_t* hle, uint16_t dmemo, uint16_t dmemi, uint16_t count)
+ {
++    const unsigned o = dmemo & 0xfff, i = dmemi & 0xfff;
++
++    /* whole words; not for an output that runs into its own input, which
++     * repeats it */
++    if (((dmemo | dmemi | count) & 3) == 0 && o + count <= 0x1000 && i + count <= 0x1000
++            && (o <= i || o >= i + count)) {
++        memmove(hle->alist_buffer + o, hle->alist_buffer + i, count);
++        return;
++    }
++
+     while (count != 0) {
+         *alist_u8(hle, dmemo++) = *alist_u8(hle, dmemi++);
+         --count;
+@@ -253,6 +278,18 @@
+ {
+     /* eight output samples per iteration, counter tested after */
+     count = (uint16_t)((count + 7) & ~7);
++#ifdef ALIST_NEON
++    if (((dmemo | dmemi) & 3) == 0
++            && (dmemo & 0xfff) + 2u*count <= 0x1000 && (dmemi & 0xfff) + 4u*count <= 0x1000
++            && ((dmemo & 0xfff) <= (dmemi & 0xfff) || (dmemo & 0xfff) >= (dmemi & 0xfff) + 4u*count)) {
++        int16_t* out      = (int16_t*)(hle->alist_buffer + (dmemo & 0xfff));
++        const int16_t* in = (const int16_t*)(hle->alist_buffer + (dmemi & 0xfff));
++
++        for (; count != 0; count -= 8, in += 16, out += 8)
++            vst1q_s16(out, vrev32q_s16(vld2q_s16(in).val[1]));
++        return;
++    }
++#endif
+     while (count != 0) {
+         *alist_s16(hle, dmemo) = *alist_s16(hle, dmemi);
+         dmemo += 2;
+@@ -310,6 +347,20 @@
+ 
+     count >>= 2;
+ 
++#ifdef ALIST_NEON
++    while (count >= 4
++            && (o & 0xffe) <= 0x1000 - 32 && (l & 0xffe) <= 0x1000 - 16 && (r & 0xffe) <= 0x1000 - 16
++            && neon_disjoint(o & 0xffe, 32, l & 0xffe, 16) && neon_disjoint(o & 0xffe, 32, r & 0xffe, 16)) {
++        int16x8x2_t lr;
++
++        lr.val[1] = vrev32q_s16(vld1q_s16((const int16_t*)(hle->alist_buffer + (l & 0xffe))));
++        lr.val[0] = vrev32q_s16(vld1q_s16((const int16_t*)(hle->alist_buffer + (r & 0xffe))));
++        vst2q_s16((int16_t*)(hle->alist_buffer + (o & 0xffe)), lr);
++        o += 32; l += 16; r += 16;
++        count -= 4;
++    }
++#endif
++
+     while(count != 0) {
+         uint16_t l1 = ALIST_W(l); l += 2;
+         uint16_t l2 = ALIST_W(l); l += 2;
+@@ -700,6 +751,89 @@
+         p_wr += wstep;
+     }
+ 
++#ifdef ALIST_NEON
++    /* The same loop on whole vectors.  The volumes are one 32-bit number per
++     * lane and each advance is (volume * rate) >> 16, saturated to 32 bits.
++     * The flags that vge and vcl read are clear here (vsub, vge and vcl
++     * clear them), which makes them a signed maximum and an unsigned
++     * minimum. */
++    {
++        unsigned bytes = (remaining > 0) ? align((unsigned)remaining, 0x10) : 0x10;
++        uint16_t all = p_in | p_dl | p_dr | (aux ? (p_wl | p_wr) : 0);
++
++        if ((all & 3) == 0
++                && (p_in & 0xfff) + bytes <= 0x1000
++                && (p_dl & 0xfff) + bytes <= 0x1000 && (p_dr & 0xfff) + bytes <= 0x1000
++                && (!aux || ((p_wl & 0xfff) + bytes <= 0x1000 && (p_wr & 0xfff) + bytes <= 0x1000))) {
++            const int16_t* in = (const int16_t*)(hle->alist_buffer + (p_in & 0xfff));
++            int16_t* dl   = (int16_t*)(hle->alist_buffer + (p_dl & 0xfff));
++            int16_t* dr   = (int16_t*)(hle->alist_buffer + (p_dr & 0xfff));
++            int16_t* wl   = (int16_t*)(hle->alist_buffer + (p_wl & 0xfff));
++            int16_t* wr   = (int16_t*)(hle->alist_buffer + (p_wr & 0xfff));
++            int16_t* slab = (int16_t*)(hle->alist_buffer + ALIST_AUDIO_STATE_SLAB);
++            const int32_t rate_l = (int32_t)(((uint32_t)(uint16_t)v24[1] << 16) | (uint16_t)v24[2]);
++            const int32_t rate_r = (int32_t)(((uint32_t)(uint16_t)v24[4] << 16) | (uint16_t)v24[5]);
++            const int16_t dry_gain = v24[6], wet_gain = v24[7];
++            int16x8_t lhi = vrev32q_s16(vld1q_s16(v20)), llo = vrev32q_s16(vld1q_s16(v21));
++            int16x8_t rhi = vrev32q_s16(vld1q_s16(v18)), rlo = vrev32q_s16(vld1q_s16(v19));
++            struct neon_lanes vol_l, vol_r;
++
++            neon_lanes_set(&vol_l, lhi, llo);
++            neon_lanes_scale(&vol_l, rate_l);
++            lhi = neon_lanes_high(&vol_l);
++            llo = neon_lanes_low(&vol_l);
++
++            for (;;) {
++                int16x8_t x = vld1q_s16(in), d, w = vdupq_n_s16(0), w2 = w;
++
++                lhi = neon_limit(lhi, v24[0], rate_hi_l > 0);
++                neon_lanes_set(&vol_r, rhi, rlo);
++                neon_lanes_scale(&vol_r, rate_r);
++                rhi = neon_lanes_high(&vol_r);
++                rlo = neon_lanes_low(&vol_r);
++
++                d = vld1q_s16(dl);
++                if (aux)
++                    w = vld1q_s16(wl);
++                d = neon_mix(d, x, neon_vmulf(lhi, dry_gain));
++                if (aux)
++                    w = neon_mix(w, x, neon_vmulf(lhi, wet_gain));
++
++                /* the right buffers are read before the left ones are stored */
++                {
++                    int16x8_t d2 = vld1q_s16(dr);
++
++                    if (aux)
++                        w2 = vld1q_s16(wr);
++                    vst1q_s16(dl, d);
++                    vst1q_s16(slab, lhi);
++                    vst1q_s16(slab + 8, llo);
++                    if (aux)
++                        vst1q_s16(wl, w);
++
++                    rhi = neon_limit(rhi, v24[3], rate_hi_r > 0);
++                    neon_lanes_set(&vol_l, lhi, llo);
++                    neon_lanes_scale(&vol_l, rate_l);
++                    lhi = neon_lanes_high(&vol_l);
++                    llo = neon_lanes_low(&vol_l);
++
++                    vst1q_s16(dr, neon_mix(d2, x, neon_vmulf(rhi, dry_gain)));
++                    if (aux)
++                        vst1q_s16(wr, neon_mix(w2, x, neon_vmulf(rhi, wet_gain)));
++                }
++                remaining -= 0x10;
++                if (remaining <= 0)
++                    break;
++                in += 8; dl += 8; dr += 8; wl += 8; wr += 8;
++            }
++
++            /* what the code below stores */
++            vst1q_s16(v18, vrev32q_s16(rhi));
++            vst1q_s16(v19, vrev32q_s16(rlo));
++            goto stored;
++        }
++    }
++#endif
+     /* ---- 0x1cf0: left advance (entered by both paths) ---- */
+     ev_vmudl(v23, v21, v24, 2);
+     ev_vmadm(v23, v20, v24, 2);
+@@ -777,6 +911,9 @@
+         p_wr += wstep; /* j delay slot */
+     }
+ 
++#ifdef ALIST_NEON
++stored:
++#endif
+     /* ---- 0x1dfc: rhi/rlo/params join lhi/llo in the slab, and the DMA
+      * writes the whole 0x50-byte slab image out.  rhi is this block's
+      * clamped value; rlo is this block's advanced low half. ---- */
+@@ -968,7 +1105,35 @@
+     }
+ 
+     count >>= 1;
+-    for (k = 0; k < count; ++k) {
++    k = 0;
++#ifdef ALIST_NEON
++    {
++        const int16_t* bufs[5];
++
++        bufs[0] = in; bufs[1] = dl; bufs[2] = dr; bufs[3] = wl; bufs[4] = wr;
++        if (neon_apart(bufs, aux ? 5 : 3))
++            for (; k + 8 <= count; k += 8) {
++                int16_t vols[2][8];
++                int16x8_t l_vol, r_vol, x;
++                unsigned j;
++
++                for (j = 0; j < 8; ++j) {
++                    vols[0][j ^ S] = ramp_step(&ramps[0]);
++                    vols[1][j ^ S] = ramp_step(&ramps[1]);
++                }
++                l_vol = vld1q_s16(vols[0]);
++                r_vol = vld1q_s16(vols[1]);
++                x     = vld1q_s16(in + k);
++                neon_mix_to(dl + k, x, neon_vmulf(l_vol, dry));
++                neon_mix_to(dr + k, x, neon_vmulf(r_vol, dry));
++                if (aux) {
++                    neon_mix_to(wl + k, x, neon_vmulf(l_vol, wet));
++                    neon_mix_to(wr + k, x, neon_vmulf(r_vol, wet));
++                }
++            }
++    }
++#endif
++    for (; k < count; ++k) {
+         int16_t  gains[4];
+         int16_t* buffers[4];
+         int16_t l_vol = ramp_step(&ramps[0]);
+@@ -1094,7 +1259,39 @@
+         wet    = save_buffer[39];
+     }
+ 
+-    for (m = 0; m < blocks; ++m) {
++    m = 0;
++#ifdef ALIST_NEON
++    {
++        const int16_t* bufs[5];
++
++        bufs[0] = in; bufs[1] = dl; bufs[2] = dr; bufs[3] = wl; bufs[4] = wr;
++        if (neon_apart(bufs, aux ? 5 : 3)) {
++            struct neon_lanes l = neon_lanes_load(lane[0]);
++            struct neon_lanes r = neon_lanes_load(lane[1]);
++
++            for (; m < blocks; ++m) {
++                int16x8_t l_vol, r_vol, x;
++
++                if (!init || m != 0) {
++                    neon_lanes_add(&l, rt[0]);
++                    neon_lanes_add(&r, rt[1]);
++                }
++                l_vol = neon_lanes_clamp(&l, tgt[0], (rt[0] >> 16) > 0);
++                r_vol = neon_lanes_clamp(&r, tgt[1], (rt[1] >> 16) > 0);
++                x     = vld1q_s16(in + m*8);
++                neon_mix_to(dl + m*8, x, neon_vmulf(l_vol, dry));
++                neon_mix_to(dr + m*8, x, neon_vmulf(r_vol, dry));
++                if (aux) {
++                    neon_mix_to(wl + m*8, x, neon_vmulf(l_vol, wet));
++                    neon_mix_to(wr + m*8, x, neon_vmulf(r_vol, wet));
++                }
++            }
++            neon_lanes_store(lane[0], &l);
++            neon_lanes_store(lane[1], &r);
++        }
++    }
++#endif
++    for (; m < blocks; ++m) {
+         int c;
+         int16_t l_vol[8], r_vol[8];
+ 
+@@ -1281,7 +1478,53 @@
+         int16_t dry_mask = (dry & 1) ? -1 : 0;
+         int16_t wet_mask = (wet & 1) ? -1 : 0;
+ 
+-        for (m = 0; m < blocks; ++m) {
++        m = 0;
++#ifdef ALIST_NEON
++        {
++            const int16_t* bufs[5];
++
++            bufs[0] = in; bufs[1] = dl; bufs[2] = dr; bufs[3] = wl; bufs[4] = wr;
++            if (neon_apart(bufs, 5)) {
++                struct neon_lanes l = neon_lanes_load(lane[0]);
++                struct neon_lanes r = neon_lanes_load(lane[1]);
++
++                for (; m < blocks; ++m) {
++                    int16x8_t l_vol, r_vol, x, in_left, in_right;
++
++                    if (!init || m != 0) {
++                        neon_lanes_add(&l, rt[0]);
++                        neon_lanes_add(&r, rt[1]);
++                    }
++                    l_vol = neon_lanes_clamp(&l, tgt[0], (rt[0] >> 16) >= 0);
++                    r_vol = neon_lanes_clamp(&r, tgt[1], (rt[1] >> 16) >= 0);
++
++                    /* in the order of the C loop: a buffer may be another one */
++                    x = vld1q_s16(in + m*8);
++                    switch (input_mode) {
++                    case ALIST_ENVMIX_IN_VMULF:
++                        in_left  = neon_vmulf(x, (m == 0) ? dry_scale0 : dry_phase);
++                        in_right = neon_vmulf(x, (m == 0) ? wet_scale0 : wet_phase);
++                        break;
++                    case ALIST_ENVMIX_IN_VXOR:
++                        in_left  = veorq_s16(x, vdupq_n_s16(dry_mask));
++                        in_right = veorq_s16(x, vdupq_n_s16(wet_mask));
++                        break;
++                    default:
++                        in_left  = x;
++                        in_right = x;
++                        break;
++                    }
++                    neon_mix_to(dl + m*8, in_left,  neon_vmulf(l_vol, dry));
++                    neon_mix_to(dr + m*8, in_right, neon_vmulf(r_vol, dry));
++                    neon_mix_to(wl + m*8, in_left,  neon_vmulf(l_vol, wet));
++                    neon_mix_to(wr + m*8, in_right, neon_vmulf(r_vol, wet));
++                }
++                neon_lanes_store(lane[0], &l);
++                neon_lanes_store(lane[1], &r);
++            }
++        }
++#endif
++        for (; m < blocks; ++m) {
+             int c;
+             int16_t l_vol[8], r_vol[8];
+ 
+@@ -1413,6 +1656,42 @@
+          * runs a dry-only loop */
+         bool skip_wet = wet_bypass && (v[5] == 0);
+ 
++#ifdef ALIST_NEON
++        const int16_t* bufs[5];
++
++        bufs[0] = in; bufs[1] = dl; bufs[2] = dr; bufs[3] = wl; bufs[4] = wr;
++        if (neon_apart(bufs, skip_wet ? 3 : 5))
++            while (count != 0) {
++                for (half = 0; half < halves; ++half) {
++                    unsigned lane = (halves == 2) ? half : 0;
++                    int16x8_t s = vld1q_s16(in);
++                    int16x8_t l = veorq_s16(neon_scale_u16(s, v[0 + lane]), vdupq_n_s16(xors[0]));
++                    int16x8_t r = veorq_s16(neon_scale_u16(s, v[2 + lane]), vdupq_n_s16(xors[1]));
++
++                    vst1q_s16(dl, vqaddq_s16(vld1q_s16(dl), l));
++                    vst1q_s16(dr, vqaddq_s16(vld1q_s16(dr), r));
++                    if (!skip_wet) {
++                        l = veorq_s16(neon_scale_u16(l, v[4 + lane]), vdupq_n_s16(xors[2]));
++                        r = veorq_s16(neon_scale_u16(r, v[4 + lane]), vdupq_n_s16(xors[3]));
++                        vst1q_s16(wl, vqaddq_s16(vld1q_s16(wl), l));
++                        vst1q_s16(wr, vqaddq_s16(vld1q_s16(wr), r));
++                    }
++                    dl += 8; dr += 8; wl += 8; wr += 8; in += 8;
++                }
++
++                if (halves == 2) {
++                    for (i = 0; i < 6; ++i)
++                        v[i] = (uint16_t)(v[i] + 2 * env_steps[i >> 1]);
++                }
++                else {
++                    v[0] = (uint16_t)(v[0] + env_steps[0]);
++                    v[2] = (uint16_t)(v[2] + env_steps[1]);
++                    v[4] = (uint16_t)(v[4] + env_steps[2]);
++                }
++                count -= granule;
++            }
++#endif
++
+     while (count != 0) {
+         for (half = 0; half < halves; ++half) {
+             unsigned lane = (halves == 2) ? half : 0;
+@@ -1461,6 +1740,27 @@
+ 
+     count >>= 1;
+ 
++#ifdef ALIST_NEON
++    {
++        const unsigned first_o = o & 0xffe, first_i = i & 0xffe;
++        const unsigned n = count & ~7u;
++
++        if (n != 0 && first_o + 2*n <= 0x1000 && first_i + 2*n <= 0x1000
++                && (first_o == first_i || neon_disjoint(first_o, 2*n, first_i, 2*n))) {
++            int16_t* dst       = (int16_t*)(hle->alist_buffer + first_o);
++            const int16_t* src = (const int16_t*)(hle->alist_buffer + first_i);
++            const int16_t* end = dst + n;
++            const int16x8_t g  = vdupq_n_s16(gain);
++
++            for (; dst != end; dst += 8, src += 8)
++                neon_mix_to(dst, vld1q_s16(src), g);
++            o += 2*n;
++            i += 2*n;
++            count -= n;
++        }
++    }
++#endif
++
+     while(count != 0) {
+         sample_mix((int16_t*)(hle->alist_buffer + (o & 0xffe)),
+                    *(const int16_t*)(hle->alist_buffer + (i & 0xffe)),
+@@ -1612,6 +1912,9 @@
+     else
+         alist_resample_load(hle, address, ipos, &pitch_accu);
+ 
++#ifdef ALIST_NEON
++    neon_resample(hle, &ipos, &opos, &count, pitch, &pitch_accu, false);
++#endif
+     while (count != 0) {
+         const int16_t* lut = RESAMPLE_LUT + ((pitch_accu & 0xfc00) >> 8);
+ 
+@@ -1721,6 +2024,9 @@
+     pitch_accu = (uint16_t)*alist_s16(hle, slab + 0x8);
+     ipos = in >> 1;
+ 
++#ifdef ALIST_NEON
++    neon_resample(hle, &ipos, &opos, &count, pitch, &pitch_accu, false);
++#endif
+     while (count != 0) {
+         const int16_t* lut = RESAMPLE_LUT + ((pitch_accu & 0xfc00) >> 8);
+ 
+@@ -1838,6 +2144,9 @@
+ resample:
+     pitch_accu = (uint16_t)*alist_s16(hle, slab + 0x8);
+ 
++#ifdef ALIST_NEON
++    neon_resample(hle, &ipos, &opos, &count, pitch, &pitch_accu, false);
++#endif
+     while (count != 0) {
+         const int16_t* lut = RESAMPLE_LUT + ((pitch_accu & 0xfc00) >> 8);
+         int16_t hq_out;
+@@ -1923,6 +2232,9 @@
+ 
+     count >>= 1;
+ 
++#ifdef ALIST_NEON
++    neon_resample(hle, &ipos, &opos, &count, pitch, &pitch_accu, true);
++#endif
+     while (count != 0) {
+         int16_t win[8][4];
+         uint16_t p[8];
+@@ -2090,11 +2402,26 @@
+         unsigned char scale = (code & 0xf0) >> 4;
+         const int16_t* const cb_entry = codebook + ((code & 0xf) << 4);
+ 
++#ifdef ALIST_NEON
++        if (!two_bit_per_sample && neon_adpcm_residuals(hle, frame, dmemi, (scale < 12) ? 12 - scale : 0))
++            dmemi += 8;
++        else
++#endif
+         dmemi += predict_frame(hle, frame, dmemi, scale);
+ 
+         adpcm_compute_residuals(last_frame    , frame    , cb_entry, last_frame + 14, 8);
+         adpcm_compute_residuals(last_frame + 8, frame + 8, cb_entry, last_frame + 6 , 8);
+ 
++#ifdef ALIST_NEON
++        if ((dmemo & 3) == 0 && (dmemo & 0xfff) <= 0x1000 - 32) {
++            int16_t* out = (int16_t*)(hle->alist_buffer + (dmemo & 0xfff));
++
++            vst1q_s16(out,     vrev32q_s16(vld1q_s16(last_frame)));
++            vst1q_s16(out + 8, vrev32q_s16(vld1q_s16(last_frame + 8)));
++            dmemo += 32;
++        }
++        else
++#endif
+         for(i = 0; i < 16; ++i, dmemo += 2)
+             *alist_s16(hle, dmemo) = last_frame[i];
+ 
+@@ -2169,6 +2496,35 @@
+     int32_t remaining = (int32_t)count;
+     unsigned int i;
+ 
++#ifdef ALIST_NEON
++    /* the whole walk and the block read ahead of it inside DMEM */
++    if (((dmemo | dmemi) & 3) == 0
++            && (dmemo & 0xfff) + (count ? align(count, 0x20) : 0x20) + 0x20 <= 0x1000
++            && (dmemi & 0xfff) + (count ? align(count, 0x20) : 0x20) + 0x20 <= 0x1000) {
++        int16_t* dst       = (int16_t*)(hle->alist_buffer + (dmemo & 0xfff));
++        const int16_t* src = (const int16_t*)(hle->alist_buffer + (dmemi & 0xfff));
++        const int16x8_t g  = vdupq_n_s16(gain);
++        int16x8_t vd0 = vld1q_s16(dst), vd1 = vld1q_s16(dst + 8);
++        int16x8_t vs0 = vld1q_s16(src), vs1 = vld1q_s16(src + 8);
++
++        do {
++            int16x8_t vr0 = neon_mix(vd0, vs0, g);
++            int16x8_t vr1 = neon_mix(vd1, vs1, g);
++
++            remaining -= 0x20;
++            src += 16;
++            vs0 = vld1q_s16(src);
++            vst1q_s16(dst, vr0);
++            vd0 = vld1q_s16(dst + 16);
++            vst1q_s16(dst + 8, vr1);
++            vs1 = vld1q_s16(src + 8);
++            dst += 16;
++            vd1 = vld1q_s16(dst + 8);
++        } while (remaining > 0);
++        return;
++    }
++#endif
++
+     for (i = 0; i < 8; ++i) {
+         d0[i] = *alist_s16(hle, dmemo + (uint16_t)(i << 1));
+         s0[i] = *alist_s16(hle, dmemi + (uint16_t)(i << 1));
+@@ -2266,6 +2622,53 @@
+         win[i] = state_samples[i + 1];
+ 
+     remaining = (int32_t)count;
++#ifdef ALIST_NEON
++    {
++        const unsigned bytes = count ? align(count, 16) : 16;
++        int32_t sum = 0;
++
++        for (i = 0; i < 8; ++i)
++            sum += (t[i] < 0) ? -(int32_t)t[i] : t[i];
++
++        /* eight products of such a table never leave 32 bits */
++        if (sum <= 0xffff && (dmem & 3) == 0 && (dmem & 0xfff) + bytes <= 0x1000) {
++            int16_t* p = (int16_t*)(hle->alist_buffer + (dmem & 0xfff));
++            const int16_t* const end = p + bytes/2;
++            const int16x8_t vt = vld1q_s16(t);
++            int16_t w[16];
++
++            memcpy(w, win, 7 * sizeof(w[0]));
++            for (;;) {
++                int16x8_t x = vrev32q_s16(vld1q_s16(p));
++                int16x8_t v;
++                int32x4_t lo, hi;
++
++                vst1q_s16(w + 7, x);
++                lo = vmull_lane_s16(vget_low_s16(x),  vget_low_s16(vt), 0);
++                hi = vmull_lane_s16(vget_high_s16(x), vget_low_s16(vt), 0);
++#define TAP(k, half, lane) \
++                v  = vld1q_s16(w + 7 - (k)); \
++                lo = vmlal_lane_s16(lo, vget_low_s16(v),  half(vt), lane); \
++                hi = vmlal_lane_s16(hi, vget_high_s16(v), half(vt), lane)
++                TAP(1, vget_low_s16, 1);
++                TAP(2, vget_low_s16, 2);
++                TAP(3, vget_low_s16, 3);
++                TAP(4, vget_high_s16, 0);
++                TAP(5, vget_high_s16, 1);
++                TAP(6, vget_high_s16, 2);
++                TAP(7, vget_high_s16, 3);
++#undef TAP
++                vst1q_s16(p, vrev32q_s16(vcombine_s16(vqrshrn_n_s32(lo, 15), vqrshrn_n_s32(hi, 15))));
++                vst1q_s16(cur, x);
++                p += 8;
++                if (p == end)
++                    break;
++                vst1q_s16(w, vextq_s16(x, x, 1));
++            }
++            goto filtered;
++        }
++    }
++#endif
+     do {
+         for (i = 0; i < 8; ++i) {
+             cur[i] = *alist_s16(hle, dmem + (uint16_t)(i << 1));
+@@ -2292,6 +2695,9 @@
+             win[i] = cur[i + 1];
+     } while (remaining > 0);
+ 
++#ifdef ALIST_NEON
++filtered:
++#endif
+     dram_store_u16(hle, (uint16_t*)cur, address,        8);
+     if (average)
+         dram_store_u16(hle, (uint16_t*)t,   address + 0x10, 8);
+--- a/mupen64plus-rsp-hle/src/alist_neon.h
++++ b/mupen64plus-rsp-hle/src/alist_neon.h
+@@ -0,0 +1,290 @@
++/* * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * *
++ *   Mupen64plus-rsp-hle - alist_neon.h                                    *
++ *   Copyright (C) 2027 RetroStoneOS                                       *
++ *                                                                         *
++ *   This program is free software; you can redistribute it and/or modify  *
++ *   it under the terms of the GNU General Public License as published by  *
++ *   the Free Software Foundation; either version 2 of the License, or     *
++ *   (at your option) any later version.                                   *
++ *                                                                         *
++ *   This program is distributed in the hope that it will be useful,       *
++ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
++ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
++ *   GNU General Public License for more details.                          *
++ *                                                                         *
++ *   You should have received a copy of the GNU General Public License     *
++ *   along with this program; if not, write to the                         *
++ *   Free Software Foundation, Inc.,                                       *
++ *   51 Franklin Street, Fifth Floor, Boston, MA 02110-1301, USA.          *
++ * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * * */
++
++/* NEON versions of the audio commands' inner loops, for alist.c.
++ *
++ * Every function gives exactly the values of the C loop it stands in front
++ * of.  Where vectors could differ from the sample-by-sample order (buffers
++ * that overlap by less than a vector, addresses that wrap inside DMEM), it
++ * does nothing and the C loop runs.
++ *
++ * The samples lie in DMEM with the two halves of each 32-bit word swapped.
++ * Loops that treat all lanes alike work in this memory order; only the
++ * ones that care about the order of the samples swap them (vrev32). */
++
++#ifndef ALIST_NEON_H
++#define ALIST_NEON_H
++
++/* 32-bit ARM: the 64-bit boards were not measured and do not need it */
++#if defined(__ARM_NEON) && !defined(__aarch64__) && !defined(MSB_FIRST)
++#define ALIST_NEON 1
++#include <arm_neon.h>
++
++/* vmulf/vmacf with the 0x7fff decay of the destination, as sample_mix:
++ * (0x8000 + 2*d*0x7fff + 2*s*g) >> 16, saturated.  Half of it is the same
++ * value and stays below 2^31. */
++static inline int16x8_t neon_mix(int16x8_t d, int16x8_t s, int16x8_t g)
++{
++    const int16x4_t decay = vdup_n_s16(0x7fff);
++    int32x4_t lo = vmull_s16(vget_low_s16(d), decay);
++    int32x4_t hi = vmull_s16(vget_high_s16(d), decay);
++
++    lo = vmlal_s16(lo, vget_low_s16(s), vget_low_s16(g));
++    hi = vmlal_s16(hi, vget_high_s16(s), vget_high_s16(g));
++    return vcombine_s16(vqrshrn_n_s32(lo, 15), vqrshrn_n_s32(hi, 15));
++}
++
++static inline void neon_mix_to(int16_t* dst, int16x8_t s, int16x8_t g)
++{
++    vst1q_s16(dst, neon_mix(vld1q_s16(dst), s, g));
++}
++
++/* Buffers that are the same or at least a vector apart: then eight samples
++ * at a time give what one at a time gives. */
++static inline bool neon_apart(const int16_t* const* p, unsigned n)
++{
++    unsigned i, j;
++
++    for (i = 0; i < n; ++i)
++        for (j = i + 1; j < n; ++j) {
++            ptrdiff_t d = (const uint8_t*)p[i] - (const uint8_t*)p[j];
++            if (d != 0 && d < 16 && d > -16)
++                return false;
++        }
++    return true;
++}
++
++static inline bool neon_disjoint(unsigned a, unsigned a_size, unsigned b, unsigned b_size)
++{
++    return a + a_size <= b || b + b_size <= a;
++}
++
++/* The four-tap resamplers.  Takes as many outputs as it can (a multiple of
++ * four) and leaves the rest, with the positions moved on, to the C loop.
++ * in_batches: the command's loop gathers the windows of eight outputs
++ * before it stores them (naudio), so input and output may overlap. */
++static void neon_resample(struct hle_t* hle, uint16_t* ipos, uint16_t* opos,
++                          uint16_t* count, uint32_t pitch, uint32_t* pitch_accu,
++                          bool in_batches)
++{
++    int16_t line[0x800 + 16];
++    int16_t* const dmem = (int16_t*)hle->alist_buffer;
++    unsigned left = *count & ~3u;
++    uint64_t end;
++
++    if (resample_hq_enabled() || left == 0 || (*opos & 1)
++            || (unsigned)*opos + *count > 0x800)
++        return;
++
++    end = *ipos + ((*pitch_accu + (uint64_t)pitch * *count) >> 16) + 4;
++    /* rounded up, as the samples are taken in eights */
++    if (((end + 7) | 7) > 0x7ff)
++        return;
++
++    /* All input is read before the first store.  That is right if they are
++     * apart, or if the output starts below the input and does not catch up
++     * with it: both move at an even pace, so the two ends tell. */
++    if (neon_disjoint(2u * *opos, 2u * *count, 2u * (*ipos & ~1u), 2u * (unsigned)end + 2 - 2u * (*ipos & ~1u))
++            || (*opos + 4u <= *ipos && (unsigned)*opos + *count + 8 <= (unsigned)end))
++        in_batches = false;
++    else if (!in_batches)
++        return;
++
++    while (left != 0) {
++        unsigned n = in_batches ? 8 : left;
++        unsigned first = *ipos & ~1u;
++        uint32_t pos = ((uint32_t)(*ipos & 1) << 16) | (*pitch_accu & 0xffff);
++        unsigned last = (unsigned)((pos + (uint64_t)pitch * (n - 1)) >> 16) + 4;
++        int16_t* out = dmem + *opos;
++        unsigned i;
++
++        if (n > left)
++            return; /* four are left of a batch: the C loop takes them */
++
++        for (i = 0; i < last; i += 8)
++            vst1q_s16(line + i, vrev32q_s16(vld1q_s16(dmem + first + i)));
++
++        *count -= n;
++        *opos  += n;
++        left   -= n;
++
++        for (; n != 0; n -= 4) {
++            int16x8_t a, b;
++            int16x8x2_t t;
++            int16x4x2_t u;
++
++#define WINDOW(p) vld1_s16(line + ((p) >> 16))
++#define TAPS(p)   vld1_s16(RESAMPLE_LUT + (((p) >> 10) & 0x3f) * 4)
++            /* a tap is vmulf: (2*a*b + 0x8000) >> 16, saturated */
++            uint32_t pos1 = pos  + pitch;
++            uint32_t pos2 = pos1 + pitch;
++            uint32_t pos3 = pos2 + pitch;
++            a = vqrdmulhq_s16(vcombine_s16(WINDOW(pos),  WINDOW(pos1)),
++                              vcombine_s16(TAPS(pos),    TAPS(pos1)));
++            b = vqrdmulhq_s16(vcombine_s16(WINDOW(pos2), WINDOW(pos3)),
++                              vcombine_s16(TAPS(pos2),   TAPS(pos3)));
++#undef WINDOW
++#undef TAPS
++            pos = pos3 + pitch;
++
++            /* sat(sat(q0 + q1) + sat(q2 + q3)) */
++            t = vuzpq_s16(a, b);
++            a = vqaddq_s16(t.val[0], t.val[1]);
++            u = vuzp_s16(vget_low_s16(a), vget_high_s16(a));
++            vst1_s16(out, vrev32_s16(vqadd_s16(u.val[0], u.val[1])));
++            out += 4;
++        }
++
++        *ipos       = (uint16_t)(first + (pos >> 16));
++        *pitch_accu = pos & 0xffff;
++    }
++}
++
++/* One frame of 4-bit ADPCM: eight bytes to sixteen residuals. */
++static inline bool neon_adpcm_residuals(const struct hle_t* hle, int16_t* dst,
++                                        uint16_t dmemi, unsigned rshift)
++{
++    static const uint8_t order[4][8] = {
++        { 3, 2, 1, 0, 7, 6, 5, 4 },
++        { 2, 1, 0, 7, 6, 5, 4, 11 },
++        { 1, 0, 7, 6, 5, 4, 11, 10 },
++        { 0, 7, 6, 5, 4, 11, 10, 9 }
++    };
++    unsigned base = dmemi & 0xffc;
++    uint8x16_t raw;
++    uint8x8x2_t in;
++    uint8x8_t bytes;
++    uint8x8x2_t nibbles;
++    int16x8_t shift;
++
++    if (base > 0x1000 - 16)
++        return false;
++
++    raw = vld1q_u8(hle->alist_buffer + base);
++    in.val[0] = vget_low_u8(raw);
++    in.val[1] = vget_high_u8(raw);
++    bytes   = vtbl2_u8(in, vld1_u8(order[dmemi & 3]));
++    nibbles = vzip_u8(vand_u8(bytes, vdup_n_u8(0xf0)), vshl_n_u8(bytes, 4));
++    shift   = vdupq_n_s16(-(int16_t)rshift);
++    vst1q_s16(dst,     vshlq_s16(vreinterpretq_s16_u16(vshll_n_u8(nibbles.val[0], 8)), shift));
++    vst1q_s16(dst + 8, vshlq_s16(vreinterpretq_s16_u16(vshll_n_u8(nibbles.val[1], 8)), shift));
++    return true;
++}
++
++/* (s16 * u16) >> 16 for a factor that is the same in all lanes */
++static inline int16x8_t neon_scale_u16(int16x8_t s, uint16_t v)
++{
++    int16x4_t lo = vshrn_n_s32(vmull_n_s16(vget_low_s16(s),  (int16_t)v), 16);
++    int16x4_t hi = vshrn_n_s32(vmull_n_s16(vget_high_s16(s), (int16_t)v), 16);
++    int16x8_t r  = vcombine_s16(lo, hi);
++
++    return (v & 0x8000) ? vaddq_s16(r, s) : r;
++}
++
++/* vmulf by a factor that is the same in all lanes */
++static inline int16x8_t neon_vmulf(int16x8_t a, int16_t b)
++{
++    return vqrdmulhq_n_s16(a, b);
++}
++
++/* The eight 32-bit envelope lanes of one channel, in DMEM order. */
++struct neon_lanes { int32x4_t v[2]; };
++
++static inline struct neon_lanes neon_lanes_load(const int32_t* lane)
++{
++    struct neon_lanes l;
++    l.v[0] = vrev64q_s32(vld1q_s32(lane));
++    l.v[1] = vrev64q_s32(vld1q_s32(lane + 4));
++    return l;
++}
++
++static inline void neon_lanes_store(int32_t* lane, const struct neon_lanes* l)
++{
++    vst1q_s32(lane,     vrev64q_s32(l->v[0]));
++    vst1q_s32(lane + 4, vrev64q_s32(l->v[1]));
++}
++
++static inline int16x8_t neon_lanes_high(const struct neon_lanes* l)
++{
++    return vcombine_s16(vshrn_n_s32(l->v[0], 16), vshrn_n_s32(l->v[1], 16));
++}
++
++static inline int16x8_t neon_lanes_low(const struct neon_lanes* l)
++{
++    return vcombine_s16(vmovn_s32(l->v[0]), vmovn_s32(l->v[1]));
++}
++
++static inline void neon_lanes_set(struct neon_lanes* l, int16x8_t high, int16x8_t low)
++{
++    int16x8x2_t z = vzipq_s16(low, high);
++    l->v[0] = vreinterpretq_s32_s16(z.val[0]);
++    l->v[1] = vreinterpretq_s32_s16(z.val[1]);
++}
++
++/* vaddc/vadd: the low halves wrap with a carry, the high halves saturate */
++static inline void neon_lanes_add(struct neon_lanes* l, int32_t rate)
++{
++    const int32x4_t r = vdupq_n_s32(rate);
++    const uint32x4_t high = vdupq_n_u32(0xffff0000u);
++    int i;
++
++    for (i = 0; i < 2; ++i)
++        l->v[i] = vbslq_s32(high, vqaddq_s32(l->v[i], r), vaddq_s32(l->v[i], r));
++}
++
++/* (volume * rate) >> 16, saturated to 32 bits.  As in ev_clamp_al, the low
++ * half stays unsaturated when the high half looks the same either way. */
++static inline void neon_lanes_scale(struct neon_lanes* l, int32_t rate)
++{
++    int i;
++
++    for (i = 0; i < 2; ++i) {
++        int64x2_t a = vmull_n_s32(vget_low_s32(l->v[i]),  rate);
++        int64x2_t b = vmull_n_s32(vget_high_s32(l->v[i]), rate);
++        int32x4_t sat = vcombine_s32(vqshrn_n_s64(a, 16), vqshrn_n_s64(b, 16));
++        int32x4_t raw = vcombine_s32(vshrn_n_s64(a, 16), vshrn_n_s64(b, 16));
++        uint32x4_t same = vcltq_u32(vreinterpretq_u32_s32(veorq_s32(sat, raw)), vdupq_n_u32(0x10000));
++
++        l->v[i] = vbslq_s32(same, raw, sat);
++    }
++}
++
++/* aspMain's vcl (rising) and vge (falling) against the target */
++static inline int16x8_t neon_limit(int16x8_t high, int16_t target, bool rising)
++{
++    const int16x8_t t = vdupq_n_s16(target);
++
++    return rising ? vreinterpretq_s16_u16(vminq_u16(vreinterpretq_u16_s16(high), vreinterpretq_u16_s16(t)))
++                  : vmaxq_s16(high, t);
++}
++
++/* Clamps the high halves against the target, returns them */
++static inline int16x8_t neon_lanes_clamp(struct neon_lanes* l, int16_t target, bool ascend)
++{
++    int16x8_t high = neon_lanes_high(l);
++    const int16x8_t t = vdupq_n_s16(target);
++
++    high = ascend ? vminq_s16(high, t) : vmaxq_s16(high, t);
++    neon_lanes_set(l, high, neon_lanes_low(l));
++    return high;
++}
++
++#endif
++#endif
+--- a/mupen64plus-rsp-hle/src/audio.c
++++ b/mupen64plus-rsp-hle/src/audio.c
+@@ -21,6 +21,9 @@
+ 
+ #include <assert.h>
+ #include <stddef.h>
++#if defined(__ARM_NEON) && !defined(__aarch64__)
++#include <arm_neon.h>
++#endif
+ #include <stdint.h>
+ 
+ #include "arithmetics.h"
+@@ -122,6 +125,45 @@
+ 
+     assert(count <= 8);
+ 
++#if defined(__ARM_NEON) && !defined(__aarch64__)
++    /* The sum below for all eight samples: sample i takes src[j] times
++     * book2[i - 1 - j] for every j < i.  It wraps in 32 bits as well. */
++    if (count == 8) {
++        const int16x8_t zero = vdupq_n_s16(0);
++        const int16x8_t b1   = vld1q_s16(book1);
++        const int16x8_t b2   = vld1q_s16(book2);
++        const int16x8_t s    = vld1q_s16(src);
++        int32x4_t lo = vshll_n_s16(vget_low_s16(s), 11);
++        int32x4_t hi = vshll_n_s16(vget_high_s16(s), 11);
++        int16x8_t b;
++
++        lo = vmlal_n_s16(lo, vget_low_s16(b1), l1);
++        hi = vmlal_n_s16(hi, vget_high_s16(b1), l1);
++        lo = vmlal_n_s16(lo, vget_low_s16(b2), l2);
++        hi = vmlal_n_s16(hi, vget_high_s16(b2), l2);
++
++        b  = vextq_s16(zero, b2, 7);
++        lo = vmlal_lane_s16(lo, vget_low_s16(b), vget_low_s16(s), 0);
++        hi = vmlal_lane_s16(hi, vget_high_s16(b), vget_low_s16(s), 0);
++        b  = vextq_s16(zero, b2, 6);
++        lo = vmlal_lane_s16(lo, vget_low_s16(b), vget_low_s16(s), 1);
++        hi = vmlal_lane_s16(hi, vget_high_s16(b), vget_low_s16(s), 1);
++        b  = vextq_s16(zero, b2, 5);
++        lo = vmlal_lane_s16(lo, vget_low_s16(b), vget_low_s16(s), 2);
++        hi = vmlal_lane_s16(hi, vget_high_s16(b), vget_low_s16(s), 2);
++        hi = vmlal_lane_s16(hi, vget_low_s16(b2), vget_low_s16(s), 3);
++        b  = vextq_s16(zero, b2, 3);
++        hi = vmlal_lane_s16(hi, vget_high_s16(b), vget_high_s16(s), 0);
++        b  = vextq_s16(zero, b2, 2);
++        hi = vmlal_lane_s16(hi, vget_high_s16(b), vget_high_s16(s), 1);
++        b  = vextq_s16(zero, b2, 1);
++        hi = vmlal_lane_s16(hi, vget_high_s16(b), vget_high_s16(s), 2);
++
++        vst1q_s16(dst, vcombine_s16(vqshrn_n_s32(lo, 11), vqshrn_n_s32(hi, 11)));
++        return;
++    }
++#endif
++
+     for(i = 0; i < count; ++i) {
+         /* The microcode sums the shifted residual, both recursive taps and
+          * the staircase dot product in the RSP's 48-bit accumulator and

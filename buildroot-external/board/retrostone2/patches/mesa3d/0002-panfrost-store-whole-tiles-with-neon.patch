@@ -1,0 +1,134 @@
+From: RetroStoneOS <noreply@8bcraft.com>
+Subject: [PATCH] panfrost/shared: store whole tiles of 16 and 32 bit pixels with NEON
+
+The Mali-400 wants textures in tiles of 16x16 pixels. They were written pixel by
+pixel, in an order that jumps about in the tile, into uncached memory. Write a
+tile from its start to its end instead, 16 bytes at a time. Loads, other pixel
+sizes and the parts of a picture that do not fill a tile stay as they were.
+
+Tried on a PC only: the same bytes as the old code, 3.1 times fewer
+instructions. docs/graphics-driver.md in RetroStoneOS. Licence: MIT, as Mesa.
+For Mesa 26.0.1.
+---
+--- a/src/panfrost/shared/pan_tiling.c
++++ b/src/panfrost/shared/pan_tiling.c
+@@ -11,7 +11,12 @@
+ #include <stdbool.h>
+ #include "util/macros.h"
+ #include "util/ralloc.h"
++#include "util/u_endian.h"
+ 
++#if defined(__ARM_NEON)
++#include <arm_neon.h>
++#endif
++
+ /*
+  * This file implements software encode/decode of u-interleaved textures.
+  * See docs/drivers/panfrost.rst for details on the format.
+@@ -196,6 +201,85 @@ pan_access_tiled_image_unaligned(
+    }
+ }
+ 
++#if defined(__ARM_NEON) && UTIL_ARCH_LITTLE_ENDIAN
++#define PAN_TILING_NEON 1
++
++/* A tile is made of 4x4 blocks that are stored one after the other, so a tile
++ * can be written from start to end. Textures are mapped uncached and write
++ * combined: this gives whole bursts there instead of single pixels. The pixels
++ * of a block, and the blocks of a tile, are in this order:
++ *
++ *    0  1  4  5
++ *    3  2  7  6
++ *   12 13  8  9
++ *   15 14 11 10
++ */
++static inline void
++pan_store_block_32_neon(uint8_t *dest, const uint8_t *src, unsigned stride)
++{
++   uint32x4_t r0 = vld1q_u32((const uint32_t *)src);
++   uint32x4_t r1 = vrev64q_u32(vld1q_u32((const uint32_t *)(src + stride)));
++   uint32x4_t r2 = vld1q_u32((const uint32_t *)(src + stride * 2));
++   uint32x4_t r3 = vrev64q_u32(vld1q_u32((const uint32_t *)(src + stride * 3)));
++
++   vst1q_u32((uint32_t *)dest,
++             vcombine_u32(vget_low_u32(r0), vget_low_u32(r1)));
++   vst1q_u32((uint32_t *)(dest + 16),
++             vcombine_u32(vget_high_u32(r0), vget_high_u32(r1)));
++   vst1q_u32((uint32_t *)(dest + 32),
++             vcombine_u32(vget_high_u32(r2), vget_high_u32(r3)));
++   vst1q_u32((uint32_t *)(dest + 48),
++             vcombine_u32(vget_low_u32(r2), vget_low_u32(r3)));
++}
++
++static inline void
++pan_store_block_16_neon(uint8_t *dest, const uint8_t *src, unsigned stride)
++{
++   uint16x4_t r0 = vld1_u16((const uint16_t *)src);
++   uint16x4_t r1 = vrev32_u16(vld1_u16((const uint16_t *)(src + stride)));
++   uint16x4_t r2 = vld1_u16((const uint16_t *)(src + stride * 2));
++   uint16x4_t r3 = vrev32_u16(vld1_u16((const uint16_t *)(src + stride * 3)));
++   uint32x2x2_t top = vzip_u32(vreinterpret_u32_u16(r0), vreinterpret_u32_u16(r1));
++   uint32x2x2_t bottom = vzip_u32(vreinterpret_u32_u16(r2), vreinterpret_u32_u16(r3));
++
++   vst1q_u32((uint32_t *)dest, vcombine_u32(top.val[0], top.val[1]));
++   vst1q_u32((uint32_t *)(dest + 16), vcombine_u32(bottom.val[1], bottom.val[0]));
++}
++
++/* Whole tiles only. */
++static ALWAYS_INLINE void
++pan_store_tiles_neon(uint8_t *dest, const uint8_t *src, unsigned w, unsigned h,
++                     uint32_t dst_stride, uint32_t src_stride,
++                     unsigned pixel_size)
++{
++   static const uint8_t block_x[16] = {0, 1, 1, 0, 2, 3, 3, 2,
++                                       2, 3, 3, 2, 0, 1, 1, 0};
++   static const uint8_t block_y[16] = {0, 0, 1, 1, 0, 0, 1, 1,
++                                       2, 2, 3, 3, 2, 2, 3, 3};
++
++   for (unsigned y = 0; y < h; y += TILE_HEIGHT) {
++      uint8_t *d = dest;
++
++      for (unsigned x = 0; x < w; x += TILE_WIDTH) {
++         const uint8_t *tile = src + x * pixel_size;
++
++         for (unsigned i = 0; i < 16; i++) {
++            const uint8_t *block = tile + block_y[i] * 4 * src_stride +
++                                   block_x[i] * 4 * pixel_size;
++
++            if (pixel_size == 4)
++               pan_store_block_32_neon(d, block, src_stride);
++            else
++               pan_store_block_16_neon(d, block, src_stride);
++            d += 16 * pixel_size;
++         }
++      }
++      dest += dst_stride;
++      src += src_stride * TILE_HEIGHT;
++   }
++}
++#endif
++
+ #define TILED_UNALIGNED_VARIANT(dst_bpp, src_bpp, interleave, store, shift)    \
+    pan_access_tiled_image_unaligned(dst, src, (dst_bpp) / 8, (src_bpp) / 8,    \
+                                     shift, sx, sy, w, h,                       \
+@@ -302,6 +386,20 @@ pan_access_tiled_image_generic_aligned(
+    assert(h % TILE_HEIGHT == 0);
+    assert(util_is_power_of_two_nonzero(bpp));
+ 
++#ifdef PAN_TILING_NEON
++   if (is_store && interleave == PAN_INTERLEAVE_NONE &&
++       (bpp == 32 || bpp == 16)) {
++      uint8_t *dest = (uint8_t *)dst + (sy >> 4) * dst_stride +
++                      (sx >> 4) * PIXELS_PER_TILE * (bpp / 8);
++
++      if (bpp == 32)
++         pan_store_tiles_neon(dest, src, w, h, dst_stride, src_stride, 4);
++      else
++         pan_store_tiles_neon(dest, src, w, h, dst_stride, src_stride, 2);
++      return;
++   }
++#endif
++
+    if (is_store)
+       TILED_ALIGNED_VARIANTS(true)
+    else
