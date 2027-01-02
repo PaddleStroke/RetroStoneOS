@@ -21,6 +21,8 @@
  *               buffer is free it is skipped, and the display repeats the
  *               last one when the core is slower than the screen).
  *               ratio = AUDIO_RATE / core_rate (no DRC: audio is the clock).
+ *               After an underrun the refill of silence must not make a slow
+ *               core wait as well: pacing_audio_target().
  *   PACE_TIMER  no audio device: CLOCK_MONOTONIC at core_fps.
  *   PACE_FREE   headless tests: as fast as possible.
  */
@@ -42,6 +44,9 @@ struct pacing {
 	double max_delta;     /* DRC range, default 0.005 */
 	double tolerance;     /* vsync window, default 0.01 */
 	double target_fill;   /* 0.5 */
+	int behind;           /* PACE_AUDIO: silence played in the core's place (frames) */
+	bool vblank_on;       /* PACE_VSYNC: vblank_due is set */
+	uint32_t vblank_due;  /* the vblank at which the current run should end */
 };
 
 void pacing_setup(struct pacing *p, double core_fps, double core_rate, double disp_hz,
@@ -56,6 +61,30 @@ double pacing_run_hz(const struct pacing *p);
 /* PACE_AUDIO: microseconds to wait before the next retro_run(), given the
  * frames queued in ALSA and the target (frames). */
 int64_t pacing_audio_wait_us(const struct pacing *p, int queued, int target);
+
+/*
+ * PACE_AUDIO: the target for this run, in frames: half the buffer, plus the
+ * silence written after an underrun (refilled: since the last call). That
+ * silence stands for sound the core is late with: with the plain target it
+ * would fill the queue, and a core that is too slow would then also sleep
+ * (an N64 game at 60 % speed left a quarter of its processor idle). The
+ * extra never leaves less room than one run's sound, and goes back to 0 by
+ * 1 % of a run per run, which a core that has caught up does not hear.
+ */
+int pacing_audio_target(struct pacing *p, int buffer, int refilled);
+
+/*
+ * PACE_VSYNC: one run ended (its frame presented or not) at vblank count
+ * `now`: the vblanks to wait before the next run. Counted from the runs, not
+ * from `now`, so that a late run is made up by the next ones (up to
+ * PACE_MAX_LATE vblanks; more is dropped) and a run without a new frame
+ * never lets the next one start early. full: the sound buffer has no room for
+ * this run's sound, so nothing is left to make up. pacing_vsync_reset(): start
+ * again from the next run (output change, underrun).
+ */
+#define PACE_MAX_LATE 2
+unsigned pacing_vsync_wait(struct pacing *p, uint32_t now, bool full);
+void pacing_vsync_reset(struct pacing *p);
 
 const char *pacing_mode_name(enum pace_mode m);
 

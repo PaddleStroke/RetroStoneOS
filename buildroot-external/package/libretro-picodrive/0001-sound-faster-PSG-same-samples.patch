@@ -1,0 +1,288 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] sound: faster PSG (SN76496), same samples
+
+SN76496Update went through all four channels for every sample, with every
+counter in memory, also for silent channels. Now each channel is added up
+over a block of samples: a silent tone channel costs nothing, and samples in
+which the square wave does not change are added in a short loop.
+
+The sound is the same bit for bit, and so is the chip state afterwards (it is
+part of save states). Compared with the old code over 145 million samples of
+random register writes, at five sample rates, in mono, stereo and with Game
+Gear panning.
+
+--- a/pico/sound/sn76496.c
++++ b/pico/sound/sn76496.c
+@@ -20,6 +20,7 @@
+ #pragma warning (disable:4244)
+ #endif
+ 
++#include <string.h>
+ #include "sn76496.h"
+ 
+ #define MAX_OUTPUT 0x4800 // was 0x7fff
+@@ -126,110 +127,189 @@
+ WRITE8_HANDLER( SN76496_4_w ) {	SN76496Write(4,data); }
+ */
+ 
+-//static
+-void SN76496Update(short *buffer, int length, int stereo)
++#define CHUNK 128
++
++/* Tone channel: adds the output level * volume of length samples to out. */
++static void SN76496Tone(struct SN76496 *R, int i, unsigned int *out, int length)
+ {
+-	int i;
+-	struct SN76496 *R = &ono_sn;
++	int count = R->Count[i], period = R->Period[i], output = R->Output[i];
++	int volume = R->Volume[i];
++
++	if (volume == 0) {
++		/* silent, each sample only resets the channel */
++		R->Count[i] = R->Output[i] = 0;
++		return;
++	}
+ 
+ 	while (length > 0)
+ 	{
+-		int vol[4];
+-		int left;
+-
+-
+-		/* vol[] keeps track of how long each square wave stays */
++		/* vol keeps track of how long the square wave stays */
+ 		/* in the 1 position during the sample period. */
+-		vol[0] = vol[1] = vol[2] = vol[3] = 0;
++		int vol = 0;
++		int n = count / STEP;
+ 
+-		for (i = 0;i < 3;i++)
++		if (n > 0) {
++			/* no change of the output in the next n samples */
++			if (n > length) n = length;
++			count -= n * STEP;
++			length -= n;
++			if (output) {
++				unsigned int v = (unsigned int)STEP * volume;
++				do *out++ += v; while (--n);
++			} else
++				out += n;
++			continue;
++		}
++
++		if (output) vol += count;
++		count -= STEP;
++		/* Period is the half period of the square wave. Here, in each */
++		/* loop I add Period twice, so that at the end of the loop the */
++		/* square wave is in the same status (0 or 1) it was at the start. */
++		/* vol is also incremented by Period, since the wave has been 1 */
++		/* exactly half of the time, regardless of the initial position. */
++		/* If we exit the loop in the middle, Output has to be inverted */
++		/* and vol incremented only if the exit status of the square */
++		/* wave is 1. */
++		if (count < -2*period) {
++			/* Cut off anything above the Nyquist frequency. */
++			/* It will only create aliasing anyway. This is actually an */
++			/* ideal lowpass filter with Nyquist corner frequency. */
++			vol += STEP/2; // mean value
++			count = output = 0;
++		}
++		while (count < 0)
+ 		{
+-			if (R->Output[i]) vol[i] += R->Count[i];
+-			R->Count[i] -= STEP;
+-			/* Period[i] is the half period of the square wave. Here, in each */
+-			/* loop I add Period[i] twice, so that at the end of the loop the */
+-			/* square wave is in the same status (0 or 1) it was at the start. */
+-			/* vol[i] is also incremented by Period[i], since the wave has been 1 */
+-			/* exactly half of the time, regardless of the initial position. */
+-			/* If we exit the loop in the middle, Output[i] has to be inverted */
+-			/* and vol[i] incremented only if the exit status of the square */
+-			/* wave is 1. */
+-			if (R->Count[i] < -2*R->Period[i] || R->Volume[i] == 0) {
+-				/* Cut off anything above the Nyquist frequency. */
+-				/* It will only create aliasing anyway. This is actually an */
+-				/* ideal lowpass filter with Nyquist corner frequency. */
+-				vol[i] += STEP/2; // mean value
+-				R->Count[i] = R->Output[i] = 0;
+-			}
+-			while (R->Count[i] < 0)
++			count += period;
++			if (count >= 0)
+ 			{
+-				R->Count[i] += R->Period[i];
+-				if (R->Count[i] >= 0)
+-				{
+-					R->Output[i] ^= 1;
+-					if (R->Output[i]) vol[i] += R->Period[i];
+-					break;
+-				}
+-				R->Count[i] += R->Period[i];
+-				vol[i] += R->Period[i];
++				output ^= 1;
++				if (output) vol += period;
++				break;
+ 			}
+-			if (R->Output[i]) vol[i] -= R->Count[i];
++			count += period;
++			vol += period;
+ 		}
++		if (output) vol -= count;
++
++		*out++ += (unsigned int)vol * volume;
++		length--;
++	}
+ 
+-		left = STEP;
+-		if (R->Output[3]) vol[3] += R->Count[3];
++	R->Count[i] = count;
++	R->Output[i] = output;
++}
++
++/* Noise channel */
++static void SN76496Noise(struct SN76496 *R, unsigned int *out, int length)
++{
++	int count = R->Count[3], period = R->Period[3], output = R->Output[3];
++	int volume = R->Volume[3];
++
++	while (length > 0)
++	{
++		int vol = 0;
++		int left = STEP;
++		/* the output changes when count reaches 0 */
++		int n = (count - 1) / STEP;
++
++		if (n > 0) {
++			/* no change of the output in the next n samples */
++			if (n > length) n = length;
++			count -= n * STEP;
++			length -= n;
++			if (output && volume) {
++				unsigned int v = (unsigned int)STEP * volume;
++				do *out++ += v; while (--n);
++			} else
++				out += n;
++			continue;
++		}
++
++		if (output) vol += count;
+ 		do
+ 		{
+ 			int nextevent;
+ 
+-			if (R->Count[3] < left) nextevent = R->Count[3];
++			if (count < left) nextevent = count;
+ 			else nextevent = left;
+ 
+-			R->Count[3] -= nextevent;
+-			if (R->Count[3] <= 0)
++			count -= nextevent;
++			if (count <= 0)
+ 			{
+-				R->Output[3] = R->RNG & 1;
++				output = R->RNG & 1;
+ 				R->RNG >>= 1;
+-				if (R->Output[3])
++				if (output)
+ 				{
+ 					R->RNG ^= R->NoiseFB;
+-					vol[3] += R->Period[3];
++					vol += period;
+ 				}
+-				R->Count[3] += R->Period[3];
++				count += period;
+ 			}
+ 
+ 			left -= nextevent;
+-		} while (left > 0 && R->Volume[3]);
+-		if (R->Output[3]) vol[3] -= R->Count[3];
++		} while (left > 0 && volume);
++		if (output) vol -= count;
+ 
++		*out++ += (unsigned int)vol * volume;
+ 		length--;
+-		if (R->Panning == 0xff || !stereo) {
+-			unsigned int out =
+-				vol[0] * R->Volume[0] + vol[1] * R->Volume[1] +
+-				vol[2] * R->Volume[2] + vol[3] * R->Volume[3];
+-
+-			if (out > MAX_OUTPUT * STEP) out = MAX_OUTPUT * STEP;
+-
+-			out /= STEP; // will be optimized to shift; max 0x4800 = 18432
+-			*buffer++ += out;
+-			if (stereo) *buffer++ += out;
++	}
++
++	R->Count[3] = count;
++	R->Output[3] = output;
++}
++
++//static
++void SN76496Update(short *buffer, int length, int stereo)
++{
++	struct SN76496 *R = &ono_sn;
++	/* mono, or in stereo: right only, left only, both, none (not heard) */
++	unsigned int out[4][CHUNK];
++	int panned = R->Panning != 0xff && stereo;
++
++	while (length > 0)
++	{
++		int n = length < CHUNK ? length : CHUNK;
++		int i;
++
++		memset(out, 0, panned ? sizeof(out) : sizeof(out[0]));
++		for (i = 0; i < 4; i++)
++		{
++			int o = 0;
++			if (panned)
++				o = (~R->Panning >> i & 1) | (~R->Panning >> (i+4) & 1) << 1;
++			/* o: 0 both, 1 left only, 2 right only, 3 none */
++			if (i < 3)
++				SN76496Tone(R, i, out[o], n);
++			else
++				SN76496Noise(R, out[o], n);
++		}
++
++		/* clip, max 0x4800 = 18432 */
++		if (panned) {
++			for (i = 0; i < n; i++) {
++				unsigned int outl = out[0][i] + out[1][i];
++				unsigned int outr = out[0][i] + out[2][i];
++				if (outl > MAX_OUTPUT * STEP) outl = MAX_OUTPUT * STEP;
++				if (outr > MAX_OUTPUT * STEP) outr = MAX_OUTPUT * STEP;
++				*buffer++ += outl / STEP;
++				*buffer++ += outr / STEP;
++			}
++		} else if (stereo) {
++			for (i = 0; i < n; i++) {
++				unsigned int o = out[0][i];
++				if (o > MAX_OUTPUT * STEP) o = MAX_OUTPUT * STEP;
++				*buffer++ += o / STEP;
++				*buffer++ += o / STEP;
++			}
+ 		} else {
+-#define P(n) !!(R->Panning & (1<<(n)))
+-			unsigned int outl =
+-				vol[0] * R->Volume[0] * P(4) + vol[1] * R->Volume[1] * P(5) +
+-				vol[2] * R->Volume[2] * P(6) + vol[3] * R->Volume[3] * P(7);
+-			unsigned int outr =
+-				vol[0] * R->Volume[0] * P(0) + vol[1] * R->Volume[1] * P(1) +
+-				vol[2] * R->Volume[2] * P(2) + vol[3] * R->Volume[3] * P(3);
+-#undef P
+-			if (outl > MAX_OUTPUT * STEP) outl = MAX_OUTPUT * STEP;
+-			if (outr > MAX_OUTPUT * STEP) outr = MAX_OUTPUT * STEP;
+-
+-			outl /= STEP; // will be optimized to shift; max 0x4800 = 18432
+-			outr /= STEP; // will be optimized to shift; max 0x4800 = 18432
+-			*buffer++ += outl;
+-			*buffer++ += outr;
++			for (i = 0; i < n; i++) {
++				unsigned int o = out[0][i];
++				if (o > MAX_OUTPUT * STEP) o = MAX_OUTPUT * STEP;
++				*buffer++ += o / STEP;
++			}
+ 		}
++		length -= n;
+ 	}
+ }
+ 

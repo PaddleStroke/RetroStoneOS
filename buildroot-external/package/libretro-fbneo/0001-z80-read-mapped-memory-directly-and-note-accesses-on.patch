@@ -1,0 +1,253 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] z80: read mapped memory directly, and note accesses only for the ZX Spectrum
+
+The Z80 core wrote every memory access into a list and ran a small script over
+it after every instruction. Only the contended memory of a ZX Spectrum needs
+that (Z80InitContention). Every other machine now skips it and only subtracts
+the cycles.
+
+Each opcode byte and each data byte also went through two calls (Z80 core,
+then z80_intf.cpp) before the memory map was looked at. The core now looks at
+the map of the open CPU itself. Only addresses without a page there (ports,
+banks with a handler) still go through the calls.
+
+Helps every board with a Z80, most of all those where it is the main CPU.
+
+Picture, sound and saved games are unchanged.
+---
+--- a/src/cpu/z80/z80.cpp
++++ b/src/cpu/z80/z80.cpp
+@@ -110,6 +110,12 @@
+ static Z80ReadOpHandler Z80CPUReadOp;
+ static Z80ReadOpArgHandler Z80CPUReadOpArg;
+ 
++// Memory map of the open cpu (pages of 256 bytes: 0x000 read, 0x100 write, 0x200 opcode, 0x300 operand).
++// Mapped pages are read straight from here; the handlers above are only called for the others.
++static UINT8 **Z80MemMap;
++
++void Z80SetMemMap(UINT8 **map) { Z80MemMap = map; }
++
+ #define Z80Vector Z80.vector
+ 
+ #define VERBOSE 0
+@@ -140,6 +146,10 @@
+ static int  get_memory_is_contended(UINT16 pc_address);
+ static UINT8 store_rwinfo(UINT16 addr, UINT8 val, UINT16 flags, const char *dbg);
+ 
++// The list of memory accesses is only needed for the contended memory of a ZX Spectrum
++#define STORE_RWINFO(addr, val, flags, dbg) do { if (m_ula_variant != ULA_VARIANT_NONE) store_rwinfo(addr, val, flags, dbg); } while (0)
++#define RUN_SCRIPT() do { if (m_ula_variant != ULA_VARIANT_NONE) run_script(); } while (0)
++
+ static int		m_ula_variant;			// ULA_VARIANT_SINCLAIR  | ULA_VARIANT_AMSTRAD
+ static const char*	m_ula_delay_sequence;		// "654321200"           | "10765432"
+ static const char*	m_contended_banks;		// "1357"                | "4567"
+@@ -775,7 +785,10 @@
+  * adjust cycle count by n T-states
+  ***************************************************************/
+ //#define CC(prefix,opcode) Z80.ICount -= cc[Z80_TABLE_##prefix][opcode]
+-#define CC(prefix,opcode) do { eat_cycles(CYCLES_EXEC, cc[Z80_TABLE_##prefix][opcode]); } while (0)
++#define CC(prefix,opcode) do {													\
++	if (m_ula_variant == ULA_VARIANT_NONE) Z80.ICount -= cc[Z80_TABLE_##prefix][opcode];		\
++	else eat_cycles(CYCLES_EXEC, cc[Z80_TABLE_##prefix][opcode]);								\
++} while (0)
+ 
+ /***************************************************************
+  * execute an opcode
+@@ -917,8 +930,9 @@
+ //#define RM(addr) (UINT8)Z80ProgramRead(addr)
+ Z80_INLINE UINT8 RM(UINT16 addr)
+ {
+-	UINT8 res = Z80ProgramRead(addr);
+-	store_rwinfo(addr, res, RWINFO_READ|RWINFO_MEMORY, "rm");
++	UINT8 *pr = Z80MemMap[0x000 | (addr >> 8)];
++	UINT8 res = pr ? pr[addr & 0xff] : Z80ProgramRead(addr);
++	STORE_RWINFO(addr, res, RWINFO_READ|RWINFO_MEMORY, "rm");
+ 	return res;
+ }
+ 
+@@ -937,12 +951,23 @@
+ //#define WM(addr,value) Z80ProgramWrite(addr,value)
+ Z80_INLINE void WM(UINT16 addr, UINT8 value)
+ {
+-	store_rwinfo(addr, value, RWINFO_WRITE|RWINFO_MEMORY, "wm");
+-	Z80ProgramWrite(addr,value);
++	STORE_RWINFO(addr, value, RWINFO_WRITE|RWINFO_MEMORY, "wm");
++	UINT8 *pr = Z80MemMap[0x100 | (addr >> 8)];
++	if (pr) pr[addr & 0xff] = value;
++	else Z80ProgramWrite(addr,value);
++}
++
++Z80_INLINE UINT8 cpu_readop(UINT16 addr)
++{
++	UINT8 *pr = Z80MemMap[0x200 | (addr >> 8)];
++	return pr ? pr[addr & 0xff] : Z80CPUReadOp(addr);
+ }
+ 
+-#define cpu_readop(n) Z80CPUReadOp(n)
+-#define cpu_readop_arg(n) Z80CPUReadOpArg(n)
++Z80_INLINE UINT8 cpu_readop_arg(UINT16 addr)
++{
++	UINT8 *pr = Z80MemMap[0x300 | (addr >> 8)];
++	return pr ? pr[addr & 0xff] : Z80CPUReadOpArg(addr);
++}
+ 
+ /***************************************************************
+  * Write a word to given memory location
+@@ -963,7 +988,7 @@
+ 	unsigned pc = PCD;
+ 	PC++;
+ 	UINT8 res = Z80lastop = cpu_readop(pc);
+-	store_rwinfo(((PAIR*)(&pc))->w.l, res, RWINFO_READ|RWINFO_MEMORY, "rop");
++	STORE_RWINFO(((PAIR*)(&pc))->w.l, res, RWINFO_READ|RWINFO_MEMORY, "rop");
+ 	return res;
+ }
+ 
+@@ -979,7 +1004,7 @@
+ 	PC++;
+ 
+ 	UINT8 res = cpu_readop_arg(pc);
+-	store_rwinfo(((PAIR*)(&pc))->w.l, res, RWINFO_READ|RWINFO_MEMORY, "arg");
++	STORE_RWINFO(((PAIR*)(&pc))->w.l, res, RWINFO_READ|RWINFO_MEMORY, "arg");
+ 
+ 	return res;
+ }
+@@ -990,9 +1015,9 @@
+ 	unsigned pc2 = (pc1+1)&0xffff;
+ 	PC += 2;
+ 	UINT8 res1 = cpu_readop_arg(pc1);
+-	store_rwinfo(((PAIR*)(&pc1))->w.l, res1, RWINFO_READ|RWINFO_MEMORY, "arg16 byte1");
++	STORE_RWINFO(((PAIR*)(&pc1))->w.l, res1, RWINFO_READ|RWINFO_MEMORY, "arg16 byte1");
+ 	UINT8 res2 = cpu_readop_arg(pc2);
+-	store_rwinfo(((PAIR*)(&pc2))->w.l, res2, RWINFO_READ|RWINFO_MEMORY, "arg16 byte2");
++	STORE_RWINFO(((PAIR*)(&pc2))->w.l, res2, RWINFO_READ|RWINFO_MEMORY, "arg16 byte2");
+ 
+ 	return res1 | (res2 << 8);
+ }
+@@ -1058,7 +1083,7 @@
+ 	{															\
+ 		CC(ex,opcode);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 																\
+ 		JR()                                                    \
+ 	}															\
+@@ -1085,7 +1110,7 @@
+ 	{															\
+ 		CC(ex,opcode);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		EA = ARG16();											\
+ 	    WZ = EA;												\
+ 		PUSH( pc );												\
+@@ -1105,7 +1130,7 @@
+ 	{															\
+ 		CC(ex,opcode);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		POP( pc );												\
+ 		WZ = PC;												\
+ 		change_pc(PCD);											\
+@@ -1123,7 +1148,7 @@
+ 	{
+ 		CC(ex,opcode);
+ 		m_opcode_history.do_optional = true;
+-		run_script();
++		RUN_SCRIPT();
+ 		POP( pc );
+ 		WZ = PC;
+ 		change_pc(PCD);
+@@ -1784,7 +1809,7 @@
+ 	{															\
+ 		CC(ex,0xb0);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 		WZ = PC + 1;											\
+ 	}
+@@ -1798,7 +1823,7 @@
+ 	{															\
+ 		CC(ex,0xb1);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 		WZ = PC + 1;											\
+ 	}
+@@ -1812,7 +1837,7 @@
+ 	{															\
+ 		CC(ex,0xb2);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 	}
+ 
+@@ -1825,7 +1850,7 @@
+ 	{															\
+ 		CC(ex,0xb3);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 	}
+ 
+@@ -1838,7 +1863,7 @@
+ 	{															\
+ 		CC(ex,0xb8);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 		WZ = PC + 1;											\
+ 	}
+@@ -1852,7 +1877,7 @@
+ 	{															\
+ 		CC(ex,0xb9);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 		WZ = PC + 1;											\
+ 	}
+@@ -1866,7 +1891,7 @@
+ 	{															\
+ 		CC(ex,0xba);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 	}
+ 
+@@ -1879,7 +1904,7 @@
+ 	{															\
+ 		CC(ex,0xbb);											\
+ 		m_opcode_history.do_optional = true;                    \
+-		run_script();                                           \
++		RUN_SCRIPT();                                           \
+ 		PC -= 2;												\
+ 	}
+ 
+--- a/src/cpu/z80/z80.h
++++ b/src/cpu/z80/z80.h
+@@ -69,6 +69,7 @@
+ };
+ 
+ void Z80Init();
++void Z80SetMemMap(unsigned char **map);
+ void Z80InitContention(int is_on_type, void (*rastercallback)(int));
+ void Z80Contention_set_bank(int bankno);
+ void Z80Reset();
+--- a/src/cpu/z80_intf.cpp
++++ b/src/cpu/z80_intf.cpp
+@@ -313,6 +313,7 @@
+ #endif
+ 
+ 	Z80SetContext(&ZetCPUContext[nCPU]->reg);
++	Z80SetMemMap(ZetCPUContext[nCPU]->pZetMemMap);
+ 	nZetCyclesTotal = nZetCyclesDone[nCPU];
+ 
+ 	nOpenedCPU = nCPU;

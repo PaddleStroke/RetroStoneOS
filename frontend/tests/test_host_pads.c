@@ -54,7 +54,7 @@ void display_get_stats(struct display_stats *st) { memset(st, 0, sizeof(*st)); }
 /* -------------------------------------------------- the fake input layer */
 static struct {
 	struct input_port_info port[HOST_MAX_PORTS];
-	bool dpad_analog[HOST_MAX_PORTS];
+	bool dpad_analog[HOST_MAX_PORTS], stick_dpad[HOST_MAX_PORTS];
 	bool rumble;
 	enum input_hotkey hk[8];
 	int nhk;
@@ -102,6 +102,7 @@ int16_t hin_analog_button(int p, int b) { (void)p; (void)b; return 0; }
 bool hin_has_analog(int p) { return I.port[p].has_analog; }
 void hin_port_info(int p, struct input_port_info *out) { *out = I.port[p]; }
 void hin_set_dpad_to_analog(int p, bool on) { I.dpad_analog[p] = on; }
+void hin_set_stick_to_dpad(int p, bool on) { I.stick_dpad[p] = on; }
 static bool ini_dpad_off;
 const char *hin_load_remap(const char *s, const char *g)
 {
@@ -317,6 +318,16 @@ int main(void)
 	push_hk(IN_HK_MENU);
 	handle_hotkeys();
 	CHECK(!I.rumble, "stays off after the menu");
+	H.rumble = true;
+
+	puts("Stick as D-pad (in-game menu > Controls)");
+	start("mastersystem");
+	CHECK(!I.stick_dpad[0] && !I.stick_dpad[3], "off at first");
+	CHECK(host_menu_script("sel=Controls,a,sel=Stick as D-pad,r") == 0 && H.stick_dpad && I.stick_dpad[0] &&
+	      I.stick_dpad[3], "switched on for every player");
+	start("mastersystem");
+	CHECK(I.stick_dpad[0] && I.stick_dpad[3], "and on from the start when it is set");
+	H.stick_dpad = false;
 	saves_shutdown();
 	rmdir(dir);
 	port_devices();

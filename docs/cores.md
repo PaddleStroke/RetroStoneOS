@@ -15,14 +15,14 @@ frontend must implement libretro HW rendering for them only; see [Nintendo 64](#
 | System | Core (package) | Upstream commit | Build flags (make) | Expected on A20 (2x A7 @ ~1 GHz) | BIOS | Known issues |
 |---|---|---|---|---|---|---|
 | NES, Famicom, FDS | fceumm (`libretro-fceumm`) | [`236ccdf`](https://github.com/libretro/libretro-fceumm/commit/236ccdfc911e84c60fea6b9d0699c2d440a8de14) 2026-08-22 | `-f Makefile.libretro platform=armv-neon-hardfloat` (-marm -mfloat-abi=hard, -O2, RGB565) | Full speed with a large margin (NES cores ran full speed on ~200 MHz ARM9 handhelds). | `disksys.rom` for FDS only | None known. The `unix` platform would force XRGB8888, which is why we use `armv`. |
-| SNES / Super Famicom (**default**) | snes9x2005 (`libretro-snes9x2005`) | [`deb49d8`](https://github.com/libretro/snes9x2005/commit/deb49d80d1836e3e737480a326e31a54c46c04ae) 2026-07-22 | `-f Makefile platform=armv-hardfloat` (-marm -mfloat-abi=hard, -O2) | Full speed for the whole library, SuperFX and SA-1 included (Star Fox 2 holds 60 fps on a Pi 2 class A7). | none | Less accurate: old APU with timing hacks, no MSU-1 or BS-X. |
-| SNES / Super Famicom (per game) | snes9x2010 (`libretro-snes9x2010`) | [`fe690dd`](https://github.com/libretro/snes9x2010/commit/fe690dd321fa5a46b5234a2bde089d2518c62b0e) 2026-09-21 | `-f Makefile.libretro platform=rpi2 LIBM=-lm` (-mcpu=cortex-a7 -mfpu=neon-vfpv4, -ffast-math, NEON tile renderer) | Full speed for most non-chip games; SuperFX/SA-1 titles drop to ~45-55 fps (Star Fox 2 intro: 47 fps on a Pi 2). | none | `rpi2` branch forgets `-lm` (link fails on `ceilf`), hence `LIBM=-lm`. |
+| SNES / Super Famicom (**default**) | snes9x2005 (`libretro-snes9x2005`) | [`deb49d8`](https://github.com/libretro/snes9x2005/commit/deb49d80d1836e3e737480a326e31a54c46c04ae) 2026-07-22 | `-f Makefile platform=armv-hardfloat` (-marm -mfloat-abi=hard, -O2; our patches: NEON for the picture and the sound mixing) | Full speed for the whole library, SuperFX and SA-1 included (Star Fox 2 holds 60 fps on a Pi 2 class A7). | none | Less accurate: old APU with timing hacks, no MSU-1 or BS-X. |
+| SNES / Super Famicom (per game) | snes9x2010 (`libretro-snes9x2010`) | [`fe690dd`](https://github.com/libretro/snes9x2010/commit/fe690dd321fa5a46b5234a2bde089d2518c62b0e) 2026-09-21 | `-f Makefile.libretro platform=rpi2 LIBM=-lm` (-mcpu=cortex-a7 -mfpu=neon-vfpv4, -ffast-math, NEON tile renderer) | Full speed for most non-chip games; SuperFX/SA-1 titles drop to ~45-55 fps (Star Fox 2 intro: 47 fps on a Pi 2). | none | `rpi2` branch forgets `-lm` (link fails on `ceilf`), hence `LIBM=-lm`. The picture is drawn on a second thread (`snes9x_2010_threaded_ppu`, see snes9x2010.ini), not yet timed on the console. |
 | Mega Drive/Genesis, Master System, Game Gear, SG-1000, 32X, Mega-CD/Sega CD, Pico | picodrive (`libretro-picodrive`) | [`ab02114`](https://github.com/libretro/picodrive/commit/ab021146b70eef7ec0ac2afe06a94e9b4c16ef74) 2026-09-04 (git + submodules) | `-f Makefile.libretro platform=rpi2 ARCH=arm`, host `CYCLONE_CC/CXX`, `-Wl,-z,noexecstack` | MD/SMS/GG/Sega CD: full speed with a large margin (PicoDrive was written for 200 MHz ARM9). 32X: full speed for most games thanks to the SH-2 dynarec; a few heavy titles (Virtua Racing Deluxe, Virtua Fighter) may drop frames. | Sega CD: `bios_CD_U/E/J.bin` | TEXTREL in the .so (ARM asm, harmless with glibc). Needs `-z noexecstack` (see below). |
 | Game Boy, Game Boy Color | gambatte (`libretro-gambatte`) | [`d9d6cd0`](https://github.com/libretro/gambatte-libretro/commit/d9d6cd06382d1ced30de34d56d3609452323dab1) 2026-08-21 | `-f Makefile.libretro platform=rpi2 HAVE_NETWORK=0` (-mcpu=cortex-a7 -mfpu=neon-vfpv4, -O2) | Full speed with a large margin. | optional `gb_bios.bin`, `gbc_bios.bin` | None known. |
-| Game Boy Advance | gpsp (`libretro-gpsp`) | [`5819380`](https://github.com/libretro/gpsp/commit/5819380c2ffb0900219d700a382ee68c464ebb99) 2026-09-19 | `-f Makefile platform=rpi2` (ARM dynarec, `MMAP_JIT_CACHE=1`, -O3, -ffast-math) | Full speed for nearly all games (gpSP's dynarec was full speed on 400-600 MHz ARM handhelds). | optional `gba_bios.bin` (built-in open BIOS otherwise) | A few games need the official BIOS. |
-| PlayStation | pcsx_rearmed (`libretro-pcsx-rearmed`) | [`ff81ed1`](https://github.com/libretro/pcsx_rearmed/commit/ff81ed17a15241d2f3730cdd7585b38e172532ca) 2026-09-24 | `-f Makefile.libretro platform=rpi2` (`DYNAREC=ari64`, `BUILTIN_GPU=neon`, `HAVE_NEON_ASM=1`, `NDRC_THREAD=1`, async GPU/SPU/CD, -O3) | Full speed for most 2D and many 3D games at native resolution, which is what the Pandora (1 GHz A8) and Pi 2 run. Heavy 3D titles may need frameskip. Use the second core: keep dynarec thread and GPU thread on. Keep NEON "enhanced resolution" off. | optional `scph5500/5501/5502.bin` (HLE BIOS otherwise) | HLE BIOS: no memory card manager, some games fail. |
-| Arcade (MAME 0.78 romset) | mame2003_plus (`libretro-mame2003-plus`) | [`546424f`](https://github.com/libretro/mame2003-plus-libretro/commit/546424f3cd46674e996867ac26bd1060011739df) 2026-09-24 | `-f Makefile platform=rpi2 USE_CYCLONE=1 USE_DRZ80=1`, `-Wl,-z,noexecstack` (-O2, -ffast-math) | 80s boards and most 16-bit boards at full speed. Cyclone/DrZ80 are used automatically for the drivers on the core's compatibility list. 90s 3D/DSP-heavy boards (Midway T/X/Wolf units, Seta 2, ...) are too slow. | zip BIOS sets next to the games (`neogeo.zip`, ...) | TEXTREL (Cyclone/DrZ80 asm). 28 MB stripped. |
-| Arcade (current FBNeo romset), Neo Geo | fbneo (`libretro-fbneo`) | [`aceeebe`](https://github.com/libretro/FBNeo/commit/aceeebed9e7edc8a28652365a064baee9a16e274) 2026-09-23 | `-C src/burner/libretro platform=rpi2` (`USE_CYCLONE=1`, `HAVE_NEON=1`, -O3), `-Wl,-z,noexecstack` | Neo Geo, CPS-1, most CPS-2, Toaplan, Cave, Sega System 16/18: full speed on Pi 2/3 class hardware with Cyclone. Expect the same here, with some CPS-2/Cave titles at the limit. CPS-3, PGM2 and other 32-bit boards are too slow. | `neogeo.zip` (FBNeo set) next to the games | 59 MB stripped. TEXTREL. Builds in about 2 minutes on the 16-core host (-j12). |
+| Game Boy Advance | gpsp (`libretro-gpsp`) | [`5819380`](https://github.com/libretro/gpsp/commit/5819380c2ffb0900219d700a382ee68c464ebb99) 2026-09-19 | `-f Makefile platform=rpi2` (ARM dynarec, `MMAP_JIT_CACHE=1`, -O3, -ffast-math; our patches: NEON for 16-colour tiles, a table for indirect branches from upstream, translated RAM code is used again if it did not change) | Full speed for nearly all games (gpSP's dynarec was full speed on 400-600 MHz ARM handhelds). | optional `gba_bios.bin` (built-in open BIOS otherwise) | A few games need the official BIOS. |
+| PlayStation | pcsx_rearmed (`libretro-pcsx-rearmed`) | [`ff81ed1`](https://github.com/libretro/pcsx_rearmed/commit/ff81ed17a15241d2f3730cdd7585b38e172532ca) 2026-09-24 | `-f Makefile.libretro platform=rpi2` (`DYNAREC=ari64`, `BUILTIN_GPU=neon`, `HAVE_NEON_ASM=1`, `NDRC_THREAD=1`, async GPU/SPU/CD, -Ofast; patches 0001 to 0005) | Full speed for most 2D and many 3D games at native resolution, which is what the Pandora (1 GHz A8) and Pi 2 run. Heavy 3D titles may need frameskip. Use the second core: keep dynarec thread and GPU thread on. Keep NEON "enhanced resolution" off. | optional `scph5500/5501/5502.bin` (HLE BIOS otherwise) | HLE BIOS: no memory card manager, some games fail. |
+| Arcade (MAME 0.78 romset) | mame2003_plus (`libretro-mame2003-plus`) | [`546424f`](https://github.com/libretro/mame2003-plus-libretro/commit/546424f3cd46674e996867ac26bd1060011739df) 2026-09-24 | `-f Makefile platform=rpi2 USE_CYCLONE=1 USE_DRZ80=1`, `-Wl,-z,noexecstack` (-O2, -ffast-math) | 80s boards and most 16-bit boards at full speed. Cyclone/DrZ80 are used automatically for the games named in the core's own list (`src/mame2003/frontend_list.h`, exact names: no CPS-2 game and less than half of the CPS-1 and Neo Geo games are in it). The others use the C CPU cores, unless the option `mame2003-plus_cyclone_mode` says otherwise. 90s 3D/DSP-heavy boards (Midway T/X/Wolf units, Seta 2, ...) are too slow. | zip BIOS sets next to the games (`neogeo.zip`, ...) | TEXTREL (Cyclone/DrZ80 asm). 28 MB stripped. |
+| Arcade (current FBNeo romset), Neo Geo | fbneo (`libretro-fbneo`) | [`aceeebe`](https://github.com/libretro/FBNeo/commit/aceeebed9e7edc8a28652365a064baee9a16e274) 2026-09-23 | `-C src/burner/libretro platform=rpi2` (`USE_CYCLONE=1`, `HAVE_NEON=1`, -O3), `-Wl,-z,noexecstack` | Neo Geo, CPS-1, most CPS-2, Toaplan, Cave, Sega System 16/18: full speed on Pi 2/3 class hardware. Cyclone is compiled in but **off by default** (option `fbneo-cyclone`): its saved games do not work with those of the C 68000, so the C core is what runs. Expect full speed here too, with some CPS-2/Cave titles at the limit. CPS-3, PGM2 and other 32-bit boards are too slow. | `neogeo.zip` (FBNeo set) next to the games | 59 MB stripped. TEXTREL. Builds in about 2 minutes on the 16-core host (-j12). |
 | Nintendo 64 (**default**) | parallel_n64 (`libretro-parallel-n64`), GLES2 | [`6e4c44c`](https://github.com/libretro/parallel-n64/commit/6e4c44c51885c8dc16e46d68464c517e6fca6712) 2026-09-19 | `platform=unix ARCH=arm WITH_DYNAREC=arm HAVE_NEON=1 GLES=1 GL_LIB=-lGLESv2 CPUFLAGS="-DNO_ASM -DARM -D__arm__ -DARM_ASM -D__NEON_OPT -DNOSSE -DARM_FIX"`, `-Wl,-z,noexecstack` (-Ofast) | **A subset of games only.** Light titles run close to full speed with frameskip; many 3D games are slow. See [N64 performance](#n64-performance). | none | Needs GLES2 HW rendering in the frontend. Upstream default renderer (gliden64) is not built for GLES2; our defaults: rice, auto frameskip (RetroStoneOS patch 0001). |
 | Nintendo 64 (per game, experimental) | mupen64plus_next (`libretro-mupen64plus-next`), GLES2 | [`6752836`](https://github.com/libretro/mupen64plus-libretro-nx/commit/6752836de8b224febfd5708444755b77712ac939) 2026-09-12 | `platform=rpi2-mesa ARCH=arm` (GLES2 + EGL, ari64, NEON, -mcpu=cortex-a7 -mfpu=neon-vfpv4), `-U_LARGEFILE64_SOURCE`, `-Wl,-z,noexecstack` | Slower than parallel_n64 (GLideN64 is heavier); for games the light renderers draw wrong. Unproven on lima. | none | GLideN64 GLES2 path runs at fp16 on Mali-400. Complex combiner shaders may hit lima compiler limits. Experimental. |
 | PC Engine / TurboGrafx-16, PC Engine CD | mednafen_pce_fast (`libretro-beetle-pce-fast`) | [`1c693c6`](https://github.com/libretro/beetle-pce-fast-libretro/commit/1c693c630121366f0b819d785762f1ce5b3a68d0) 2026-09-25 | `-f Makefile platform=rpi2` (-DARM -mcpu=cortex-a7 -mfpu=neon-vfpv4, -O2, -ffast-math, CHD) | Full speed, HuCard and CD (Pi 2 class hardware runs it full speed; the "fast" core was written for that). CD-DA from .ogg tracks costs a little extra (Tremor decode). | `syscard3.pce` for CD games | No SuperGrafx (.sgx): that is mednafen_supergrafx ([third batch](#third-batch-computers-fantasy-consoles-and-game-engines)). |
@@ -149,6 +149,20 @@ maintenance after that, to save a system call, and expected the processor to tak
 Cortex-A7 can mix both: it runs the old target's instructions with the new target's program counter, and the game ends with
 signal 11. It is rare (3 of 384 runs of one game on a RetroStone2) and can hit any game. The patch does the cache maintenance
 on 32-bit ARM too, as the emulator always did on 64-bit ARM. No difference in speed was measured.
+
+## PlayStation: less work for sound, films and drawing
+
+Four more patches, applied by Buildroot. Sound and films belong to the processor core that also runs the game, drawing to the other one:
+
+- `0002-asm-fix-more-callee-save-reg-violations.patch` (upstream, notaz): the sound mixer and a part of the GTE code changed NEON
+  registers that belong to the calling function.
+- `0003-spu-larger-blocks-and-the-reverb-in-ARM-assembler.patch` (upstream, notaz): about half of the instructions for sound in
+  play. `reverb.c` has CRLF line ends, so `.gitattributes` keeps git from changing this patch.
+- `0004-mdec-decode-films-with-NEON.patch` (ours): about half of the instructions for decoding films.
+- `0005-gpu_neon-shorter-setup-loop-for-shaded-textured-polygons.patch` (ours): a shorter loop for the most usual kind of polygon.
+
+Picture and sound of our test games stay the same. Counted in QEMU with a cache model, not timed on a console. Upstream's `f6c94b09`
+("drc: check before invalidation") made a game stop for good while loading in our test, so look for that when the core is updated.
 
 ## Nintendo 64
 
@@ -387,7 +401,9 @@ glide64. They are counters only and hold nothing of a game.
 harmless, so the package stops instead of using one:
 
 - **Changed source** (a new version, a changed patch): GCC stops with `coverage-mismatch` and names the function. This
-  is its default; do not turn it off.
+  is its default; do not turn it off. A changed file can also be built without records: take its `.gcda` file out of
+  `profile.tar.gz`. That was done for the three files of patches 0002 and 0003 below (`alist.c`, `audio.c` and
+  `new_dynarec.c`), until the next recording.
 - **Another GCC**: it would ignore the records with only a warning. The package compares the version with
   `LIBRETRO_PARALLEL_N64_PROFILE_GCC` before it compiles anything.
 - **Other compiler options** are not checked. Without `-D_FORTIFY_SOURCE=2` (`BR2_FORTIFY_SOURCE_2`), GCC 14.3.0 itself
@@ -405,6 +421,13 @@ To make new records:
 
 **Other boards.** The RetroStone1, the H3 boards and the Pi 2 are Cortex-A7 too and get this build. It was not run on
 them.
+
+**Two speed patches** go with it. Both keep the picture, the sound and the saved states exactly as they were:
+
+- `0002-rsp-hle-neon-audio.patch`: the games' sound is mixed four to eight samples at a time (NEON) instead of one by
+  one. 32-bit ARM only.
+- `0003-new-dynarec-arm-returns.patch`: in the recompiled game code, most returns from a function find their target in
+  a small table. It was there before, but nothing ever filled it, so every return searched the big one.
 
 **Undo.** Remove the `ifeq ($(BR2_arm)$(BR2_cortex_a7),yy)` block in `libretro-parallel-n64.mk` and run
 `make O=~/rsos/output libretro-parallel-n64-dirclean all`.
@@ -556,7 +579,7 @@ Two facts shape the choices:
 | Core | RetroStone2 (arm-a7, unchanged) | aarch64 Cortex-A72 (Pi 4) | aarch64 Cortex-A53 (Pi 3) | other aarch64 | x86_64 | Dynarec / asm |
 |---|---|---|---|---|---|---|
 | beetle-ngp, beetle-pce-fast, beetle-wswan, bluemsx, gambatte, gearboy, gearcoleco, gearsystem, snes9x2010 | `rpi2` | `rpi4_64` | `rpi3_64` | `unix` | `unix` | none (snes9x2010: NEON or SSE2 tile renderer, automatic) |
-| fbneo | `rpi2` (Cyclone, NEON) | `rpi4_64` | `rpi3_64` | `unix` | `unix` | Cyclone and the NEON flags are ARM32 only; no x86_64 DRC |
+| fbneo | `rpi2` (Cyclone as an option, NEON) | `rpi4_64` | `rpi3_64` | `unix` | `unix` | Cyclone and the NEON flags are ARM32 only; no x86_64 DRC |
 | pcsx_rearmed | `rpi2` (ari64, NEON asm GPU) | `rpi4_64` (ari64 arm64, SIMD C GPU) | `rpi3_64` | `unix` (ari64 arm64) | `unix` (lightrec) | never `HAVE_NEON_ASM=1` off ARM32 |
 | prosystem | `rpi2` | `rpi4` (its 64-bit A72 branch) | `rpi3_64` | `unix` | `unix` | none |
 | smsplus-gx, stella2014 | `rpi2` | `unix` | `unix` | `unix` | `unix` | their rpi branches are 32-bit only |
@@ -814,6 +837,9 @@ Other points for the frontend's `.ini` parser and BIOS check:
 - BIOS section names can contain spaces, parentheses and a slash: `[bios:7800 BIOS (U).rom]`,
   `[bios:Machines/Shared Roms/MSX2P.rom]`. The name after `bios:` is the path relative to the system directory, up to
   the closing `]`.
+- **RetroStoneOS patch** in gearsystem and smsplus (`0001-libretro-a-state-does-not-change-the-controller.patch`): their
+  saved states hold the kind of controller, so a state made with a Sports Pad or a paddle (0.1.6 with the analog stick)
+  brought it back and the d-pad did nothing. The controller the host plugged in now stays; same state format.
 - BIOS names are case-sensitive: smsplus opens `BIOS.col`, gearcoleco `colecovision.rom` (the same file).
 - `required = <systems>` is used where systems share a core: `syscard3.pce` is required for `pcenginecd` only, and
   `BIOS.col` for `coleco` only.
@@ -991,8 +1017,8 @@ Evaluation (source `194024931935`, BSD-3-Clause):
   and CD libraries are listed as compatible.
 - **CPU cost on the A20.** A C 68000 interpreter (Musashi) at 12 MHz, a C Z80 at 4 MHz, the ymfm YM2610 (MAME's
   accurate FM core, ported to C) at its native rate plus a speex resampler, and a line-based LSPC. It is
-  single-threaded, so the second core stays idle, and it has no asm or dynarec. For comparison, fbneo on ARM32 runs the
-  Neo Geo 68000 through Cyclone (asm) precisely to save CPU. On AArch64, where Cyclone does not exist, fbneo's C 68000
+  single-threaded, so the second core stays idle, and it has no asm or dynarec. For comparison, fbneo also runs the
+  Neo Geo 68000 in C by default (Cyclone is an option, ARM32 only). On AArch64, where Cyclone does not exist, it
   is reported full speed on 1.2-1.5 GHz Cortex-A53/A35 handhelds, which are somewhat faster per clock than a 1 GHz A7.
   Geolith adds tighter synchronisation and a heavier FM core on top.
 - **Verdict: plausible but borderline.** Some games may run at full speed and others may not. It is worth measuring
@@ -1059,7 +1085,7 @@ free game data for two of them. All are in the three defconfigs; none is experim
 
 | System (folder) | Core (package) | Upstream commit | Build flags on the RetroStone2 | Expected on A20 (2x A7 @ ~1 GHz) | BIOS | Known issues |
 |---|---|---|---|---|---|---|
-| Doom engine (`doom`) | prboom (`libretro-prboom`) | [`d20300d`](https://github.com/libretro/libretro-prboom/commit/d20300de2d32e5b8e8b0a0f15b1e1a889583d248) 2026-09-15 | `platform=unix` (-O2, C99; NEON column/span drawers from the wrapper's `-mfpu=neon-vfpv4`) | Full speed at 320x200 (Doom ran on 100-200 MHz ARM handhelds). | none (`prboom.wad` compiled in) | A PWAD needs its IWAD in the same folder (or the system directory). |
+| Doom engine (`doom`) | prboom (`libretro-prboom`) | [`d20300d`](https://github.com/libretro/libretro-prboom/commit/d20300de2d32e5b8e8b0a0f15b1e1a889583d248) 2026-09-15 | `platform=unix` (-O2, C99; NEON column/span drawers from the wrapper's `-mfpu=neon-vfpv4`). **RetroStoneOS patch** `0001-r_plane-clear-only-the-columns-in-view.patch`: less memory to clear for each floor and ceiling, same picture | Full speed at 320x200 (Doom ran on 100-200 MHz ARM handhelds). | none (`prboom.wad` compiled in) | A PWAD needs its IWAD in the same folder (or the system directory). |
 | PICO-8 (`pico8`) | fake08 (`libretro-fake08`) | [`814991a`](https://github.com/jtothebell/fake-08/commit/814991a2571ad3970e386cef48f3b148aa1c27b9) 2026-06-13 (git + submodule `z8lua`) | `platform=unix` (-O2, C++17) | Most carts full speed (the Miyoo Mini, 2x A7 @ 1.2 GHz, runs it); CPU-heavy carts (3D demos, big particle effects) slow down. | none | Not the official PICO-8: a few carts that use undocumented behaviour differ. |
 | MS-DOS (`dos`) | dosbox_pure (`libretro-dosbox-pure`) | [`73e03aa`](https://github.com/schellingb/dosbox-pure/commit/73e03aa145e0549ed4d5a20f8e65532714da33f5) 2026-09-15 | Makefile's generic Linux build (-O2, its own `CFLAGS`), DOSBox **dynrec ARMV7LE**, `-pthread` | Real-mode and 286/386 games full speed (Commander Keen, Prince of Persia, Monkey Island, Wolf3D); 486-class games (DOS Doom full screen, Duke 3D) slow. See [DOS](#dos-dosbox-pure). | none | Keyboard-heavy games need the core's on-screen keyboard (a USB keyboard needs host support, not there yet). |
 | ScummVM (`scummvm`) | scummvm (`libretro-scummvm`) | [`fcbce3a`](https://github.com/libretro/scummvm/commit/fcbce3ae815269dacdc309092bc92ccc6d3e13bb) 2026-09-19 + libretro-deps `bab7d25`, libretro-common `879c8d5` | `platform=unix HAVE_NEON=1 LITE=1 FORCE_OPENGLNONE=1 USE_MT32EMU=0 USE_FLUIDSYNTH=0 USE_IMGUI=0` (-O3) | 320x200 engines (SCUMM, AGI, SCI0-1.1, Kyrandia, Simon, Sky, Queen, Lure) full speed; 640x480/video-heavy games (The 7th Guest, SCI32, Broken Sword cutscenes) slower. | none | No libretro save states (ScummVM's own saves work). 31 MB. See [ScummVM](#scummvm). |

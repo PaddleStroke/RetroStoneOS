@@ -82,6 +82,7 @@ The child writes lines on `--status-fd N` (fd 3 from `host_launch()`): `error <m
 `running <game>`, `autostate <bytes> <ms>` (the `.state.auto` was written at exit: `res.auto_state_saved`, section
 7.1), `poweroff`; batch 2: `playtime <s>` (the total play time of this run, every `--playtime-report` s (300) and
 at exit: `res.playtime_s`), `setting scale|cpu <value>` (changed in the in-game menu, to be kept for this game),
+`setting stick_dpad 0|1` (the same, kept for the system),
 `switch <n>` (the game switcher's choice: `res.switch_to`). `host_launch_opts.on_status(kind, arg, user)` gets
 each line as it comes (main.c saves the play time as it grows).
 
@@ -217,7 +218,7 @@ of the first batch, including parallel-n64. The second-batch cores use a subset 
 | `SET_PIXEL_FORMAT` | all | RGB565, XRGB8888, 0RGB1555 (default); re-creates the surface if it changes after load |
 | `SET_GEOMETRY` | fceumm, snes9x2010, picodrive, pcsx, mame, fbneo, n64 | `display_set_scaling()` with the new aspect; frame size per frame via `display_present_frame()` |
 | `SET_SYSTEM_AV_INFO` | fceumm, picodrive, gambatte, gpsp, pcsx, fbneo, n64 | new surface if max size changed, pacing mode and resample ratio re-evaluated |
-| `GET_CAN_DUPE` | snes9x2010, gambatte, pcsx, n64 | true; a NULL frame keeps the screen, and in vsync mode waits one vblank (`drmWaitVBlank`) |
+| `GET_CAN_DUPE` | snes9x2010, gambatte, pcsx, n64 | true; a NULL frame keeps the screen; in vsync mode the run still takes its vblank (§8) |
 | `GET_OVERSCAN` | - | true (show it) |
 | `SET_ROTATION` | fbneo (mame, wswan) | 1-3: **true**, the host turns every frame in software before anything uses it (`frame_rotate()`; the planes cannot rotate). 0: noted, but **false**, so that MAME 2003-Plus and Beetle WonderSwan, which try 0 first, keep rotating by themselves. FBNeo never looks at the answer (issue #21). TODO(hw): check a vertical shooter in `fbneo` |
 | `GET_TARGET_REFRESH_RATE` | fbneo | the rate the host really runs the core at (display Hz in vsync mode, else the core fps) |
@@ -521,14 +522,25 @@ Let `F` be the core fps, `S` its sample rate, `R` the display refresh (`display_
   display-design.md §3.1; PAL 50 Hz and 54-58 Hz arcade on a 60 Hz output):
   the core runs at its own `F`. Before each run the loop sleeps (`ppoll` on the display fd, so page-flip events are
   serviced) until the ALSA queue is down to half the buffer: audio is the master clock, `ratio = O / S`. Video uses
-  latest-frame semantics: `display_begin_frame(0)` tells whether a buffer is free; if not the frame is skipped (the
+  latest-frame semantics: `display_begin_frame(0)` tells whether a buffer is free (it reads the event of a flip that
+  completed while the core ran); if not the frame is skipped (the
   screen keeps the previous one, counted), and when the screen is faster than the core it simply shows frames longer
   (judder at 78.6 Hz, which is why the LCD should be retimed to 60 Hz: TODO(hw) in the DTS).
 - **Timer** when there is no audio device (or during an output switch): `CLOCK_MONOTONIC` at `F`.
 - **Free-run** for `--headless` tests.
 
-A `NULL` (dupe) frame in vsync mode waits one vblank with `drmWaitVBlank()` so the loop keeps its period. The mode is
-re-evaluated on every output change (`on_output`) and `SET_SYSTEM_AV_INFO`.
+**Runs without a new frame, and late runs, in vsync mode** (`vsync_wait()`, `pacing_vsync_wait()`): after every
+`retro_run()` the host compares the CRTC's vblank count with the one that run should end at (one more per run) and
+waits with `drmWaitVBlank()` only if it is early. So a `NULL` (dupe) frame keeps the loop's period, the frame after one
+does not start early (a light 30 fps game ran at twice its speed), and a run that took longer than a refresh is made up
+by the next ones (30 ms + 5 ms of work no longer cost three refreshes). At most 2 vblanks are made up; more than that,
+a full sound buffer, an underrun, a menu or an output change starts the count again. If the count cannot be read (the
+screen is gone), the clock fills each run up to one period. The mode is re-evaluated on every output change (`on_output`) and `SET_SYSTEM_AV_INFO`.
+
+**A core that is too slow, on the audio clock** (`pacing_audio_target()`): the silence that refills the buffer after an
+underrun stands for sound the core is late with. Measured against the plain target (half the buffer) it made the loop
+sleep although the core was behind (a third of the time at 65 % speed), so the target is raised by that silence, never
+above "one run's sound still fits", and comes back down by 1 % of a run per run.
 
 ### Overlay
 
@@ -671,6 +683,11 @@ the input layer; the host only consumes its hotkey queue:
 **N64 without a stick**: `input_set_dpad_to_analog(port, true)` for every port without an analog source (also a toggle
 on the Controls page).
 
+**The stick as the d-pad** (Controls page, "Stick as D-pad", off by default): `input_set_stick_to_dpad()` on every port. The
+left stick presses the d-pad from 50 % until it is back under 35 %, a diagonal presses two, the real d-pad wins on its
+axis, and the core reads a centred stick. Kept per system in settings.ini (`stick_dpad.<system> = 1`): N64, PlayStation,
+Doom and others use the stick themselves.
+
 **Fast-forward** (Select+R2 toggles it; also the menu's Fast-forward item, `host_set_ff()`): N runs of the core per
 shown frame, N = `ff_speed` (2..4, default 3; `--ff-speed`). Only the last run is shown; the audio of every run is
 dropped and the ring gets silence, so the sound is muted while it lasts (no pitch-shifted chipmunk sound, no ring
@@ -718,7 +735,7 @@ UI navigation (key repeat). Pages:
 - **Benchmark**: how many settings, the estimated time, "Start benchmark" (section 18). **Benchmark results** (opened
   by itself after a benchmark): the runs in rank order with speed and effective fps, "Use this for this game",
   "Resume game"; the status line gives the report's path.
-- **Controls**: players 1-4 (pad name, stick), "D-pad as left stick (P1)", the core's input descriptors for P1.
+- **Controls**: players 1-4 (pad name, stick), "D-pad as left stick (P1)", "Stick as D-pad", the core's input descriptors for P1.
 
 A: select, B/Start: back (resume from the main page), L/R: page up/down. On close the game surface is restored and
 the pacing restarts from zero. `rsos-run --menu-shot FILE.png` renders the main and options pages without a display.
@@ -792,8 +809,10 @@ Nothing GL-related runs unless a core calls `SET_HW_RENDER`. Then:
   SCANOUT | RENDERING)`, an EGL window surface on it, the context made current on it, `eglSwapInterval(0)` (the display
   paces), and a two-attribute textured-quad program.
 - **Each frame** (`video_refresh(RETRO_HW_FRAME_BUFFER_VALID, w, h)`), `hwr_present()`:
-  1. in audio-clock mode, if `display_flip_pending()` the frame is skipped before any GPU work;
-  2. the `w x h` region of the core's FBO texture is drawn with one quad into the top-left `w x h` of the window
+  1. in audio-clock mode, if `display_flip_pending()` (a flip that is done by now does not count) the frame is
+     skipped before any GPU work;
+  2. the window is cleared (without that the Mali loads its old contents before drawing over them), and the `w x h`
+     region of the core's FBO texture is drawn with one quad into the top-left `w x h` of the window
      (viewport `(0, H − h, w, h)`: GL rows are bottom-up and Mesa presents window surfaces upright). **The plane cannot
      flip vertically**, so `bottom_left_origin` is handled here: a bottom-left frame is copied as is, a top-left one
      is flipped by the texture coordinates. The GL state the quad touches (program, texture unit and binding, array

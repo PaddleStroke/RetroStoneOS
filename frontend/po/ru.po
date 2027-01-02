@@ -344,6 +344,10 @@ msgstr "%s (стик)"
 msgid "D-pad as left stick (P1)"
 msgstr "Крестовина как левый стик (P1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Стик как крестовина"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Вверх"
@@ -1247,6 +1251,45 @@ msgstr "Выключать экран через"
 
 msgid "Battery gauge"
 msgstr "Измерение заряда"
+
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Быстрее (+5%)"
+
+msgid "Fastest (+10 %)"
+msgstr "Максимум (+10%)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "При следующем запуске консоль попробует повышенную скорость процессора и проверит её коротким тестом. Скорость сохранится, если всегда выключать консоль как обычно. Если консоль зависнет, удерживай кнопку питания, чтобы выключить её: потом она сама вернётся к обычной скорости."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "Я ПРИНИМАЮ РИСК"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "На свой страх и риск. Процессор будет работать сверх пределов, установленных его производителем. Это может медленно и необратимо повредить консоль, даже если кажется, что всё работает."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "Ускорение памяти не удалось"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Ускорение процессора не удалось"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "Частота процессора сейчас"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "до %d МГц"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "Скорость процессора"
 
 #, c-format
 msgid "Time zone: %s"

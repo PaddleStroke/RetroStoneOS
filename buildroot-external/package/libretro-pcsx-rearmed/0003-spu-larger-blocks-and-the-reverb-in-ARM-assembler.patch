@@ -1,0 +1,1035 @@
+From: notaz <notasas@gmail.com>
+Subject: [PATCH] spu: larger blocks and the reverb in ARM assembler
+
+From https://github.com/notaz/pcsx_rearmed (GPL-2.0-or-later, as this core),
+commits d24454caee2a2462762778a09a2b3d1284a4db76 "spu: use larger blocks" and
+f46de41f7e39472d13d76fcb134f3aaea159ca84 "spu: new reverb asm".
+
+Same sound, sample for sample, for about half of the instructions.
+This file has CRLF line ends in the part for reverb.c: see .gitattributes.
+---
+diff --git a/plugins/dfsound/arm_utils.S b/plugins/dfsound/arm_utils.S
+index a1c79ef..c24aa9d 100644
+--- a/plugins/dfsound/arm_utils.S
++++ b/plugins/dfsound/arm_utils.S
+@@ -16,6 +16,7 @@
+ ptr_ChanBuf:   .word ESYM(ChanBuf)
+ #endif
+ 
++.syntax unified
+ .text
+ .align 2
+ 
+@@ -123,7 +124,7 @@ FUNCTION(mix_chan): @ (int *SSumLR, int count, int lv, int rv)
+     blt         mc_finish
+     stmia       r2!, {r6-r8,lr}
+     bgt         0b
+-    ldmeqfd     sp!, {r4-r8,pc}
++    ldmfdeq     sp!, {r4-r8,pc}
+ 
+ mc_finish:
+     stmia       r2!, {r6,r7}
+@@ -154,6 +155,386 @@ FUNCTION(mix_chan_rvb): @ (int *SSumLR, int count, int lv, int rv, int *rvb)
+ 
+ #endif
+ 
++#if defined(HAVE_ARMV5)
++
++@ rd = ssat(rd, 16), t is trashed (pre-ARMv6: lr must be 0x7fff)
++.macro ssat16_ rd t
++#ifdef HAVE_ARMV6
++    ssat        \rd, #16, \rd
++#else
++    mov         \t, \rd, asr #15
++    teq         \t, \rd, asr #31
++    eorne       \rd, lr, \rd, asr #31
++#endif
++.endm
++
++@ adpcm: x[i] = ssat16((nibble << 12 >> shift) + (x[i-1] * f0 >> 6) + (x[i-2] * f1 >> 6))
++@ the (x * f) >> 6 terms are smlawb with f << 10, which is exact.
++@ Only x[i-1] -> smlawb -> ssat -> x[i] is serial, so the nibble and the
++@ x[i-2] term (A) of the next sample are computed while waiting for it.
++@ regs: r0 buf + 2 (out), r1 src, r2 f0 << 10, r3 shift + 16, r4 r5 x,
++@ r6 r7 bytes, r8 A, r9 temp, r10 count, r12 f1 << 10, lr 0x7fff (pre-ARMv6)
++
++@ 2 samples from byte bc (A of its low nibble already in r8), bn gets the
++@ next byte, after this r8 has the A of the next byte's low nibble
++@ (last: no next byte)
++.macro adpcm_byte bc bn last=0
++    smlawb      r5, r2, r4, r8         @ lo: x[i-1] in r4
++.if !\last
++    ldrb        \bn, [r1], #1
++.endif
++    and         r9, \bc, #0xf0
++    mov         r9, r9, lsl #24
++    mov         r9, r9, asr r3
++    smlawb      r8, r12, r4, r9        @ A for hi
++    ssat16_     r5, r9
++    strh        r5, [r0], #2
++    smlawb      r4, r2, r5, r8         @ hi
++.if !\last
++    mov         r9, \bn, lsl #28
++    mov         r9, r9, asr r3
++    smlawb      r8, r12, r5, r9        @ A for the next lo
++.endif
++    ssat16_     r4, r9
++    strh        r4, [r0], #2
++.endm
++
++@ like spu.c decode_block_data(): 28 samples from 14 bytes to buf[2..29],
++@ the history (2 previous samples) is buf[0], buf[1]
++FUNCTION(decode_block_data_arm): @ (short *buf, const u8 *src, int predict_nr, int shift_factor)
++    stmfd       sp!, {r4-r10,lr}
++    cmp         r2, #4
++    movhi       r2, #0                 @ filters 5-15: all 0 like filter 0
++    adr         r12, adpcm_coefs
++    ldr         r12, [r12, r2, lsl #2]
++    ldrb        r6, [r1], #1
++    ldrsh       r5, [r0], #2           @ x[i-2] = buf[0]
++    ldrsh       r4, [r0], #2           @ x[i-1] = buf[1]
++    mov         r2, r12, lsl #16
++    mov         r12, r12, asr #16
++    add         r3, r3, #16
++    mov         r2, r2, asr #6         @ f0 << 10
++    mov         r12, r12, lsl #10      @ f1 << 10
++#ifndef HAVE_ARMV6
++    mov         lr, #0x7f00
++    orr         lr, lr, #0xff
++#endif
++    mov         r9, r6, lsl #28
++    mov         r9, r9, asr r3
++    smlawb      r8, r12, r5, r9        @ A for the first lo
++    mov         r10, #6
++0:
++    adpcm_byte  r6, r7
++    adpcm_byte  r7, r6
++    subs        r10, r10, #1
++    bne         0b
++    adpcm_byte  r6, r7
++    adpcm_byte  r7, r6, 1
++    ldmfd       sp!, {r4-r10,pc}
++
++@ f1 << 16 | f0, one cache line
++.align 5
++adpcm_coefs:
++    .word       0, 60, (-52 << 16) | 115, (-55 << 16) | 98, (-60 << 16) | 122
++
++@ dst[i] = buf[pos >> 16], pos += sinc
++FUNCTION(interp_loop_none_arm): @ (int *dst, const short *buf, int pos, int sinc, int n)
++    ldr         r12, [sp]
++    stmfd       sp!, {r4-r6,lr}
++    tst         r12, #1
++    beq         1f
++    mov         lr, r2, lsr #16
++    add         lr, r1, lr, lsl #1
++    add         r2, r2, r3
++    ldrsh       r4, [lr]
++    subs        r12, r12, #1
++    str         r4, [r0], #4
++    popeq       {r4-r6,pc}
++1:
++    add         r4, r2, r3
++    mov         lr, r2, lsr #16
++    mov         r6, r4, lsr #16
++    add         lr, r1, lr, lsl #1
++    add         r6, r1, r6, lsl #1
++    add         r2, r4, r3
++    ldrsh       r5, [lr]
++    ldrsh       r6, [r6]
++    subs        r12, r12, #2
++    stmia       r0!, {r5,r6}
++    bgt         1b
++    ldmfd       sp!, {r4-r6,pc}
++
++@ rd = rs & 0xffff (rs < 1 << 25)
++.macro low16 rd rs
++#ifdef HAVE_ARMV6
++    uxth        \rd, \rs
++#else
++    bic         \rd, \rs, #0x00ff0000
++    bic         \rd, \rd, #0x01000000
++#endif
++.endm
++
++@ dst[i] = (buf[j-2] * (0x10000 - w) + buf[j-1] * w) >> 16, j = pos >> 16,
++@ w = pos & 0xffff, pos += sinc
++@ computed as (a << 16 + (b - a) * w) >> 16, which can overflow in the
++@ middle, but the final value fits in 32 bits, so it's exact (mod 2^32)
++FUNCTION(interp_loop_simple_arm): @ (int *dst, const short *buf, int pos, int sinc, int n)
++    ldr         r12, [sp]
++    stmfd       sp!, {r4-r11,lr}
++    sub         r1, r1, #4             @ buf - 2
++    tst         r12, #1
++    beq         1f
++    mov         r4, r2, lsr #16
++    add         r4, r1, r4, lsl #1
++    ldrsh       r7, [r4]
++    ldrsh       r8, [r4, #2]
++    low16       r9, r2
++    add         r2, r2, r3
++    sub         r8, r8, r7
++    mov         r7, r7, lsl #16
++    mla         r7, r8, r9, r7
++    subs        r12, r12, #1
++    mov         r7, r7, asr #16
++    str         r7, [r0], #4
++    popeq       {r4-r11,pc}
++1:
++    mov         r4, r2, lsr #16
++    add         r6, r2, r3             @ pos for the 2nd sample
++    add         r4, r1, r4, lsl #1
++    mov         r5, r6, lsr #16
++    ldrsh       r7, [r4]               @ a0
++    add         r5, r1, r5, lsl #1
++    ldrsh       r8, [r4, #2]           @ b0
++    low16       r9, r2
++    ldrsh       r10, [r5]              @ a1
++    ldrsh       r11, [r5, #2]          @ b1
++    sub         r8, r8, r7
++    mov         r7, r7, lsl #16
++    mla         r7, r8, r9, r7
++    low16       r9, r6
++    sub         r11, r11, r10
++    mov         r10, r10, lsl #16
++    mla         r10, r11, r9, r10
++    add         r2, r6, r3
++    mov         r7, r7, asr #16
++    mov         r10, r10, asr #16
++    subs        r12, r12, #2
++    stmia       r0!, {r7,r10}
++    bgt         1b
++    ldmfd       sp!, {r4-r11,pc}
++
++
++@ rd = ssat16(rd >> sh), t: temp (pre-ARMv6 only)
++.macro ssat16_asr rd sh t
++#ifdef HAVE_ARMV6
++.if \sh
++    ssat        \rd, #16, \rd, asr #\sh
++.else
++    ssat        \rd, #16, \rd
++.endif
++#else
++.if \sh
++    mov         \rd, \rd, asr #\sh
++.endif
++    mov         \t, \rd, asr #15
++    teq         \t, \rd, asr #31
++    movne       \rd, \rd, asr #31
++    eorne       \rd, \rd, #0x7f00
++    eorne       \rd, \rd, #0x00ff
++#endif
++.endm
++
++@ reverb.c MixREVERB() inner loop, n steps without any buffer wraps
++@ ctx: vLIN | vRIN << 16, vWALL, vIIR, vCOMB1 | vCOMB2 << 16,
++@  vCOMB3 | vCOMB4 << 16, vAPF1 | vAPF2 << 16, VolLeft, VolRight,
++@  28 byte offsets from p (order of enum RO_*)
++@ ctx is copied to the stack. The coefficient regs are reloaded per phase
++@ to have more regs for scheduling. The buffer accesses are in the same
++@ order as in the C code (they may alias).
++#define S_VLR     0
++#define S_C12     12
++#define S_C34     16
++#define S_VOLL    24
++#define S_VOLR    28
++#define S_D(i)    (32 + (i) * 4)
++#define S_CNT     144
++#define S_RVB     148
++#define S_SUM     152
++#define S_FRAME   156
++FUNCTION(reverb_run_arm): @ (const u8 *p, int n, int *SSumLR, const int *RVB, const int *ctx)
++    stmfd       sp!, {r4-r11,lr}
++    ldr         r12, [sp, #9*4]        @ ctx
++    sub         sp, sp, #S_FRAME
++    str         r1, [sp, #S_CNT]
++    str         r2, [sp, #S_SUM]
++    str         r3, [sp, #S_RVB]
++    mov         lr, sp
++    mov         r11, #36/4
++0:
++    ldmia       r12!, {r4-r7}
++    subs        r11, r11, #1
++    stmia       lr!, {r4-r7}
++    bgt         0b
++    ldmia       sp, {r4,r8,r9}         @ vLIN|vRIN, vWALL, vIIR
++
++1:
++    @ same/diff side reflection, r4 vLIN|vRIN, r8 vWALL, r9 vIIR
++    ldr         r1, [sp, #S_D(0)]      @ mLSAME - 1
++    ldr         r2, [sp, #S_D(1)]
++    ldr         r3, [sp, #S_D(2)]
++    ldr         r5, [sp, #S_D(3)]
++    ldr         r12, [sp, #S_RVB]
++    ldr         r6, [sp, #S_D(4)]      @ dLSAME
++    ldrsh       r1, [r0, r1]
++    ldrsh       r2, [r0, r2]
++    ldrsh       r3, [r0, r3]
++    ldrsh       r5, [r0, r5]
++    ldr         r7, [sp, #S_D(5)]
++    ldr         r10, [r12], #16
++    ldr         r11, [r12, #-12]
++    ldrsh       r6, [r0, r6]
++    str         r12, [sp, #S_RVB]
++    ldr         r12, [sp, #S_D(6)]
++    ldrsh       r7, [r0, r7]
++    ssat16_asr  r10, 0, lr
++    ssat16_asr  r11, 0, lr
++    ldr         lr, [sp, #S_D(7)]
++    smulbb      r10, r10, r4           @ Lin
++    smulbt      r11, r11, r4           @ Rin
++    ldrsh       r12, [r0, r12]
++    mov         r1, r1, lsl #14
++    ldrsh       lr, [r0, lr]
++    mov         r2, r2, lsl #14
++    smlabb      r6, r6, r8, r10        @ Lin + dLSAME * vWALL
++    smlabb      r7, r7, r8, r11
++    mov         r3, r3, lsl #14
++    mov         r5, r5, lsl #14
++    smlabb      r12, r12, r8, r10
++    smlabb      lr, lr, r8, r11
++    sub         r6, r6, r1
++    sub         r7, r7, r2
++    sub         r12, r12, r3
++    sub         lr, lr, r5
++    mov         r6, r6, asr #15
++    mov         r7, r7, asr #15
++    mov         r12, r12, asr #15
++    mov         lr, lr, asr #15
++    mla         r1, r6, r9, r1         @ lsame
++    mla         r2, r7, r9, r2         @ rsame
++    ldr         r6, [sp, #S_D(8)]      @ mLSAME
++    ldr         r7, [sp, #S_D(9)]
++    mla         r3, r12, r9, r3        @ ldiff
++    mla         r5, lr, r9, r5         @ rdiff
++    ldr         r10, [sp, #S_D(10)]
++    ldr         r11, [sp, #S_D(11)]
++    ssat16_asr  r1, 14, lr
++    ssat16_asr  r2, 14, lr
++    ldr         r4, [sp, #S_D(12)]     @ mLCOMB1
++    ldr         r8, [sp, #S_D(13)]
++    ssat16_asr  r3, 14, lr
++    ssat16_asr  r5, 14, lr
++    ldr         r9, [sp, #S_D(14)]
++    ldr         r12, [sp, #S_D(15)]
++    strh        r1, [r0, r6]
++    strh        r2, [r0, r7]
++    strh        r3, [r0, r10]
++    strh        r5, [r0, r11]
++
++    @ comb, r5 vCOMB1|2, r6 vCOMB3|4, r7 vAPF1|2
++    ldr         r1, [sp, #S_D(16)]     @ mRCOMB1
++    ldr         r2, [sp, #S_D(17)]
++    ldrsh       r4, [r0, r4]
++    ldrsh       r8, [r0, r8]
++    ldr         r3, [sp, #S_D(18)]
++    ldr         lr, [sp, #S_D(19)]
++    ldrsh       r9, [r0, r9]
++    ldrsh       r12, [r0, r12]
++    ldr         r5, [sp, #S_C12]
++    ldrsh       r1, [r0, r1]
++    ldrsh       r2, [r0, r2]
++    ldrd        r6, r7, [sp, #S_C34]
++    ldrsh       r3, [r0, r3]
++    ldrsh       lr, [r0, lr]
++    smulbb      r4, r4, r5
++    smulbb      r1, r1, r5
++    smlabt      r4, r8, r5, r4
++    smlabt      r1, r2, r5, r1
++    smlabb      r4, r9, r6, r4
++    smlabb      r1, r3, r6, r1
++    ldr         r8, [sp, #S_D(20)]     @ mLAPF1 - dAPF1
++    ldr         r9, [sp, #S_D(21)]
++    smlabt      r4, r12, r6, r4        @ Lout
++    smlabt      r1, lr, r6, r1         @ Rout
++    ldr         r12, [sp, #S_D(22)]    @ mLAPF1
++    ldr         lr, [sp, #S_D(23)]
++
++    @ all-pass 1
++    ldrsh       r10, [r0, r8]
++    ldrsh       r11, [r0, r9]
++    ldr         r2, [sp, #S_D(24)]     @ mLAPF2 - dAPF2
++    ldr         r3, [sp, #S_D(25)]
++    smulbb      r10, r10, r7
++    smulbb      r11, r11, r7
++    ldr         r5, [sp, #S_D(26)]     @ mLAPF2
++    ldr         r6, [sp, #S_D(27)]
++    sub         r4, r4, r10
++    sub         r1, r1, r11
++    ssat16_asr  r4, 14, r10
++    ssat16_asr  r1, 14, r10
++    strh        r4, [r0, r12]
++    strh        r1, [r0, lr]
++    ldrsh       r10, [r0, r8]
++    ldrsh       r11, [r0, r9]
++    ldr         r12, [sp, #S_VOLL]
++    ldr         lr, [sp, #S_VOLR]
++    mov         r10, r10, lsl #14
++    mov         r11, r11, lsl #14
++    smlabb      r4, r4, r7, r10
++    smlabb      r1, r1, r7, r11
++
++    @ all-pass 2
++    ldrsh       r10, [r0, r2]
++    ldrsh       r11, [r0, r3]
++    ldr         r8, [sp, #S_SUM]
++    smulbt      r10, r10, r7
++    smulbt      r11, r11, r7
++    sub         r4, r4, r10
++    sub         r1, r1, r11
++    ssat16_asr  r4, 14, r10
++    ssat16_asr  r1, 14, r10
++    strh        r4, [r0, r5]
++    strh        r1, [r0, r6]
++    ldrsh       r10, [r0, r2]
++    ldrsh       r11, [r0, r3]
++    ldmia       r8, {r2,r3,r5,r6}      @ SSumLR
++    mov         r10, r10, lsl #14
++    mov         r11, r11, lsl #14
++    smlabt      r4, r4, r7, r10
++    smlabt      r1, r1, r7, r11
++
++    @ output
++    add         r0, r0, #2
++    mov         r4, r4, asr #14
++    mov         r1, r1, asr #14
++    mul         r4, r12, r4
++    mul         r1, lr, r1
++    ldr         r9, [sp, #S_CNT]
++    add         r2, r2, r4, asr #15
++    add         r3, r3, r1, asr #15
++    add         r5, r5, r4, asr #15
++    add         r6, r6, r1, asr #15
++    stmia       r8!, {r2,r3,r5,r6}
++    subs        r9, r9, #1
++    str         r8, [sp, #S_SUM]
++    str         r9, [sp, #S_CNT]
++    ldmia       sp, {r4,r8,r9}         @ vLIN|vRIN, vWALL, vIIR
++    bgt         1b
++
++    add         sp, sp, #S_FRAME
++    ldmfd       sp!, {r4-r11,pc}
++
++#endif /* HAVE_ARMV5 */
++
+ #ifdef __ELF__
+ .section .note.GNU-stack,"",%progbits
+ #endif
+diff --git a/plugins/dfsound/reverb.c b/plugins/dfsound/reverb.c
+index a40fb58..9b69635 100644
+--- a/plugins/dfsound/reverb.c
++++ b/plugins/dfsound/reverb.c
+@@ -96,93 +96,158 @@ static void reverb_interpolate(sample_buf_rvb *sb, int curr_addr,
+ }
+ #endif
+ 
++// offsets (in halfwords from curr_addr) of the reverb buffer accesses
++enum {
++ RO_MLSAME_M2, RO_MRSAME_M2, RO_MLDIFF_M2, RO_MRDIFF_M2,
++ RO_DLSAME, RO_DRSAME, RO_DLDIFF, RO_DRDIFF,
++ RO_MLSAME, RO_MRSAME, RO_MLDIFF, RO_MRDIFF,
++ RO_MLCOMB1, RO_MLCOMB2, RO_MLCOMB3, RO_MLCOMB4,
++ RO_MRCOMB1, RO_MRCOMB2, RO_MRCOMB3, RO_MRCOMB4,
++ RO_MLAPF1_D, RO_MRAPF1_D, RO_MLAPF1, RO_MRAPF1,
++ RO_MLAPF2_D, RO_MRAPF2_D, RO_MLAPF2, RO_MRAPF2,
++ RO_CNT
++};
++
++#ifdef HAVE_ARMV5
++// arm_utils.S, the inner loop below
++void reverb_run_arm(const unsigned char *p, int n, int *SSumLR, const int *RVB,
++  const int *ctx);
++#endif
++
++// The accesses are at curr_addr + offset, wrapping to StartAddr once past
++// 0x40000. The samples are processed in runs where nothing wraps, so that
++// within a run all accesses are at fixed distances from the current
++// position, kept as byte deltas in d[].
+ static void MixREVERB(int *SSumLR, int *RVB, int ns_to, int curr_addr,
+   int do_filter)
+ {
+  unsigned short *spuMem = spu.spuMem;
+  const REVERBInfo *rvb = spu.rvb;
+- //sample_buf_rvb *sb = &spu.sb_rvb;
+  int space = 0x40000 - rvb->StartAddr;
+- int mlsame_m2o = rvb->mLSAME + space - 1;
+- int mrsame_m2o = rvb->mRSAME + space - 1;
+- int mldiff_m2o = rvb->mLDIFF + space - 1;
+- int mrdiff_m2o = rvb->mRDIFF + space - 1;
+  int vCOMB1 = rvb->vCOMB1 >> 1, vCOMB2 = rvb->vCOMB2 >> 1;
+  int vCOMB3 = rvb->vCOMB3 >> 1, vCOMB4 = rvb->vCOMB4 >> 1;
+  int vAPF1 = rvb->vAPF1 >> 1, vAPF2 = rvb->vAPF2 >> 1;
+  int vLIN = rvb->vLIN >> 1, vRIN = rvb->vRIN >> 1;
+  int vWALL = rvb->vWALL >> 1;
+  int vIIR = rvb->vIIR;
+- int ns;
+-
+-#if defined(USE_ASYNC_SPU) || defined(WANT_THREAD_CODE)
+- // this is reusing sb_thread[] due to complications with spu_c64x
+- //sb = (sample_buf_rvb *)&spu.sb_thread[MAXCHAN];
+-#endif
+- if (mlsame_m2o >= space) mlsame_m2o -= space;
+- if (mrsame_m2o >= space) mrsame_m2o -= space;
+- if (mldiff_m2o >= space) mldiff_m2o -= space;
+- if (mrdiff_m2o >= space) mrdiff_m2o -= space;
+-
+- for (ns = 0; ns < ns_to * 2; )
++ int ofs[RO_CNT], ctx[8 + RO_CNT], *d = ctx + 8;
++ int i, n, left = ns_to / 2;
++
++ ofs[RO_MLSAME_M2] = rvb->mLSAME + space - 1;
++ ofs[RO_MRSAME_M2] = rvb->mRSAME + space - 1;
++ ofs[RO_MLDIFF_M2] = rvb->mLDIFF + space - 1;
++ ofs[RO_MRDIFF_M2] = rvb->mRDIFF + space - 1;
++ for (i = RO_MLSAME_M2; i <= RO_MRDIFF_M2; i++)
++  if (ofs[i] >= space) ofs[i] -= space;
++ ofs[RO_DLSAME] = rvb->dLSAME;   ofs[RO_DRSAME] = rvb->dRSAME;
++ ofs[RO_DLDIFF] = rvb->dLDIFF;   ofs[RO_DRDIFF] = rvb->dRDIFF;
++ ofs[RO_MLSAME] = rvb->mLSAME;   ofs[RO_MRSAME] = rvb->mRSAME;
++ ofs[RO_MLDIFF] = rvb->mLDIFF;   ofs[RO_MRDIFF] = rvb->mRDIFF;
++ ofs[RO_MLCOMB1] = rvb->mLCOMB1; ofs[RO_MLCOMB2] = rvb->mLCOMB2;
++ ofs[RO_MLCOMB3] = rvb->mLCOMB3; ofs[RO_MLCOMB4] = rvb->mLCOMB4;
++ ofs[RO_MRCOMB1] = rvb->mRCOMB1; ofs[RO_MRCOMB2] = rvb->mRCOMB2;
++ ofs[RO_MRCOMB3] = rvb->mRCOMB3; ofs[RO_MRCOMB4] = rvb->mRCOMB4;
++ ofs[RO_MLAPF1_D] = rvb->mLAPF1_dAPF1; ofs[RO_MRAPF1_D] = rvb->mRAPF1_dAPF1;
++ ofs[RO_MLAPF1] = rvb->mLAPF1;   ofs[RO_MRAPF1] = rvb->mRAPF1;
++ ofs[RO_MLAPF2_D] = rvb->mLAPF2_dAPF2; ofs[RO_MRAPF2_D] = rvb->mRAPF2_dAPF2;
++ ofs[RO_MLAPF2] = rvb->mLAPF2;   ofs[RO_MRAPF2] = rvb->mRAPF2;
++
++ // for reverb_run_arm()
++ ctx[0] = (vLIN & 0xffff) | (vRIN << 16);
++ ctx[1] = vWALL;
++ ctx[2] = vIIR;
++ ctx[3] = (vCOMB1 & 0xffff) | (vCOMB2 << 16);
++ ctx[4] = (vCOMB3 & 0xffff) | (vCOMB4 << 16);
++ ctx[5] = (vAPF1 & 0xffff) | (vAPF2 << 16);
++ ctx[6] = rvb->VolLeft;
++ ctx[7] = rvb->VolRight;
++
++ for (; left > 0; left -= n)
++ {
++  const unsigned char *p;
++  n = left;
++  if (n > 0x40000 - curr_addr)
++   n = 0x40000 - curr_addr;
++  for (i = 0; i < RO_CNT; i++) {
++   int a = rvb2ram_offs(curr_addr, space, ofs[i]);
++   if (n > 0x40000 - a)
++    n = 0x40000 - a;
++   d[i] = (a - curr_addr) * 2;
++  }
++  p = (const unsigned char *)(spuMem + curr_addr);
++  curr_addr += n;
++  curr_addr = rvb_wrap(curr_addr, space);
++
++#ifdef HAVE_ARMV5
++  reverb_run_arm(p, n, SSumLR, RVB, ctx);
++  SSumLR += n * 4;
++  RVB += n * 4;
++#else
++  {
++  int j;
++  #define rd(i) ((int)(signed short)LE16TOH(*(const unsigned short *)(p + d[i])))
++  #define wr(i, v) ssat32_to_16(v); *(unsigned short *)(p + d[i]) = HTOLE16(v)
++  for (j = 0; j < n; j++, p += 2)
+   {
+-   int Lin = RVB[ns];
+-   int Rin = RVB[ns+1];
+-   int mlsame_m2 = g_buffer(mlsame_m2o) << (15-1);
+-   int mrsame_m2 = g_buffer(mrsame_m2o) << (15-1);
+-   int mldiff_m2 = g_buffer(mldiff_m2o) << (15-1);
+-   int mrdiff_m2 = g_buffer(mrdiff_m2o) << (15-1);
+-   int Lout, Rout, out0[2], out1[2];
++   int Lin = RVB[0];
++   int Rin = RVB[1];
++   int mlsame_m2 = rd(RO_MLSAME_M2) << (15-1);
++   int mrsame_m2 = rd(RO_MRSAME_M2) << (15-1);
++   int mldiff_m2 = rd(RO_MLDIFF_M2) << (15-1);
++   int mrdiff_m2 = rd(RO_MRDIFF_M2) << (15-1);
++   int Lout, Rout;
++   RVB += 4; // every other input sample
+ 
+    ssat32_to_16(Lin); Lin *= vLIN;
+    ssat32_to_16(Rin); Rin *= vRIN;
+ 
+    // from nocash psx-spx
+-   mlsame_m2 += ((Lin + g_buffer(rvb->dLSAME) * vWALL - mlsame_m2) >> 15) * vIIR;
+-   mrsame_m2 += ((Rin + g_buffer(rvb->dRSAME) * vWALL - mrsame_m2) >> 15) * vIIR;
+-   mldiff_m2 += ((Lin + g_buffer(rvb->dLDIFF) * vWALL - mldiff_m2) >> 15) * vIIR;
+-   mrdiff_m2 += ((Rin + g_buffer(rvb->dRDIFF) * vWALL - mrdiff_m2) >> 15) * vIIR;
+-   mlsame_m2 >>= (15-1); s_buffer_w(rvb->mLSAME, mlsame_m2);
+-   mrsame_m2 >>= (15-1); s_buffer_w(rvb->mRSAME, mrsame_m2);
+-   mldiff_m2 >>= (15-1); s_buffer_w(rvb->mLDIFF, mldiff_m2);
+-   mrdiff_m2 >>= (15-1); s_buffer_w(rvb->mRDIFF, mrdiff_m2);
+-
+-   Lout = vCOMB1 * g_buffer(rvb->mLCOMB1) + vCOMB2 * g_buffer(rvb->mLCOMB2)
+-        + vCOMB3 * g_buffer(rvb->mLCOMB3) + vCOMB4 * g_buffer(rvb->mLCOMB4);
+-   Rout = vCOMB1 * g_buffer(rvb->mRCOMB1) + vCOMB2 * g_buffer(rvb->mRCOMB2)
+-        + vCOMB3 * g_buffer(rvb->mRCOMB3) + vCOMB4 * g_buffer(rvb->mRCOMB4);
+-
+-   preload(SSumLR + ns + 64*2/4 - 4);
++   mlsame_m2 += ((Lin + rd(RO_DLSAME) * vWALL - mlsame_m2) >> 15) * vIIR;
++   mrsame_m2 += ((Rin + rd(RO_DRSAME) * vWALL - mrsame_m2) >> 15) * vIIR;
++   mldiff_m2 += ((Lin + rd(RO_DLDIFF) * vWALL - mldiff_m2) >> 15) * vIIR;
++   mrdiff_m2 += ((Rin + rd(RO_DRDIFF) * vWALL - mrdiff_m2) >> 15) * vIIR;
++   mlsame_m2 >>= (15-1); wr(RO_MLSAME, mlsame_m2);
++   mrsame_m2 >>= (15-1); wr(RO_MRSAME, mrsame_m2);
++   mldiff_m2 >>= (15-1); wr(RO_MLDIFF, mldiff_m2);
++   mrdiff_m2 >>= (15-1); wr(RO_MRDIFF, mrdiff_m2);
++
++   Lout = vCOMB1 * rd(RO_MLCOMB1) + vCOMB2 * rd(RO_MLCOMB2)
++        + vCOMB3 * rd(RO_MLCOMB3) + vCOMB4 * rd(RO_MLCOMB4);
++   Rout = vCOMB1 * rd(RO_MRCOMB1) + vCOMB2 * rd(RO_MRCOMB2)
++        + vCOMB3 * rd(RO_MRCOMB3) + vCOMB4 * rd(RO_MRCOMB4);
++
++   preload(SSumLR + 64*2/4);
++
++   Lout -= vAPF1 * rd(RO_MLAPF1_D); Lout >>= (15-1);
++   Rout -= vAPF1 * rd(RO_MRAPF1_D); Rout >>= (15-1);
++   wr(RO_MLAPF1, Lout);
++   wr(RO_MRAPF1, Rout);
++   Lout = Lout * vAPF1 + (rd(RO_MLAPF1_D) << (15-1));
++   Rout = Rout * vAPF1 + (rd(RO_MRAPF1_D) << (15-1));
++
++   preload(RVB + 64*2/4);
++
++   Lout -= vAPF2 * rd(RO_MLAPF2_D); Lout >>= (15-1);
++   Rout -= vAPF2 * rd(RO_MRAPF2_D); Rout >>= (15-1);
++   wr(RO_MLAPF2, Lout);
++   wr(RO_MRAPF2, Rout);
++   Lout = Lout * vAPF2 + (rd(RO_MLAPF2_D) << (15-1));
++   Rout = Rout * vAPF2 + (rd(RO_MRAPF2_D) << (15-1));
+ 
+-   Lout -= vAPF1 * g_buffer(rvb->mLAPF1_dAPF1); Lout >>= (15-1);
+-   Rout -= vAPF1 * g_buffer(rvb->mRAPF1_dAPF1); Rout >>= (15-1);
+-   s_buffer_w(rvb->mLAPF1, Lout);
+-   s_buffer_w(rvb->mRAPF1, Rout);
+-   Lout = Lout * vAPF1 + (g_buffer(rvb->mLAPF1_dAPF1) << (15-1));
+-   Rout = Rout * vAPF1 + (g_buffer(rvb->mRAPF1_dAPF1) << (15-1));
+-
+-   preload(RVB + ns + 64*2/4 - 4);
+-
+-   Lout -= vAPF2 * g_buffer(rvb->mLAPF2_dAPF2); Lout >>= (15-1);
+-   Rout -= vAPF2 * g_buffer(rvb->mRAPF2_dAPF2); Rout >>= (15-1);
+-   s_buffer_w(rvb->mLAPF2, Lout);
+-   s_buffer_w(rvb->mRAPF2, Rout);
+-   Lout = Lout * vAPF2 + (g_buffer(rvb->mLAPF2_dAPF2) << (15-1));
+-   Rout = Rout * vAPF2 + (g_buffer(rvb->mRAPF2_dAPF2) << (15-1));
+-
+-   out0[0] = out1[0] = (Lout >> (15-1)) * rvb->VolLeft  >> 15;
+-   out0[1] = out1[1] = (Rout >> (15-1)) * rvb->VolRight >> 15;
+-   //if (do_filter)
+-   // reverb_interpolate(sb, curr_addr, out0, out1);
+-
+-   SSumLR[ns++] += out0[0];
+-   SSumLR[ns++] += out0[1];
+-   SSumLR[ns++] += out1[0];
+-   SSumLR[ns++] += out1[1];
++   Lout = (Lout >> (15-1)) * rvb->VolLeft  >> 15;
++   Rout = (Rout >> (15-1)) * rvb->VolRight >> 15;
+ 
+-   curr_addr++;
+-   curr_addr = rvb_wrap(curr_addr, space);
++   SSumLR[0] += Lout;
++   SSumLR[1] += Rout;
++   SSumLR[2] += Lout;
++   SSumLR[3] += Rout;
++   SSumLR += 4;
++  }
++  #undef rd
++  #undef wr
+   }
++#endif
++ }
+ }
+ 
+ static void MixREVERB_off(int *SSumLR, int ns_to, int curr_addr)
+diff --git a/plugins/dfsound/spu.c b/plugins/dfsound/spu.c
+index 76f76af..742e54b 100644
+--- a/plugins/dfsound/spu.c
++++ b/plugins/dfsound/spu.c
+@@ -198,9 +198,18 @@ INLINE int interp_gauss_get(const short * __restrict__ sb, int sbpos, int spos)
+  return vr >> 15;
+ }
+ 
+-static void decode_block_data(short *dest, const unsigned char *src,
++#ifdef HAVE_ARMV5
++// arm_utils.S
++void decode_block_data_arm(short *buf, const unsigned char *src,
++  int predict_nr, int shift_factor);
++#define decode_block_data decode_block_data_arm
++#else
++// buf[0], buf[1]: the previous block's last 2 samples (history),
++// the 28 decoded samples are written to buf[2..29]
++static void decode_block_data(short *buf, const unsigned char *src,
+   int predict_nr, int shift_factor)
+ {
++ short *dest = buf + 2;
+  static const int f[16][2] = {
+     {    0,  0  },
+     {   60,  0  },
+@@ -211,8 +220,8 @@ static void decode_block_data(short *dest, const unsigned char *src,
+  int nSample;
+  int fa, s_1, s_2, d, s;
+ 
+- s_1 = dest[27];
+- s_2 = dest[26];
++ s_1 = buf[1];
++ s_2 = buf[0];
+ 
+  for (nSample = 0; nSample < 28; src++)
+  {
+@@ -235,46 +244,58 @@ static void decode_block_data(short *dest, const unsigned char *src,
+   dest[nSample++] = fa;
+  }
+ }
++#endif // !HAVE_ARMV5
+ 
+-static int decode_block(void *unused, int ch, sample_buf *sb)
++// see decode_f below
++static int decode_blocks(void *unused, int ch, short *buf, int n)
+ {
+  SPUCHAN *s_chan = &spu.s_chan[ch];
+- unsigned char *start;
++ unsigned char *start = s_chan->pCurr;
++ unsigned char *loop = s_chan->pLoop;
++ int prevflags = s_chan->prevflags;
++ int ignore_loop = s_chan->bIgnoreLoop;
+  int predict_nr, shift_factor, flags;
+- int ret = 0;
+-
+- start = s_chan->pCurr;                    // set up the current pos
+- if (start - spu.spuMemC < 0x1000) {       // ?
+-  //log_unhandled("ch%02d plays decode bufs @%05lx\n",
+-  //  ch, (long)(start - spu.spuMemC));
+-  ret = 1;
+- }
++ int j, ret = 0;
+ 
+- if (s_chan->prevflags & 1)                // 1: stop/loop
++ for (j = 0; j < n; j++)
+  {
+-  if (!(s_chan->prevflags & 2))
+-   ret = 1;
++  int end = 0;
++  if (start - spu.spuMemC < 0x1000) {      // ?
++   //log_unhandled("ch%02d plays decode bufs @%05lx\n",
++   //  ch, (long)(start - spu.spuMemC));
++   end = 1;
++  }
+ 
+-  start = s_chan->pLoop;
+- }
++  if (prevflags & 1)                       // 1: stop/loop
++  {
++   if (!(prevflags & 2))
++    end = 1;
+ 
+- check_irq(ch, start);
++   start = loop;
++  }
++  if (end && !ret)
++   ret = j + 1;
+ 
+- predict_nr = start[0];
+- shift_factor = predict_nr & 0xf;
+- predict_nr >>= 4;
++  check_irq(ch, start);
+ 
+- memcpy(sb->old, sb->decode + (28-4), sizeof(sb->old));
+- decode_block_data(sb->decode, start + 2, predict_nr, shift_factor);
++  predict_nr = start[0];
++  shift_factor = predict_nr & 0xf;
++  predict_nr >>= 4;
+ 
+- flags = start[1];
+- if (flags & 4 && !s_chan->bIgnoreLoop)
+-  s_chan->pLoop = start;                   // loop adress
++  decode_block_data(buf + 28 * j, start + 2,
++   predict_nr, shift_factor);
+ 
+- start += 16;
++  flags = start[1];
++  if (flags & 4 && !ignore_loop)
++   loop = start;                           // loop adress
++
++  start += 16;
++  prevflags = flags;
++ }
+ 
+  s_chan->pCurr = start;                    // store values for next cycle
+- s_chan->prevflags = flags;
++ s_chan->pLoop = loop;
++ s_chan->prevflags = prevflags;
+  s_chan->bStarting = 0;
+ 
+  return ret;
+@@ -351,66 +372,135 @@ static void scan_for_irq(int ch, unsigned int *upd_samples)
+  }
+ }
+ 
+-#define make_do_samples(name, fmod_code, interp_start, interp_get, interp_update) \
++// decode_f(ctx, ch, buf, n) decodes n consecutive blocks to buf[2..],
++// buf[0], buf[1] must have the last 2 samples before the first block
++// (block j goes to buf[2 + 28*j], see decode_block_data()).
++// Returns 1 + the first block that ended the channel, or 0.
++
++// fmod: pitch changes every sample, decode as the position advances
++static noinline int do_samples_fmod(int * __restrict__ dst,
++ int (*decode_f)(void *ctx, int ch, short *, int), void *ctx,
++ int ch, int ns_to, sample_buf * __restrict__ sb,
++ int sinc, int *spos_p, int *sbpos_p)
++{
++ short * __restrict__ buf = sb->buf;
++ int sboffset = ARRAY_LEN(sb->old);
++ int sbpos = (*sbpos_p) + sboffset;
++ int spos = *spos_p;
++ int ns, d, ret = ns_to;
++
++ for (ns = 0; ns < ns_to; ns++)
++ {
++  dst[ns] = interp_gauss_get(buf, sbpos, spos);
++  sinc = FModChangeFrequency(spu.s_chan[ch].iRawPitch, ns, iFMod);
++  spos += sinc;
++  if (spos < 0x10000)
++   continue;
++
++  sbpos += spos >> 16;
++  spos = spos & 0xffff;
++  if (unlikely(sbpos >= 28 + sboffset))
++  {
++    sbpos -= 28;
++    memcpy(sb->old, sb->decode + (28-4), sizeof(sb->old));
++    d = decode_f(ctx, ch, sb->buf + 2, 1);
++    if (d && ns < ret)
++     ret = ns;
++  }
++ }
++
++ *spos_p = spos;
++ *sbpos_p = sbpos - sboffset;
++ return ret;
++}
++
++// Constant pitch: the blocks the position will pass are decoded first
++// to a linear buffer (up to LIN_BLOCKS at a time), then the output is
++// interpolated without any block checks. lin starts with a copy of
++// sb->buf (4 old + 28 current samples), new blocks follow at lin[32].
++#define LIN_BLOCKS 16
++#define make_do_samples(name, interp_loop)                    \
+ static noinline int name(int * __restrict__ dst,              \
+- int (*decode_f)(void *ctx, int ch, sample_buf *), void *ctx, \
++ int (*decode_f)(void *ctx, int ch, short *, int), void *ctx, \
+  int ch, int ns_to, sample_buf * __restrict__ sb,             \
+- int sinc, int *spos_p, int *sbpos_p)        \
+-{                                            \
+- short * __restrict__ buf = sb->buf;         \
+- int sboffset = ARRAY_LEN(sb->old);          \
+- int sbpos = (*sbpos_p) + sboffset;          \
+- int spos = *spos_p;                         \
+- int ns, d, ret = ns_to;                     \
+- interp_start;                               \
+-                                             \
+- for (ns = 0; ns < ns_to; ns++)              \
+- {                                           \
+-  dst[ns] = interp_get(buf, sbpos, spos);    \
+-  fmod_code;                                 \
+-  spos += sinc;                              \
+-  if (spos < 0x10000)                        \
+-   continue;                                 \
+-                                             \
+-  sbpos += spos >> 16;                       \
+-  spos = spos & 0xffff;                      \
+-  if (unlikely(sbpos >= 28 + sboffset))      \
+-  {                                          \
+-    sbpos -= 28;                             \
+-    d = decode_f(ctx, ch, sb);               \
+-    if (d && ns < ret)                       \
+-     ret = ns;                               \
+-  }                                          \
+-  interp_update;                             \
+- }                                           \
+-                                             \
+- *spos_p = spos;                             \
+- *sbpos_p = sbpos - sboffset;                \
+- return ret;                                 \
+-}
+-
+-#define interp_none_start \
+-  short fa = buf[sbpos]
+-#define interp_none_get(...) fa
+-#define interp_none_update fa = buf[sbpos]
++ int sinc, int *spos_p, int *sbpos_p)                         \
++{                                                             \
++ short lin[LIN_BLOCKS * 28 + 32];                             \
++ const short * __restrict__ buf = sb->buf;                    \
++ int pos = ((*sbpos_p + 4) << 16) | *spos_p;                  \
++ int blocks = (((pos + ns_to * sinc) >> 16) - 4) / 28;        \
++ int ns = 0, ret = ns_to, j, k, n;                            \
++                                                              \
++ if (blocks > 0) {                                            \
++  memcpy(lin, sb->buf, sizeof(sb->buf));                      \
++  buf = lin;                                                  \
++ }                                                            \
++ for (;;)                                                     \
++ {                                                            \
++  k = blocks < LIN_BLOCKS ? blocks : LIN_BLOCKS;              \
++  if (k > 0) {                                                \
++   j = decode_f(ctx, ch, lin + 30, k);                        \
++   if (unlikely(j) && ret == ns_to)                           \
++    ret = ns + ((((4 + 28 * j) << 16) - pos + sinc - 1) / sinc) - 1; \
++  }                                                           \
++  blocks -= k;                                                \
++  n = ns_to - ns;                                             \
++  if (blocks > 0)                                             \
++   n = (((32 + 28 * k) << 16) - pos + sinc - 1) / sinc;       \
++  if (n > 0) {                                                \
++   interp_loop(dst + ns, buf, pos, sinc, n);                  \
++   ns += n;                                                   \
++   pos += n * sinc;                                           \
++  }                                                           \
++  if (k == 0)                                                 \
++   break;                                                     \
++  memmove(lin, lin + 28 * k, sizeof(sb->buf));                \
++  pos -= (28 * k) << 16;                                      \
++  if (blocks == 0)                                            \
++   break;                                                     \
++ }                                                            \
++ if (buf == lin)                                              \
++  memcpy(sb->buf, lin, sizeof(sb->buf));                      \
++                                                              \
++ *spos_p = pos & 0xffff;                                      \
++ *sbpos_p = (pos >> 16) - 4;                                  \
++ return ret;                                                  \
++}
++
++#define interp_none_get(buf, sbpos, spos) (buf)[sbpos]
+ 
+ #define interp_simple_get(buf, sbpos, spos) \
+-  (buf[sbpos-2] * (0x10000 - spos) + buf[sbpos-1] * spos) >> 16
+-
+-make_do_samples(do_samples_nointerp, ,
+-  interp_none_start, interp_none_get, interp_none_update)
+-make_do_samples(do_samples_simple, ,
+-  , interp_simple_get, )
+-make_do_samples(do_samples_gauss, ,
+-  , interp_gauss_get, )
+-make_do_samples(do_samples_cubic, ,
+-  , interp_cubic_get, )
+-make_do_samples(do_samples_fmod,
+-  sinc = FModChangeFrequency(spu.s_chan[ch].iRawPitch, ns, iFMod),
+-  , interp_gauss_get, )
++  (((buf)[(sbpos)-2] * (0x10000 - (spos)) + (buf)[(sbpos)-1] * (spos)) >> 16)
++
++// dst[0..n-1] from buf at 16.16 sample positions pos, pos + sinc, ...
++#define make_interp_loop(name, interp_get) \
++static void name(int * __restrict__ dst, const short * __restrict__ buf, \
++ int pos, int sinc, int n) \
++{ \
++ for (; n > 0; n--, pos += sinc) \
++  *dst++ = interp_get(buf, pos >> 16, pos & 0xffff); \
++}
++
++#ifdef HAVE_ARMV5
++// arm_utils.S
++void interp_loop_none_arm(int *dst, const short *buf, int pos, int sinc, int n);
++void interp_loop_simple_arm(int *dst, const short *buf, int pos, int sinc, int n);
++#define interp_loop_none   interp_loop_none_arm
++#define interp_loop_simple interp_loop_simple_arm
++#else
++make_interp_loop(interp_loop_none, interp_none_get)
++make_interp_loop(interp_loop_simple, interp_simple_get)
++#endif
++make_interp_loop(interp_loop_gauss, interp_gauss_get)
++make_interp_loop(interp_loop_cubic, interp_cubic_get)
++
++make_do_samples(do_samples_nointerp, interp_loop_none)
++make_do_samples(do_samples_simple, interp_loop_simple)
++make_do_samples(do_samples_gauss, interp_loop_gauss)
++make_do_samples(do_samples_cubic, interp_loop_cubic)
+ 
+ INLINE int do_samples_adpcm(int *dst,
+- int (*decode_f)(void *ctx, int ch, sample_buf *), void *ctx,
++ int (*decode_f)(void *ctx, int ch, short *, int), void *ctx,
+  int ch, int ns_to, int fmod, sample_buf *sb, int sinc, int *spos, int *sbpos)
+ {
+  int interp = spu.interpolation;
+@@ -649,7 +739,7 @@ static void do_channels(int ns_to)
+    if (s_chan->bNoise)
+     d = do_samples_noise(ChanBuf, ch, ns_to);
+    else
+-    d = do_samples_adpcm(ChanBuf, decode_block, NULL, ch, ns_to, s_chan->bFMod,
++    d = do_samples_adpcm(ChanBuf, decode_blocks, NULL, ch, ns_to, s_chan->bFMod,
+           &spu.sb[ch], s_chan->sinc, &s_chan->spos, &s_chan->iSBPos);
+ 
+    if (!s_chan->bStarting) {
+@@ -756,31 +846,37 @@ static void thread_work_wait_sync(struct work_item *work, int force);
+ static void thread_sync_caches(void);
+ static int  thread_get_i_done(void);
+ 
+-static int decode_block_work(void *context, int ch, sample_buf *sb)
++static int decode_blocks_work(void *context, int ch, short *buf, int n)
+ {
+  const unsigned char *ram = spu.spuMemC;
+  int predict_nr, shift_factor, flags;
+  struct work_item *work = context;
+  int start = work->ch[ch].start;
+  int loop = work->ch[ch].loop;
++ int j;
+ 
+- predict_nr = ram[start];
+- shift_factor = predict_nr & 0xf;
+- predict_nr >>= 4;
++ for (j = 0; j < n; j++)
++ {
++  predict_nr = ram[start];
++  shift_factor = predict_nr & 0xf;
++  predict_nr >>= 4;
+ 
+- memcpy(sb->old, sb->decode + (28-4), sizeof(sb->old));
+- decode_block_data(sb->decode, ram + start + 2, predict_nr, shift_factor);
++  decode_block_data(buf + 28 * j, ram + start + 2,
++   predict_nr, shift_factor);
+ 
+- flags = ram[start + 1];
+- if (flags & 4)
+-  loop = start;                            // loop adress
++  flags = ram[start + 1];
++  if (flags & 4)
++   loop = start;                           // loop adress
+ 
+- start += 16;
++  start += 16;
+ 
+- if (flags & 1)                            // 1: stop/loop
+-  start = loop;
++  if (flags & 1)                           // 1: stop/loop
++   start = loop;
++
++  start &= 0x7ffff;
++ }
+ 
+- work->ch[ch].start = start & 0x7ffff;
++ work->ch[ch].start = start;
+  work->ch[ch].loop = loop;
+ 
+  return 0;
+@@ -846,7 +942,7 @@ static void queue_channel_work(int ns_to, unsigned int silentch)
+     if (s_chan->bNoise)
+      d = do_samples_noise(tmpFMod, ch, ns_to);
+     else
+-     d = do_samples_gauss(tmpFMod, decode_block, NULL, ch, ns_to,
++     d = do_samples_gauss(tmpFMod, decode_blocks, NULL, ch, ns_to,
+           &spu.sb[ch], s_chan->sinc, &s_chan->spos, &s_chan->iSBPos);
+     if (!s_chan->bStarting) {
+      d = MixADSR(tmpFMod, &s_chan->ADSRX, d);
+@@ -920,7 +1016,7 @@ static void do_channel_work(struct work_item *work)
+    if (work->ch[ch].bNoise)
+     do_lsfr_samples(ChanBuf, d, work->ctrl, &spu.dwNoiseCount, &spu.dwNoiseVal);
+    else
+-    do_samples_adpcm(ChanBuf, decode_block_work, work, ch, d, work->ch[ch].bFMod,
++    do_samples_adpcm(ChanBuf, decode_blocks_work, work, ch, d, work->ch[ch].bFMod,
+           &spu.sb_thread[ch], work->ch[ch].sinc, &spos, &sbpos);
+ 
+    d = MixADSR(ChanBuf, &work->ch[ch].adsr, d);

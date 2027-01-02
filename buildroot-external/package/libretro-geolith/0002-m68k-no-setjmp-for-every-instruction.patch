@@ -1,0 +1,53 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] m68k: no setjmp() for every instruction
+
+m68k_execute() calls setjmp() each time to be ready for
+m68k_pulse_bus_error(). Geolith never calls that function, but it runs
+m68k_execute() once per 68000 instruction. Both are now only built with the new
+switch M68K_EMULATE_BUS_ERROR, which is off.
+
+Picture, sound and saved games are unchanged.
+---
+--- a/src/m68k/m68kconf.h
++++ b/src/m68k/m68kconf.h
+@@ -176,6 +176,11 @@
+  */
+ #define M68K_EMULATE_ADDRESS_ERROR  OPT_OFF
+ 
++/* If ON, m68k_pulse_bus_error() is available. It costs a setjmp() in every call
++ * of m68k_execute(), which is every instruction here.
++ */
++#define M68K_EMULATE_BUS_ERROR      OPT_OFF
++
+ 
+ /* Turn ON to enable logging of illegal instruction calls.
+  * M68K_LOG_FILEHANDLE must be #defined to a stdio file stream.
+--- a/src/m68k/m68kcpu.h
++++ b/src/m68k/m68kcpu.h
+@@ -1846,7 +1846,11 @@
+ 
+ extern jmp_buf m68ki_bus_error_jmp_buf;
+ 
++#if M68K_EMULATE_BUS_ERROR
+ #define m68ki_check_bus_error_trap() setjmp(m68ki_bus_error_jmp_buf)
++#else
++#define m68ki_check_bus_error_trap()
++#endif
+ 
+ /* Exception for bus error */
+ static inline void m68ki_exception_bus_error(void)
+--- a/src/m68k/m68kcpu.c
++++ b/src/m68k/m68kcpu.c
+@@ -1091,10 +1091,12 @@
+ }
+ 
+ /* Trigger a Bus Error exception */
++#if M68K_EMULATE_BUS_ERROR
+ void m68k_pulse_bus_error(void)
+ {
+ 	m68ki_exception_bus_error();
+ }
++#endif
+ 
+ /* Pulse the RESET line on the CPU */
+ void m68k_pulse_reset(void)

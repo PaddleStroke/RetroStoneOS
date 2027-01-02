@@ -137,6 +137,12 @@ void hin_set_dpad_to_analog(int port, bool on)
 		input_set_dpad_to_analog(IN, port, on);
 }
 
+void hin_set_stick_to_dpad(int port, bool on)
+{
+	if (IN)
+		input_set_stick_to_dpad(IN, port, on);
+}
+
 const char *hin_load_remap(const char *system, const char *game)
 {
 	return IN ? input_load_remap(IN, system, game) : NULL;

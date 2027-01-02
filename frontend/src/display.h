@@ -335,7 +335,8 @@ int display_set_scaling(enum display_scale_mode mode, double aspect);
 /*
  * Returns the index in surface->buffers[] to draw the next frame into,
  * waiting up to timeout_ms for the display to release one (this is where
- * a game loop gets paced to vsync). -ETIMEDOUT on timeout, -EINTR on a signal, other -errno on error.
+ * a game loop gets paced to vsync). 0 does not wait, but sees a flip that
+ * completed since the last display_handle_events(). -ETIMEDOUT on timeout, -EINTR on a signal, other -errno on error.
  */
 int display_begin_frame(int timeout_ms);
 
@@ -357,7 +358,8 @@ int display_present_copy(const void *src, int src_stride);
  */
 int display_present_frame(const void *src, int width, int height, int src_stride);
 
-/* True while a page flip is queued in the kernel. */
+/* True while a page flip is queued in the kernel (reads the flip's event if
+ * it has arrived; never waits). */
 bool display_flip_pending(void);
 
 /*

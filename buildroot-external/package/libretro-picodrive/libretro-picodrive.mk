@@ -35,11 +35,15 @@ LIBRETRO_PICODRIVE_LICENSE_FILES = COPYING
 # GCC >= 14 rejects that (-Wincompatible-pointer-types is an error), and it
 # would bypass the VFS at run time. _FILE_OFFSET_BITS=64 alone still gives
 # 64-bit off_t.
+#
+# link.T (in the source, but not used by its Makefile here) hides all symbols but
+# retro_*: calls inside the core then go straight to the function instead of
+# through the PLT, and the link time optimiser may inline and drop more.
 LIBRETRO_PICODRIVE_MAKE_ENV = \
 	$(TARGET_MAKE_ENV) \
 	$(TARGET_CONFIGURE_OPTS) \
 	CFLAGS="$(TARGET_CFLAGS) -U_LARGEFILE64_SOURCE" \
-	LDFLAGS="$(TARGET_LDFLAGS) -Wl,-z,noexecstack"
+	LDFLAGS="$(TARGET_LDFLAGS) -Wl,-z,noexecstack -Wl,--version-script=platform/libretro/link.T"
 
 # platform= and ARCH per architecture (package/libretro-common.mk,
 # docs/cores.md "Architectures"): rpi2 + ARCH=arm (Cyclone, DrZ80, SH2

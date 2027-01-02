@@ -747,6 +747,10 @@ static void blit_to_window(unsigned w, unsigned h)
 	G.Disable(GL_STENCIL_TEST);
 	G.ColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
 	G.Viewport(0, (GLint)(G.h - h), (GLsizei)w, (GLsizei)h);
+	/* Nothing of the old picture is needed: without this a tile-based GPU
+	 * (Mali) reads the whole buffer back before it draws. The colour is the
+	 * core's own; only the w x h corner, which the quad covers, is shown. */
+	G.Clear(GL_COLOR_BUFFER_BIT);
 	G.UseProgram(G.prog);
 	G.BindTexture(GL_TEXTURE_2D, G.tex);
 	G.Uniform1i(G.u_tex, 0);

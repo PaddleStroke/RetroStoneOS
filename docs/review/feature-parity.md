@@ -92,7 +92,7 @@ ScummVM. The last group is the largest perceived loss versus RetroPie's system l
 | Controller autoconfig | RetroArch autoconfig + ES input config | SDL GameControllerDB, Linux gamepad spec, user wizard; hotplug; kernel HID drivers (sony, playstation, nintendo, microsoft, steam, xpad) | ✅ |
 | Player assignment | RetroArch ports | Launching pad = P1, stable hot-plug, docked policy | ✅ |
 | Multitap / port device choice | RetroArch "Device type" per port | Automatic joypad/analog only; no SNES multitap or NES Four Score choice | ❌ |
-| Analog → d-pad | RetroArch "Analog to Digital Type" | D-pad → analog exists (N64/PS1); stick → d-pad for digital games is missing | 🟡 |
+| Analog → d-pad | RetroArch "Analog to Digital Type" | D-pad → analog exists (N64/PS1); stick → d-pad per system (in-game menu > Controls) | ✅ |
 | Rumble | RetroArch | Kernel FF on; host forwards to `hin_rumble()`, which is a no-op | 🟡 |
 | Disk control (multi-disc) | RetroArch disk menu | Disc `< i / n >` in Select+X for `.m3u` (pcsx, picodrive) | ✅ |
 | MSU-1 | snes9x (current), bsnes | Cores that support it are shipped (snes9x2010, supafaust experimental); untested; a zipped MSU pack cannot work (only one member is extracted) | 🟡 |
@@ -177,7 +177,7 @@ Ranked by value first, then by lowest effort. "Where" names the module that woul
 | 17 | Samba toggle | L/M | S | ksmbd is in the image; the script is in rom-transfer §3.3 |
 | 18 | Sort options, random game, "All games" collection | L/M | S | `games_sort()` comparators; Y on the carousel = random game |
 | 19 | Rumble | L/M | S | `EVIOCSFF`/`FF_RUMBLE` in `input.c` behind `hin_rumble()`; the kernel side is enabled |
-| 20 | Stick → d-pad, port device choice (multitap) | L/M | S | Input layer option; Controls page lists `SET_CONTROLLER_INFO` devices per port |
+| 20 | Port device choice (multitap) | L/M | S | Input layer option; Controls page lists `SET_CONTROLLER_INFO` devices per port |
 | 21 | Kid mode | L | S | Filter on `kidgame`, lock Settings behind a combo |
 | 22 | RetroAchievements | M for some users | L | rcheevos (MIT), keep `SET_MEMORY_MAPS` instead of ignoring it, login token, WiFi, a valid clock, hardcore mode (disables states/FF) |
 | 23 | Run-ahead / frame delay | L | M / S | Run-ahead doubles the core cost: only 8-bit cores. Frame delay: auto-tuned sleep before `retro_run` in vsync mode |

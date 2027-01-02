@@ -1,0 +1,208 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] 32x: merge four pixels at a time in do_loop_pp (ARM)
+
+do_loop_pp puts the 32X picture (packed pixel mode) over the Mega Drive one,
+which is already in the output line. It looked at the Mega Drive pixels one by
+one. Now four of them are compared with the background colour at once: if all
+four are background, which is the usual case, the 32X pixels are written with
+two words. The rare path does the same as before without a loop.
+
+The picture is the same. Old and new code were compared on random lines. The
+"h32" variant of the old code had a mistake: in runs of equal pixels it lost
+the second Mega Drive pixel of each pair (lr was loaded with a colour before
+it was compared). That one was compared with the C code instead. The libretro
+core never uses it (POPT_H32_LAYER_32X is not set).
+
+This is for the "accurate" renderer and packed pixel
+mode only; direct colour and run length modes are unchanged.
+
+--- a/pico/32x/draw_arm.S
++++ b/pico/32x/draw_arm.S
+@@ -282,6 +282,48 @@
+ .endm
+ 
+ 
++@ one pixel of both layers: r4 = index of 32X pixel, r12 = MD pixels, next one in LSB
++.macro pp_mix n do_md do_h32
++    ldrh    r4, [r10,r4]
++    cmp     r3, r12, lsl #26
++    orreq   r4, r4, #0x20    @ accumulate MD bg info into prio bit
++    tst     r4, #0x20
++.if \do_md
++    andeq   r7, lr, r12, lsl #1
++    ldreqh  r4, [r9, r7]
++    strh    r4, [r0, #2*\n]
++.else
++.if \do_h32
++    ldreqh  r4, [r0, #2*H32_OFFS+2*\n]
++    strh    r4, [r0, #2*\n]
++.else
++    strneh  r4, [r0, #2*\n]
++.endif
++.endif
++.if \n < 3
++    mov     r12,r12, lsr #8
++.endif
++.endm
++
++@ one MD pixel over 32X pixels without prio: r7 = 32X color, r12 = MD pixels, next one in LSB
++.macro pp_mixbg n do_md do_h32
++    cmp     r3, r12, lsl #26
++.if \do_md
++    andne   lr, r12, #0xff
++    movne   lr, lr, lsl #1
++    ldrneh  lr, [r9, lr]
++    strneh  lr, [r0, #2*\n]
++.endif
++.if \do_h32
++    ldrneh  lr, [r0, #2*H32_OFFS+2*\n]
++    strneh  lr, [r0, #2*\n]
++.endif
++    streqh  r7, [r0, #2*\n]
++.if \n < 3
++    mov     r12,r12, lsr #8
++.endif
++.endm
++
+ @ packed pixel
+ @ note: this may read a few bytes over the end of PicoDraw2FB and dram,
+ @       so those should have a bit more alloc'ed than really needed.
+@@ -312,6 +354,7 @@
+     b       1f @ loop_outer_entry
+ 
+ 0: @ loop_outer:
++    ldmfd   sp!, {r1,r2,r4,r9}
+     call_scan_end \call_scan
+     ldr     r12, [r9, #OFS_EST_DrawLineDestIncr-OFS_EST_HighPal]
+     sub     r0, r0, #320*2
+@@ -337,7 +380,74 @@
+     cmp     lr, #2<<8        @ H32 mode, MD layer centered?
+     subeq   r5, r5, #3       @ MD layer centered
+ 
++    stmfd   sp!, {r1,r2,r4,r9}
++    mov     r1, r3, lsr #26
++    orr     r1, r1, r1, lsl #8
++    orr     r1, r1, r1, lsl #16 @ r1 = MD bg color, 4 times
++    mov     r2, #0x3f
++    orr     r2, r2, r2, lsl #8
++    orr     r2, r2, r2, lsl #16 @ r2 = MD color mask, 4 times
++.if !\do_md
++    mov     r9, #0x20
++    orr     r9, r9, #0x20<<16   @ prio bit, 2 times
++.endif
++
+ 2: @ loop_inner:
++@ 4 pixels at once, if 32X data isn't shifted and there is no run of equal pixels
++    tst     r5, #1
++    mov     lr, #0xff<<1
++    bne     4f @ loop_inner2
++21:
++    cmp     r6, #2
++    blt     4f @ loop_inner2
++    ldr     r8, [r5]         @ 32X pixels (1,0,3,2)
++    ldrh    r4, [r5, #4]
++    eors    r7, r8, r8, ror #16
++    cmpne   r4, r8, lsr #16
++    beq     4f @ loop_inner2
++    ldr     r12,[r11], #4    @ MD pixels
++    add     r5, r5, #4
++    sub     r6, r6, #2
++    eor     r7, r12, r1
++    tst     r7, r2
++    bne     22f
++
++    and     r4, lr, r8, lsr #7  @ only bg in MD layer, 32X is visible
++    ldrh    r4, [r10,r4]
++    and     r7, lr, r8, lsl #1
++    ldrh    r7, [r10,r7]
++    and     r12,lr, r8, lsr #23
++    ldrh    r12,[r10,r12]
++    and     r8, lr, r8, lsr #15
++    ldrh    r8, [r10,r8]
++    orr     r4, r4, r7, lsl #16
++    orr     r7, r12,r8, lsl #16
++.if \do_md
++    orr     r4, r4, #0x20    @ same as below: MD bg info in prio bit
++    orr     r4, r4, #0x20<<16
++    orr     r7, r7, #0x20
++    orr     r7, r7, #0x20<<16
++.else
++    orr     r4, r4, r9       @ same as below: MD bg info in prio bit
++    orr     r7, r7, r9
++.endif
++    str     r4, [r0], #4     @ no stm, dst may be unaligned
++    str     r7, [r0], #4
++    b       21b
++
++22: @ both layers
++    and     r4, lr, r8, lsr #7
++    pp_mix  0, \do_md, \do_h32
++    and     r4, lr, r8, lsl #1
++    pp_mix  1, \do_md, \do_h32
++    and     r4, lr, r8, lsr #23
++    pp_mix  2, \do_md, \do_h32
++    and     r4, lr, r8, lsr #15
++    pp_mix  3, \do_md, \do_h32
++    add     r0, r0, #4*2
++    b       21b
++
++4: @ loop_inner2:
+ @ r4,r6 - counters; r5 - 32x data; r9,r10 - md,32x pal; r11 - md data
+ @ r7,r8,r12,lr - temp
+     tst     r5, #1
+@@ -459,6 +569,32 @@
+     b       2b @ loop_inner
+ 
+ 9: @ bg_loop:
++    orr     r4, r7, r7, lsl #16
++91:
++    subs    r8, r8, #4
++    blt     94f
++    ldr     r12,[r11], #4    @ MD pixel 0-3
++    eor     lr, r12, r1
++    tst     lr, r2
++    bne     92f
++    cmp     r8, #0
++    str     r4, [r0], #4     @ only bg
++    str     r4, [r0], #4
++    bgt     91b
++    b       2b @ loop_inner
++92: @ both layers
++    pp_mixbg 0, \do_md, \do_h32
++    pp_mixbg 1, \do_md, \do_h32
++    pp_mixbg 2, \do_md, \do_h32
++    pp_mixbg 3, \do_md, \do_h32
++    add     r0, r0, #4*2
++    cmp     r8, #0
++    bgt     91b
++    b       2b @ loop_inner
++94:
++    adds    r8, r8, #4
++    beq     2b @ loop_inner
++93:
+     ldrb    r12,[r11],#1     @ MD pixel 0,1
+     ldrb    lr, [r11],#1
+ .if \do_md
+@@ -476,9 +612,9 @@
+ .if \do_h32
+     add     r0, r0, #4
+     cmp     r3, r12,lsl #26  @ MD pixel 0 has bg?
+-    ldrneh  lr, [r0, #2*H32_OFFS-4]
++    ldrneh  r4, [r0, #2*H32_OFFS-4] @ not lr, it has MD pixel 1
+     streqh  r7, [r0, #-4]
+-    strneh  lr, [r0, #-4]
++    strneh  r4, [r0, #-4]
+     cmp     r3, lr, lsl #26  @ MD pixel 1 has bg?
+     ldrneh  lr, [r0, #2*H32_OFFS-2]
+     streqh  r7, [r0, #-2]
+@@ -492,8 +628,9 @@
+ .endif
+ .endif
+     subs    r8, r8, #2
+-    bgt     9b @ bg_loop
++    bgt     93b
+     b       2b @ loop_inner
++.pool
+ .endm
+ 
+ 

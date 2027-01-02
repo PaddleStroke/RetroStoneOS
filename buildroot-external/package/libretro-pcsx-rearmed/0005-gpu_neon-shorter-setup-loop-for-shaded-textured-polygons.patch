@@ -1,0 +1,231 @@
+From: 8BCraft <pierrelouis.boyer@gmail.com>
+Subject: [PATCH] gpu_neon: shorter setup loop for shaded textured polygons
+
+A new NEON loop for setting up the blocks of shaded textured polygons. Same
+results, fewer instructions: u and v (r and g) are narrowed together with vsri,
+the steps per block stay in registers for the whole polygon, and the first and
+last block of a span share less work.
+
+The old loop stays for the texture correction of the enhanced resolution.
+---
+diff --git a/plugins/gpu_neon/psx_gpu/psx_gpu_arm_neon.S b/plugins/gpu_neon/psx_gpu/psx_gpu_arm_neon.S
+index e416208..cb747ca 100644
+--- a/plugins/gpu_neon/psx_gpu/psx_gpu_arm_neon.S
++++ b/plugins/gpu_neon/psx_gpu/psx_gpu_arm_neon.S
+@@ -1402,7 +1402,7 @@ function(setup_spans_up_down)
+ #define setup_blocks_shaded_textured_builder(swizzling)                        \
+ .align 3;                                                                      \
+                                                                                \
+-function(setup_blocks_shaded_textured_dithered_##swizzling##_indirect)         \
++setup_blocks_shaded_textured_##swizzling##_hack:                               \
+   ldrh num_spans, [psx_gpu, #psx_gpu_num_spans_offset];                        \
+   add uvrg_dx_ptr, psx_gpu, #psx_gpu_uvrg_dx_offset;                           \
+                                                                                \
+@@ -1670,6 +1670,207 @@ function(setup_blocks_shaded_textured_dithered_##swizzling##_indirect)         \
+ setup_blocks_shaded_textured_builder(swizzled)
+ setup_blocks_shaded_textured_builder(unswizzled)
+ 
++// The same for normal resolution. Most spans of a real scene are one or two
++// blocks long, so what is done once per span matters as much as the loop.
++// 4 * d{u,v,r,g,b}/dx stay in q4-q8 for the whole triangle. u and v (r and g)
++// are narrowed together: vsri puts the integer part of u under that of v.
++// q0-q3, q9: u, v, r, g, b of 4 pixels; q10, q13: temps; q14: dither offsets;
++// q15: texture mask; r7: 0 in the loop; r10: &psx_gpu->uvrg_dx
++
++.macro setup_st_block last
++  vadd.u32 q10, q1, q5
++  vsri.u32 q1, q0, #16                      // v | u, pixels 0-3
++  vadd.u32 q13, q3, q7
++  vsri.u32 q3, q2, #16                      // g | r
++  vadd.u32 q0, q0, q4
++  vadd.u32 q2, q2, q6
++  vmovn.u16 d22, q1
++  vmovn.u16 d24, q3
++.if \last == 0
++  vadd.u32 q1, q10, q5
++  vadd.u32 q3, q13, q7
++.endif
++  vsri.u32 q10, q0, #16                     // pixels 4-7
++  vsri.u32 q13, q2, #16
++.if \last == 0
++  vadd.u32 q0, q0, q4
++  vadd.u32 q2, q2, q6
++.endif
++  vmovn.u16 d23, q10
++  vmovn.u16 d25, q13
++  vshrn.u32 d26, q9, #16
++  vaddhn.u32 d27, q9, q8
++.endm
++
++.macro setup_st_func swizzled, hack_func
++  ldrh r1, [r0, #psx_gpu_num_spans_offset]
++  ldr r12, [r0, #psx_gpu_hacks_active_offset]
++  cmp r1, #0
++  bxeq lr
++  tst r12, #(AHACK_TEXTURE_ADJ_U | AHACK_TEXTURE_ADJ_V)
++  bne \hack_func
++
++  push { r4 - r11, r14 }
++  save_abi_regs()
++  add r10, r0, #psx_gpu_uvrg_dx_offset
++  vld1.u32 { q0 }, [r10, :128]
++  ldr r5, [r0, #psx_gpu_b_dx_offset]
++  add r3, r0, #psx_gpu_texture_mask_width_offset
++  vshl.u32 q0, q0, #2
++  ldrh r14, [r0, #psx_gpu_num_blocks_offset]
++  lsl r7, r5, #2
++.if \swizzled
++  vld2.u8 { d30[], d31[] }, [r3, :16]
++.else
++  vld1.u16 { d30[], d31[] }, [r3, :16]
++.endif
++  vdup.u32 q8, r7
++  add r2, r0, #psx_gpu_span_uvrg_offset_offset
++  vdup.u32 q4, d0[0]
++  add r3, r0, #psx_gpu_span_edge_data_offset
++  vdup.u32 q5, d0[1]
++  add r4, r0, #psx_gpu_span_b_offset_offset
++  vdup.u32 q6, d1[0]
++  add r11, r0, #psx_gpu_blocks_offset
++  vdup.u32 q7, d1[1]
++  add r11, r11, r14, lsl #6
++
++ 0:
++  ldrh r6, [r3, #edge_data_num_blocks_offset]
++  ldrh r7, [r3, #edge_data_y_offset]
++  cmp r6, #0
++  beq 1f
++
++  ldrh r8, [r3, #edge_data_left_x_offset]
++  add r14, r14, r6
++  ldr r12, [r0, #psx_gpu_vram_out_ptr_offset]
++  cmp r14, #MAX_BLOCKS
++  bgt 2f
++
++ 3:
++  vld1.u32 { q13 }, [r2, :128]
++  ldr r9, [r4]
++  add r12, r12, r7, lsl #11
++  vld1.u32 { q10 }, [r10, :128]
++  and r7, r7, #3
++  add r12, r12, r8, lsl #1
++  vmov.u32 d0[0], r8
++  add r7, r0, r7, lsl #2
++  pld [r12]
++  mla r9, r5, r8, r9
++  ldr r7, [r7, #psx_gpu_dither_table_offset]
++  vmla.u32 q13, q10, d0[0]                  // uvrg at left_x
++  and r8, r8, #3
++  lsl r8, r8, #3
++  ror r7, r7, r8
++  add r8, r10, #(psx_gpu_u_block_span_offset - psx_gpu_uvrg_dx_offset)
++  vdup.u32 d28, r7
++  vldmia r8!, { d0 - d7 }
++  vdup.u32 q10, d26[0]
++  vdup.u32 q11, d26[1]
++  vldmia r8, { d18 - d19 }
++  vdup.u32 q12, d27[0]
++  vadd.u32 q0, q0, q10
++  vdup.u32 q10, r9
++  vadd.u32 q1, q1, q11
++  vdup.u32 q13, d27[1]
++  vadd.u32 q2, q2, q12
++  vadd.u32 q9, q9, q10
++  mov r7, #0
++  vadd.u32 q3, q3, q13
++  subs r6, r6, #1
++  vshll.s8 q14, d28, #4
++  beq 5f
++
++ 4:
++  setup_st_block 0
++  vadd.u32 q9, q9, q8
++.if \swizzled
++  vuzp.u8 d22, d23                          // u | v
++.endif
++  vuzp.u8 d24, d25                          // r | g
++  vmovn.u16 d26, q13
++  vadd.u32 q9, q9, q8
++  vand.u8 q11, q11, q15
++  vmov d27, r7, r12                         // draw_mask_bits, fb_ptr
++  add r12, r12, #16
++.if \swizzled
++  vmov d20, d22
++  subs r6, r6, #1
++  vsli.u8 d22, d23, #4
++  pld [r12]
++  vsri.u8 d23, d20, #4
++  vst2.u8 { d22, d23 }, [r11, :128]!
++.else
++  subs r6, r6, #1
++  pld [r12]
++  vst1.u8 { q11 }, [r11, :128]!
++.endif
++  vstmia r11!, { d24 - d29 }
++  bne 4b
++
++ 5:
++  setup_st_block 1
++  ldrh r8, [r3, #edge_data_right_mask_offset]
++.if \swizzled
++  vuzp.u8 d22, d23
++.endif
++  vuzp.u8 d24, d25
++  vld1.u32 { q0 }, [r0, :128]               // test_mask
++  vmovn.u16 d26, q13
++  vdup.u8 q1, r8
++  vand.u8 q11, q11, q15
++  vmov d27, r8, r12
++  vtst.u16 q1, q1, q0
++.if \swizzled
++  vmov d20, d22
++  vsli.u8 d22, d23, #4
++  vsri.u8 d23, d20, #4
++  vzip.u8 d22, d23
++.endif
++  vdup.u16 q0, d22[0]
++  vbit.u16 q11, q0, q1                      // not drawn: fetch nothing new
++  vst1.u32 { q11 }, [r11, :128]!
++  vstmia r11!, { d24 - d29 }
++
++ 1:
++  add r2, r2, #16
++  add r4, r4, #4
++  add r3, r3, #8
++  subs r1, r1, #1
++  strh r14, [r0, #psx_gpu_num_blocks_offset]
++  bne 0b
++
++  restore_abi_regs()
++  pop { r4 - r11, pc }
++
++ 2:
++  /* pushing odd num of regs here realigns our unaligned stack */
++  push { r0 - r3, EXTRA_UNSAVED_REGS r12 }
++  bl flush_render_block_buffer              // keeps q4-q7
++  pop { r0 - r3, EXTRA_UNSAVED_REGS r12 }
++  add r9, r0, #psx_gpu_texture_mask_width_offset
++  lsl r11, r5, #2
++.if \swizzled
++  vld2.u8 { d30[], d31[] }, [r9, :16]
++.else
++  vld1.u16 { d30[], d31[] }, [r9, :16]
++.endif
++  vdup.u32 q8, r11
++  mov r14, r6
++  add r11, r0, #psx_gpu_blocks_offset
++  bal 3b
++.endm
++
++.align 3
++function(setup_blocks_shaded_textured_dithered_swizzled_indirect)
++  setup_st_func 1, setup_blocks_shaded_textured_swizzled_hack
++
++.align 3
++function(setup_blocks_shaded_textured_dithered_unswizzled_indirect)
++  setup_st_func 0, setup_blocks_shaded_textured_unswizzled_hack
++
++
+ 
+ #define setup_blocks_unshaded_textured_builder(swizzling)                      \
+ .align 3;                                                                      \

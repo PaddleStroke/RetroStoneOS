@@ -1,0 +1,1210 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] gfx: draw tiles, mode 7, colour maths and the backdrop with
+ NEON
+
+The C code draws one pixel at a time: read the tile, compare with the depth
+buffer, look the colour up, do the colour maths with a table, write. All of
+that works on the eight pixels of a tile line at once with NEON:
+
+- tiles and sprites in the normal width, plain and with each of the colour
+  operations; lines without any visible pixel are skipped,
+- mode 7: the pixels of a line are fetched first, then drawn by eight,
+- colour 0 behind all layers, and the clearing of the sub-screen.
+
+A row of tiles is collected once and used again for the next lines, until the
+video memory or the registers change, a frame begins or the console is reset.
+
+The result is exactly that of the C code: same pixels, same depth buffers
+(compared with random screens in all modes and with games). Other processors
+and the 512-pixel modes keep the C code.
+---
+--- a/libretro.c
++++ b/libretro.c
+@@ -252,17 +252,19 @@ void S9xInitDisplay(void)
+    int32_t safety = 32;
+ 
+    GFX.Pitch = IMAGE_WIDTH * 2;
++   /* Room before and behind the pictures: the NEON code handles whole tiles,
++    * also those that are cut at the edges. */
+ #ifdef DS2_DMA
+    GFX.Screen_buffer = (uint8_t *) AlignedMalloc(GFX.Pitch * h + safety, 32, &PtrAdj.GFXScreen);
+ #elif defined(_3DS)
+    safety = 0x80;
+    GFX.Screen_buffer = (uint8_t *) linearMemAlign(GFX.Pitch * h + safety, 0x80);
+ #else
+-   GFX.Screen_buffer = (uint8_t *) malloc(GFX.Pitch * h + safety);
++   GFX.Screen_buffer = (uint8_t *) malloc(GFX.Pitch * h + 2 * safety);
+ #endif
+-   GFX.SubScreen_buffer = (uint8_t *) malloc(GFX.Pitch * h + safety);
+-   GFX.ZBuffer_buffer = (uint8_t *) malloc((GFX.Pitch >> 1) * h + safety);
+-   GFX.SubZBuffer_buffer = (uint8_t *) malloc((GFX.Pitch >> 1) * h + safety);
++   GFX.SubScreen_buffer = (uint8_t *) malloc(GFX.Pitch * h + 2 * safety);
++   GFX.ZBuffer_buffer = (uint8_t *) malloc((GFX.Pitch >> 1) * h + 2 * safety);
++   GFX.SubZBuffer_buffer = (uint8_t *) malloc((GFX.Pitch >> 1) * h + 2 * safety);
+ 
+    GFX.Screen = GFX.Screen_buffer + safety;
+    GFX.SubScreen = GFX.SubScreen_buffer + safety;
+--- a/source/gfx.c
++++ b/source/gfx.c
+@@ -9,6 +9,7 @@
+ #include "gfx.h"
+ #include "apu.h"
+ #include "cheats.h"
++#include "gfx_neon.h"
+ 
+ #include <retro_inline.h>
+ 
+@@ -374,6 +375,7 @@ void S9xBuildDirectColourMaps(void)
+ 
+ void S9xStartScreenRefresh(void)
+ {
++   IPPU.RowsValid = false;
+    if (IPPU.RenderThisFrame)
+    {
+       IPPU.PreviousLine = IPPU.CurrentLine = 0;
+@@ -786,6 +788,10 @@ static void DrawOBJS(bool OnMain, uint8_
+ 
+    int32_t clipcount;
+    uint32_t Y, Offset;
++#ifdef GFX_NEON
++   NormalTileRenderer Selected = NULL;
++   SpriteRenderer DrawSprite = NULL;
++#endif
+    BG.BitShift = 4;
+    BG.TileShift = 5;
+    BG.TileAddress = PPU.OBJNameBase;
+@@ -909,6 +915,33 @@ static void DrawOBJS(bool OnMain, uint8_
+          X = PPU.OBJ[S].HPos;
+          if (X == -256)
+             X = 256;
++
++#ifdef GFX_NEON
++         if (DrawTilePtr != Selected)
++         {
++            Selected = DrawTilePtr;
++            DrawSprite = clipcount ? NULL : SelectRenderers(DrawTilePtr)->DrawSprite;
++         }
++         if (DrawSprite) /* no window */
++         {
++            int32_t Count = GFX.OBJWidths[S] >> 3;
++            if (X < -7)
++            {
++               int32_t Hidden = -X >> 3;
++               X += Hidden << 3;
++               Count -= Hidden;
++               TileX = (TileX + TileInc * Hidden) & 0x0f;
++            }
++            if (Count > tiles)
++               Count = tiles;
++            if (Count > (263 - X) >> 3)
++               Count = (263 - X) >> 3;
++            if (Count > 0)
++               DrawSprite(BaseTile, TileX, TileInc, Offset, X, Count, TileLine);
++            continue;
++         }
++#endif
++
+          for (t = tiles, O = Offset + X * GFX.PixSize; X <= 256 && X < PPU.OBJ[S].HPos + GFX.OBJWidths[S]; TileX = (TileX + TileInc) & 0x0f, X += 8, O += 8 * GFX.PixSize)
+          {
+             if (X < -7 || --t < 0 || X == 256)
+@@ -1699,6 +1732,25 @@ static void DrawBackgroundMode5(uint32_t
+    GFX.PPL = IPPU.DoubleHeightPixels ? GFX.PPLx2 : (GFX.PPLx2 >> 1);
+ }
+ 
++#ifdef GFX_NEON
++/* The tiles of the last line of each background. Many games change a register
++ * in every line, so that a row of tiles is drawn in up to eight parts. */
++typedef struct
++{
++   const SRowTile* end;      /* NULL: nothing saved */
++   const uint16_t* map [2];  /* for which part of the map, */
++   uint32_t        column;
++   uint32_t        count;
++   uint32_t        vfirst;
++   uint32_t        mode;     /* and with which registers */
++   uint32_t        tile_size;
++   uint32_t        tile_address;
++   SRowTile        tiles [MAX_ROW_TILES];
++} SSavedRow;
++
++static SSavedRow SavedRows [4];
++#endif
++
+ static void DrawBackground(uint32_t BGMode, uint32_t bg, uint8_t Z1, uint8_t Z2)
+ {
+    uint32_t Tile;
+@@ -1712,6 +1764,10 @@ static void DrawBackground(uint32_t BGMo
+    int32_t Lines;
+    int32_t OffsetMask;
+    int32_t OffsetShift;
++#ifdef GFX_NEON
++   RowRenderer DrawRow;
++   SSavedRow* Row = &SavedRows [bg];
++#endif
+    GFX.PixSize = 1;
+ 
+    BG.TileSize = BGSizes [PPU.BG[bg].BGSize];
+@@ -1788,6 +1844,23 @@ static void DrawBackground(uint32_t BGMo
+       OffsetShift = 3;
+    }
+ 
++#ifdef GFX_NEON
++   DrawRow = BG.DirectColourMode ? NULL : SelectRenderers(DrawTilePtr)->DrawRow;
++   if (!IPPU.RowsValid)
++   {
++      for (Y = 0; Y < 4; Y++)
++         SavedRows [Y].end = NULL;
++      IPPU.RowsValid = true;
++   }
++   if (Row->mode != BGMode || Row->tile_size != BG.TileSize || Row->tile_address != BG.TileAddress)
++   {
++      Row->mode = BGMode;
++      Row->tile_size = BG.TileSize;
++      Row->tile_address = BG.TileAddress;
++      Row->end = NULL;
++   }
++#endif
++
+    for (Y = GFX.StartY; Y <= GFX.EndY; Y += Lines)
+    {
+       uint32_t ScreenLine;
+@@ -1859,6 +1932,29 @@ static void DrawBackground(uint32_t BGMo
+ 
+          s = Left * GFX.PixSize + Y * GFX.PPL;
+          HPos = (HOffset + Left) & OffsetMask;
++
++#ifdef GFX_NEON
++         if (DrawRow)
++         {
++            /* The tiles of the whole line, whatever the window: the next
++             * lines, often drawn by another call, use them again. */
++            uint32_t Column = (HOffset & OffsetMask) >> 3;
++            uint32_t Start = HOffset & 7;
++
++            if (!Row->end || Column != Row->column || b1 != Row->map [0] || b2 != Row->map [1] || t1 != Row->vfirst || (Start && Row->count < 33))
++            {
++               Row->map [0] = b1;
++               Row->map [1] = b2;
++               Row->column = Column;
++               Row->vfirst = t1;
++               Row->end = CollectRow(Row->tiles, Row->map, Column, Start ? 33 : 32, t1);
++               Row->count = Start ? 33 : 32;
++            }
++            DrawRow(Row->tiles, Row->end, Y * GFX.PPL - Start, Start + Left, Start + Right, VirtAlign, Lines, depths);
++            continue;
++         }
++#endif
++
+          Quot = HPos >> 3;
+ 
+          if (BG.TileSize == 8)
+@@ -2139,6 +2235,287 @@ static void DrawBackground(uint32_t BGMo
+    } \
+     }
+ 
++#ifdef GFX_NEON
++/* One pixel of the map: the map has 128 x 128 tiles of 8 x 8 pixels, a map
++ * entry and a pixel use the low and the high byte of a word. Written so that
++ * the compiler uses bit field instructions and scaled addresses. */
++#define MODE7_PIXEL() \
++      index = ((X >> 11) & 0x7f) | (((Y >> 11) & 0x7f) << 7); \
++      index = ((uint32_t) VRAM [index << 1] << 3) + ((Y >> 8) & 7); \
++      index = (index << 3) + ((X >> 8) & 7); \
++      b = VRAM1 [index << 1]; \
++      X += dx; \
++      Y += dy
++
++NEON_INLINE void FetchMode7(uint8_t* pixels, uint16_t* colours, int32_t count, uint32_t X, uint32_t Y, int32_t dx, int32_t dy, const uint8_t* VRAM, const uint16_t* ScreenColors, uint32_t mask)
++{
++   const uint8_t* VRAM1 = VRAM + 1;
++   uint32_t index, b;
++
++   for (; count >= 2; count -= 2)
++   {
++      MODE7_PIXEL();
++      pixels [0] = (uint8_t) b;
++      colours [0] = ScreenColors [b & mask];
++      MODE7_PIXEL();
++      pixels [1] = (uint8_t) b;
++      colours [1] = ScreenColors [b & mask];
++      pixels += 2;
++      colours += 2;
++   }
++   if (count > 0)
++   {
++      MODE7_PIXEL();
++      pixels [0] = (uint8_t) b;
++      colours [0] = ScreenColors [b & mask];
++   }
++}
++
++/* Mode 7: first the colours of a part of a line are fetched, then they are
++ * drawn eight at a time. */
++NEON_INLINE void DrawMode7Neon(int op, uint8_t* Screen, int32_t bg)
++{
++   static uint8_t  pixels [256 + 8];
++   static uint16_t colours [256 + 8];
++   const uint8_t* VRAM = Memory.VRAM;
++   const uint16_t* ScreenColors = IPPU.ScreenColors;
++   const SLineMatrixData* l = &LineMatrixData [GFX.StartY];
++   uint32_t mask = GFX.Mode7Mask;
++   uint8x8_t colour_bits = vdup_n_u8((uint8_t) GFX.Mode7Mask);
++   uint8x8_t priority = vdup_n_u8((uint8_t) GFX.Mode7PriorityMask);
++   uint8x8_t depth0 = vdup_n_u8(Mode7Depths [0]);
++   uint8x8_t depth1 = vdup_n_u8(Mode7Depths [1]);
++   uint16x8_t fixed = vdupq_n_u16((uint16_t) GFX.FixedColour);
++   uint32_t ClipCount = GFX.pCurrentClip->Count [bg];
++   uint8_t* Depth = GFX.DB + GFX.StartY * GFX.PPL;
++   uint32_t Line;
++
++   if (GFX.r2130 & 1)
++   {
++      if (IPPU.DirectColourMapsNeedRebuild)
++         S9xBuildDirectColourMaps();
++      ScreenColors = DirectColourMaps [0];
++   }
++   if (!ClipCount)
++      ClipCount = 1;
++
++   Screen += GFX.StartY * GFX.Pitch;
++   for (Line = GFX.StartY; Line <= GFX.EndY; Line++, Screen += GFX.Pitch, Depth += GFX.PPL, l++)
++   {
++      uint32_t clip;
++      int32_t HOffset = ((int32_t) LineData [Line].BG[0].HOffset << M7) >> M7;
++      int32_t VOffset = ((int32_t) LineData [Line].BG[0].VOffset << M7) >> M7;
++      int32_t CentreX = ((int32_t) l->CentreX << M7) >> M7;
++      int32_t CentreY = ((int32_t) l->CentreY << M7) >> M7;
++      int32_t yy = PPU.Mode7VFlip ? 255 - (int32_t) Line : (int32_t) Line;
++      int32_t BB, DD;
++
++      yy += CLIP_10_BIT_SIGNED(VOffset - CentreY);
++      BB = l->MatrixB * yy + (CentreX << 8);
++      DD = l->MatrixD * yy + (CentreY << 8);
++
++      for (clip = 0; clip < ClipCount; clip++)
++      {
++         uint32_t Left = 0, Right = 256;
++         int32_t i, first, last, count, x, dir, aa, cc, xx, AA, CC;
++         uint16_t* p;
++         uint8_t* d;
++
++         if (GFX.pCurrentClip->Count [bg])
++         {
++            Left = GFX.pCurrentClip->Left [clip][bg];
++            Right = GFX.pCurrentClip->Right [clip][bg];
++            if (Right <= Left)
++               continue;
++         }
++         p = (uint16_t*) Screen + Left;
++         d = Depth + Left;
++         count = Right - Left;
++
++         if (PPU.Mode7HFlip)
++         {
++            x = Right - 1;
++            dir = -1;
++            aa = -l->MatrixA;
++            cc = -l->MatrixC;
++         }
++         else
++         {
++            x = Left;
++            dir = 1;
++            aa = l->MatrixA;
++            cc = l->MatrixC;
++         }
++         xx = x + CLIP_10_BIT_SIGNED(HOffset - CentreX);
++         AA = l->MatrixA * xx + BB;
++         CC = l->MatrixC * xx + DD;
++
++         first = 0;
++         last = count;
++         if (PPU.Mode7Repeat)
++         {
++            /* Outside the map of 1024 x 1024 pixels: tile 0 or nothing. The
++             * part inside is one piece, because the map is convex. */
++            int32_t a = AA, c = CC;
++            while (first < count && ((uint32_t) (a | c) >> 18))
++            {
++               pixels [first] = 0;
++               a += aa;
++               c += cc;
++               first++;
++            }
++            a = AA + aa * (count - 1);
++            c = CC + cc * (count - 1);
++            while (last > first && ((uint32_t) (a | c) >> 18))
++            {
++               pixels [last - 1] = 0;
++               a -= aa;
++               c -= cc;
++               last--;
++            }
++            if (PPU.Mode7Repeat == 3)
++            {
++               const uint8_t* tile = VRAM + 1 + (((yy + CentreY) & 7) << 4);
++               for (i = 0; i < count; i++)
++               {
++                  if (i == first)
++                  {
++                     i = last;
++                     if (i == count)
++                        break;
++                  }
++                  pixels [i] = tile [((x + dir * i + HOffset) & 7) << 1];
++                  colours [i] = ScreenColors [pixels [i] & mask];
++               }
++            }
++         }
++         AA += aa * first;
++         CC += cc * first;
++         if (mask == 0xff)
++            FetchMode7(pixels + first, colours + first, last - first, AA, CC, aa, cc, VRAM, ScreenColors, 0xff);
++         else
++            FetchMode7(pixels + first, colours + first, last - first, AA, CC, aa, cc, VRAM, ScreenColors, mask);
++         /* The last group is filled up with transparent pixels. */
++         vst1_u8(pixels + count, vdup_n_u8(0));
++
++         for (i = 0; i < count; i += 8)
++         {
++            uint8x8_t b = vld1_u8(pixels + i);
++            if (!neon_any_visible(d + i, Mode7Depths [0] | Mode7Depths [1]))
++               continue;
++            uint8x8_t z = vbsl_u8(vtst_u8(b, priority), depth1, depth0);
++            neon_put8(op, p + i, d + i, vtst_u8(b, colour_bits), vld1q_u16(colours + i), z, z, GFX.DepthDelta, GFX.Delta, fixed);
++         }
++      }
++   }
++}
++
++static void DrawBGMode7Background16(uint8_t* Screen, int32_t bg)
++{
++   DrawMode7Neon(NEON_COPY, Screen, bg);
++}
++
++static void DrawBGMode7Background16Add(uint8_t* Screen, int32_t bg)
++{
++   DrawMode7Neon(NEON_ADD, Screen, bg);
++}
++
++static void DrawBGMode7Background16Add1_2(uint8_t* Screen, int32_t bg)
++{
++   DrawMode7Neon(NEON_ADD1_2, Screen, bg);
++}
++
++static void DrawBGMode7Background16Sub(uint8_t* Screen, int32_t bg)
++{
++   DrawMode7Neon(NEON_SUB, Screen, bg);
++}
++
++static void DrawBGMode7Background16Sub1_2(uint8_t* Screen, int32_t bg)
++{
++   DrawMode7Neon(NEON_SUB1_2, Screen, bg);
++}
++
++/* The backdrop: colour 0 where no layer has drawn (depth 0), combined with the
++ * sub-screen where there is one (sub depth > 1) or with the fixed colour (1).
++ * Whole groups of eight; the caller's loop does the rest. */
++NEON_INLINE void neon_backdrop(int op, uint16_t** screen, uint8_t** depth, uint8_t** sub_depth, const uint8_t* end, uint16_t back, uint16_t back_fixed)
++{
++   uint16_t* p = *screen;
++   uint8_t* d = *depth;
++   uint8_t* s = *sub_depth;
++   ptrdiff_t delta = GFX.Delta;
++   uint16x8_t colour = vdupq_n_u16(back);
++   uint16x8_t fixed = vdupq_n_u16(back_fixed);
++
++   for (; end - d >= 8; d += 8, s += 8, p += 8)
++   {
++      uint32_t w0 = neon_word(d);
++      uint32_t w1 = neon_word(d + 4);
++      if (NEON_HAS_ZERO_BYTE(w0) | NEON_HAS_ZERO_BYTE(w1))
++      {
++         uint8x8_t covered = vld1_u8(d);
++         uint8x8_t sub = vld1_u8(s);
++         uint16x8_t result = vld1q_u16(p + delta);
++         if (op == NEON_ADD)
++            result = neon_add(colour, result);
++         else if (op == NEON_ADD1_2)
++            result = neon_add_half(colour, result);
++         else if (op == NEON_SUB)
++            result = neon_sub(colour, result);
++         else if (op == NEON_SUB1_2)
++            result = neon_sub_half(colour, result);
++         result = vbslq_u16(neon_widen_mask(vceq_u8(sub, vdup_n_u8(1))), fixed, result);
++         result = vbslq_u16(neon_widen_mask(vtst_u8(sub, sub)), result, colour);
++         vst1q_u16(p, vbslq_u16(neon_widen_mask(vtst_u8(covered, covered)), vld1q_u16(p), result));
++      }
++   }
++   *screen = p;
++   *depth = d;
++   *sub_depth = s;
++}
++
++NEON_INLINE void neon_backdrop_plain(uint16_t** screen, uint8_t** depth, const uint8_t* end, uint16_t back)
++{
++   uint16_t* p = *screen;
++   uint8_t* d = *depth;
++   uint16x8_t colour = vdupq_n_u16(back);
++
++   for (; end - d >= 8; d += 8, p += 8)
++   {
++      uint32_t w0 = neon_word(d);
++      uint32_t w1 = neon_word(d + 4);
++      if (NEON_HAS_ZERO_BYTE(w0) | NEON_HAS_ZERO_BYTE(w1))
++      {
++         uint8x8_t covered = vld1_u8(d);
++         vst1q_u16(p, vbslq_u16(neon_widen_mask(vtst_u8(covered, covered)), vld1q_u16(p), colour));
++      }
++   }
++   *screen = p;
++   *depth = d;
++}
++#define NEON_BACKDROP(OP, BACK_FIXED) neon_backdrop(OP, &p, &d, &s, e, (uint16_t) back, (uint16_t) (BACK_FIXED))
++#define NEON_BACKDROP_PLAIN() neon_backdrop_plain(&p, &d, e, (uint16_t) back)
++#else
++#define NEON_BACKDROP(OP, BACK_FIXED)
++#define NEON_BACKDROP_PLAIN()
++#endif
++
++/* Two pixels at a time, 'end' not included. */
++static INLINE void FillPixels(uint32_t* p, uint32_t* end, uint32_t pair)
++{
++#ifdef GFX_NEON
++   uint32x4_t four = vdupq_n_u32(pair);
++   for (; end - p >= 8; p += 8)
++   {
++      vst1q_u32(p, four);
++      vst1q_u32(p + 4, four);
++   }
++#endif
++   while (p < end)
++      *p++ = pair;
++}
++
++#ifndef GFX_NEON
+ static void DrawBGMode7Background(uint8_t* Screen, int32_t bg)
+ {
+    RENDER_BACKGROUND_MODE7(uint8_t, (uint8_t) (b & GFX.Mode7Mask))
+@@ -2168,6 +2545,7 @@ static void DrawBGMode7Background16Sub1_
+ {
+    RENDER_BACKGROUND_MODE7(uint16_t, *(d + GFX.DepthDelta) ? (*(d + GFX.DepthDelta) != 1 ? COLOR_SUB1_2(ScreenColors[b & GFX.Mode7Mask], p[GFX.Delta]) : COLOR_SUB(ScreenColors[b & GFX.Mode7Mask], GFX.FixedColour)) : ScreenColors[b & GFX.Mode7Mask]);
+ }
++#endif
+ 
+ #define RENDER_BACKGROUND_MODE7_i(TYPE,FUNC,COLORFUNC) \
+     int32_t aa, cc; \
+@@ -2850,8 +3228,7 @@ void S9xUpdateScreen(void)
+             {
+                uint32_t* p = (uint32_t*)(GFX.SubScreen + y * GFX.Pitch2);
+                uint32_t* q = (uint32_t*)((uint16_t*) p + IPPU.RenderedScreenWidth);
+-               while (p < q)
+-                  *p++ = black;
++               FillPixels(p, q, black);
+             }
+ 
+             for (c = 0; c < pClip->Count [5]; c++)
+@@ -2896,8 +3273,7 @@ void S9xUpdateScreen(void)
+                uint32_t* p = (uint32_t*)(GFX.SubScreen + y * GFX.Pitch2);
+                uint32_t* q = (uint32_t*)((uint16_t*) p + IPPU.RenderedScreenWidth);
+ 
+-               while (p < q)
+-                  *p++ = b;
++               FillPixels(p, q, b);
+             }
+          }
+       }
+@@ -2973,6 +3349,7 @@ void S9xUpdateScreen(void)
+                      uint16_t back_fixed = COLOR_SUB(back, GFX.FixedColour);
+ 
+                      d += Left;
++                     NEON_BACKDROP(NEON_SUB1_2, back_fixed);
+                      while (d < e)
+                      {
+                         if (*d == 0)
+@@ -3002,6 +3379,7 @@ void S9xUpdateScreen(void)
+                      uint16_t back_fixed = COLOR_SUB(back, GFX.FixedColour);
+ 
+                      d += Left;
++                     NEON_BACKDROP(NEON_SUB, back_fixed);
+                      while (d < e)
+                      {
+                         if (*d == 0)
+@@ -3030,6 +3408,7 @@ void S9xUpdateScreen(void)
+                   uint8_t* e = d + Right;
+                   uint16_t back_fixed = COLOR_ADD(back, GFX.FixedColour);
+                   d += Left;
++                  NEON_BACKDROP(NEON_ADD1_2, back_fixed);
+                   while (d < e)
+                   {
+                      if (*d == 0)
+@@ -3057,6 +3436,7 @@ void S9xUpdateScreen(void)
+                   uint8_t* e = d + Right;
+                   uint16_t back_fixed = COLOR_ADD(back, GFX.FixedColour);
+                   d += Left;
++                  NEON_BACKDROP(NEON_ADD, back_fixed);
+                   while (d < e)
+                   {
+                      if (*d == 0)
+@@ -3089,6 +3469,7 @@ void S9xUpdateScreen(void)
+                      uint8_t* s = GFX.SubZBuffer + y * GFX.ZPitch + Left;
+                      uint8_t* e = d + Right;
+                      d += Left;
++                     NEON_BACKDROP(NEON_COPY, GFX.FixedColour);
+                      while (d < e)
+                      {
+                         if (*d == 0)
+@@ -3133,6 +3514,7 @@ void S9xUpdateScreen(void)
+                   uint8_t* e = d + Right;
+                   d += Left;
+ 
++                  NEON_BACKDROP_PLAIN();
+                   while (d < e)
+                   {
+                      if (*d == 0)
+@@ -3151,6 +3533,7 @@ void S9xUpdateScreen(void)
+                uint8_t* d = GFX.ZBuffer + y * GFX.ZPitch;
+                uint8_t* e = d + 256 * x2;
+ 
++               NEON_BACKDROP_PLAIN();
+                while (d < e)
+                {
+                   if (*d == 0)
+@@ -3181,8 +3564,7 @@ void S9xUpdateScreen(void)
+             uint32_t* p = (uint32_t*)(GFX.Screen + y * GFX.Pitch2);
+             uint32_t* q = (uint32_t*)((uint16_t*) p + IPPU.RenderedScreenWidth);
+ 
+-            while (p < q)
+-               *p++ = black;
++            FillPixels(p, q, black);
+ 
+             for (c = 0; c < IPPU.Clip [0].Count [5]; c++)
+             {
+@@ -3205,8 +3587,7 @@ void S9xUpdateScreen(void)
+          {
+             uint32_t* p = (uint32_t*)(GFX.Screen + y * GFX.Pitch2);
+             uint32_t* q = (uint32_t*)((uint16_t*) p + IPPU.RenderedScreenWidth);
+-            while (p < q)
+-               *p++ = back;
++            FillPixels(p, q, back);
+          }
+       }
+ 
+--- a/source/gfx_neon.h
++++ b/source/gfx_neon.h
+@@ -0,0 +1,212 @@
++#include "../copyright"
++
++#ifndef _GFX_NEON_H_
++#define _GFX_NEON_H_
++
++/* NEON versions of the 8-pixel inner loops of tile.c and gfx.c, for RGB565.
++ * They give exactly the same pixels and depths as the C code: the colour
++ * operations below are COLOR_ADD, COLOR_ADD1_2, COLOR_SUB and COLOR_SUB1_2
++ * of gfx.h for eight pixels at a time. */
++
++#if defined(__arm__) && (defined(__ARM_NEON) || defined(__ARM_NEON__)) && !defined(MSB_FIRST) && !defined(USE_OLD_COLOUR_OPS)
++#define GFX_NEON
++
++#include <arm_neon.h>
++#include <arm_acle.h>
++#include <string.h>
++
++#define NEON_INLINE static inline __attribute__((always_inline))
++
++enum
++{
++   NEON_COPY,     /* no colour operation */
++   NEON_ADD,      /* sub-screen or fixed colour, added */
++   NEON_ADD1_2,   /* the same, sub-screen halved */
++   NEON_SUB,
++   NEON_SUB1_2,
++   NEON_ADDF1_2,  /* fixed colour only, halved */
++   NEON_SUBF1_2
++};
++
++/* COLOR_ADD. Each channel is moved to the top of its lane, where the
++ * saturating add does the clamping; bit 5 repeats the top bit of green. */
++NEON_INLINE uint16x8_t neon_add(uint16x8_t a, uint16x8_t b)
++{
++   const uint16x8_t top = vdupq_n_u16(0xf800);
++   uint16x8_t red   = vqaddq_u16(vandq_u16(a, top), vandq_u16(b, top));
++   uint16x8_t green = vqaddq_u16(vandq_u16(vshlq_n_u16(a, 5), top), vandq_u16(vshlq_n_u16(b, 5), top));
++   uint16x8_t blue  = vqaddq_u16(vshlq_n_u16(a, 11), vshlq_n_u16(b, 11));
++   green = vsriq_n_u16(green, green, 5);
++   return vsriq_n_u16(vsriq_n_u16(red, green, 5), blue, 11);
++}
++
++/* COLOR_SUB. Green keeps its sixth bit for the subtraction, as in the C code. */
++NEON_INLINE uint16x8_t neon_sub(uint16x8_t a, uint16x8_t b)
++{
++   const uint16x8_t top  = vdupq_n_u16(0xf800);
++   const uint16x8_t top6 = vdupq_n_u16(0xfc00);
++   uint16x8_t red   = vqsubq_u16(vandq_u16(a, top), vandq_u16(b, top));
++   uint16x8_t green = vqsubq_u16(vandq_u16(vshlq_n_u16(a, 5), top6), vandq_u16(vshlq_n_u16(b, 5), top6));
++   uint16x8_t blue  = vqsubq_u16(vshlq_n_u16(a, 11), vshlq_n_u16(b, 11));
++   green = vsriq_n_u16(green, green, 5);
++   return vsriq_n_u16(vsriq_n_u16(red, green, 5), blue, 11);
++}
++
++/* COLOR_ADD1_2 */
++NEON_INLINE uint16x8_t neon_add_half(uint16x8_t a, uint16x8_t b)
++{
++   uint16x8_t differ = vbicq_u16(veorq_u16(a, b), vdupq_n_u16(RGB_LOW_BITS_MASK));
++   return vsraq_n_u16(vandq_u16(a, b), differ, 1);
++}
++
++/* COLOR_SUB1_2: the subtraction, then what the table GFX.ZERO does (a channel
++ * without its top bit becomes 0, the others lose that bit). */
++NEON_INLINE uint16x8_t neon_sub_half(uint16x8_t a, uint16x8_t b)
++{
++   uint16x8_t x, red_blue, green;
++   a = vorrq_u16(a, vdupq_n_u16(0x0820));
++   b = vbicq_u16(b, vdupq_n_u16(RGB_LOW_BITS_MASK));
++   x = veorq_u16(vhsubq_u16(a, b), vdupq_n_u16(0x8000));
++   red_blue = vandq_u16(x, vdupq_n_u16(0x8010));
++   green    = vandq_u16(x, vdupq_n_u16(0x0400));
++   red_blue = vsubq_u16(red_blue, vshrq_n_u16(red_blue, 4));
++   green    = vsubq_u16(green, vshrq_n_u16(green, 5));
++   return vandq_u16(x, vorrq_u16(red_blue, green));
++}
++
++NEON_INLINE uint16x8_t neon_widen_mask(uint8x8_t mask)
++{
++   return vreinterpretq_u16_s16(vmovl_s8(vreinterpret_s8_u8(mask)));
++}
++
++/* Of eight pixels, those from 'start' on, 'width' of them. */
++NEON_INLINE uint8x8_t neon_clip(uint32_t start, uint32_t width)
++{
++   return vcreate_u8((~(uint64_t) 0 >> (64 - 8 * width)) << (8 * start));
++}
++
++NEON_INLINE uint32_t neon_word(const uint8_t* p)
++{
++   uint32_t word;
++   memcpy(&word, p, 4);
++   return word;
++}
++
++/* False when the depth buffer hides all eight pixels: their screen lines are
++ * then not touched, which saves many cache misses. */
++NEON_INLINE bool neon_any_visible(const uint8_t* depth, uint8_t z1)
++{
++   uint32_t z = z1 * 0x01010101u;
++   uint32_t w0 = neon_word(depth);
++   uint32_t w1 = neon_word(depth + 4);
++#ifdef __ARM_FEATURE_SIMD32
++   return (__uqsub8(z, w0) | __uqsub8(z, w1)) != 0;
++#else
++   (void) z; (void) w0; (void) w1;
++   return true;
++#endif
++}
++
++#define NEON_HAS_ZERO_BYTE(w) (((w) - 0x01010101u) & ~(w) & 0x80808080u)
++
++/* The colour operation of eight pixels, chosen per pixel by the depth of the
++ * sub-screen: 0 = none, 1 = with the fixed colour, more = with the sub-screen. */
++NEON_INLINE uint16x8_t neon_blend(int op, uint16x8_t colour, const uint8_t* sub_depth, const uint16_t* sub_screen, uint16x8_t fixed)
++{
++   uint32_t w0 = neon_word(sub_depth);
++   uint32_t w1 = neon_word(sub_depth + 4);
++   uint8x8_t depth;
++   uint16x8_t is_fixed, result;
++
++   if (!(w0 | w1))
++      return colour;
++
++   depth = vld1_u8(sub_depth);
++   is_fixed = neon_widen_mask(vceq_u8(depth, vdup_n_u8(1)));
++
++   if (op != NEON_ADDF1_2 && op != NEON_SUBF1_2 && w0 == 0x01010101u && w1 == 0x01010101u)
++      return op == NEON_ADD || op == NEON_ADD1_2 ? neon_add(colour, fixed) : neon_sub(colour, fixed);
++
++   if (op == NEON_ADDF1_2)
++      return vbslq_u16(is_fixed, neon_add_half(colour, fixed), colour);
++   if (op == NEON_SUBF1_2)
++      return vbslq_u16(is_fixed, neon_sub_half(colour, fixed), colour);
++
++   if (op == NEON_ADD)
++      result = neon_add(colour, vbslq_u16(is_fixed, fixed, vld1q_u16(sub_screen)));
++   else if (op == NEON_SUB)
++      result = neon_sub(colour, vbslq_u16(is_fixed, fixed, vld1q_u16(sub_screen)));
++   else
++   {
++      if (op == NEON_ADD1_2)
++         result = neon_add_half(colour, vld1q_u16(sub_screen));
++      else
++         result = neon_sub_half(colour, vld1q_u16(sub_screen));
++      w0 ^= 0x01010101u;
++      w1 ^= 0x01010101u;
++      if (NEON_HAS_ZERO_BYTE(w0) | NEON_HAS_ZERO_BYTE(w1))
++         result = vbslq_u16(is_fixed, op == NEON_ADD1_2 ? neon_add(colour, fixed) : neon_sub(colour, fixed), result);
++   }
++   return vbslq_u16(neon_widen_mask(vtst_u8(depth, depth)), result, colour);
++}
++
++/* A palette of up to 16 colours as two byte tables, the low and the high halves,
++ * and eight lookups in them. (In assembly because the intrinsics go through
++ * arrays, which costs copies and a stack check in every call.) */
++NEON_INLINE void neon_load_palette(const uint16_t* colours, uint8x16_t* low, uint8x16_t* high)
++{
++   uint8x16_t a = vld1q_u8((const uint8_t*) colours);
++   uint8x16_t b = vld1q_u8((const uint8_t*) colours + 16);
++   __asm__ ("vuzp.8 %q0, %q1" : "+w" (a), "+w" (b));
++   *low = a;
++   *high = b;
++}
++
++NEON_INLINE uint16x8_t neon_lookup(uint8x16_t low, uint8x16_t high, uint8x8_t pixels)
++{
++   uint16x8_t colours;
++   __asm__ ("vtbl.8 %e0, {%e1-%f1}, %P3\n\t"
++            "vtbl.8 %f0, {%e2-%f2}, %P3\n\t"
++            "vzip.8 %e0, %f0" : "=&w" (colours) : "w" (low), "w" (high), "w" (pixels));
++   return colours;
++}
++
++/* Eight pixels: 'draw' is set where the pixel is not transparent, the depth
++ * buffer hides the rest. */
++NEON_INLINE void neon_put8(int op, uint16_t* screen, uint8_t* depth, uint8x8_t draw, uint16x8_t colour, uint8x8_t z1, uint8x8_t z2, ptrdiff_t sub_depth, ptrdiff_t sub_screen, uint16x8_t fixed)
++{
++   uint8x8_t old = vld1_u8(depth);
++   uint16x8_t wide;
++   draw = vand_u8(draw, vcgt_u8(z1, old));
++   wide = neon_widen_mask(draw);
++   if (op != NEON_COPY)
++      colour = neon_blend(op, colour, depth + sub_depth, screen + sub_screen, fixed);
++   vst1q_u16(screen, vbslq_u16(wide, colour, vld1q_u16(screen)));
++   vst1_u8(depth, vbsl_u8(draw, z2, old));
++}
++
++/* A tile of a row of background, see CollectRow. */
++typedef struct
++{
++   const uint8_t*  pixels;  /* of the tile, a byte each */
++   const uint16_t* colours;
++   uint16_t        x;       /* from the beginning of the row */
++   uint16_t        flip;
++   uint8_t         priority;
++} SRowTile;
++
++#define MAX_ROW_TILES 33
++
++typedef void (*RowRenderer)(const SRowTile* tile, const SRowTile* end, int32_t Offset, uint32_t Left, uint32_t Right, uint32_t StartLine, uint32_t LineCount, const uint8_t Depths [2]);
++typedef void (*SpriteRenderer)(uint32_t BaseTile, uint32_t TileX, int32_t TileInc, int32_t Offset, int32_t X, uint32_t Count, uint32_t TileLine);
++
++typedef struct
++{
++   RowRenderer    DrawRow;
++   SpriteRenderer DrawSprite;
++} SRenderers;
++
++const SRenderers* SelectRenderers(NormalTileRenderer DrawTile);
++const SRowTile* CollectRow(SRowTile* row, const uint16_t* const Map [2], uint32_t Column, uint32_t Count, uint32_t VFirst);
++#endif
++#endif
+--- a/source/ppu.c
++++ b/source/ppu.c
+@@ -1761,6 +1761,7 @@ static void CommonPPUReset()
+    memset(IPPU.TileCached [TILE_2BIT], 0, MAX_2BIT_TILES);
+    memset(IPPU.TileCached [TILE_4BIT], 0, MAX_4BIT_TILES);
+    memset(IPPU.TileCached [TILE_8BIT], 0, MAX_8BIT_TILES);
++   IPPU.RowsValid = false;
+    IPPU.FirstVRAMRead = false;
+    IPPU.Interlace = false;
+    IPPU.DoubleWidthPixels = false;
+--- a/source/ppu.h
++++ b/source/ppu.h
+@@ -63,6 +63,7 @@ typedef struct
+    int32_t  PrevMouseX[2];
+    int32_t  PrevMouseY[2];
+    ClipData Clip      [2];
++   bool     RowsValid; /* cleared when the video memory changes, see DrawBackground */
+ } InternalPPU;
+ 
+ typedef struct
+@@ -360,6 +361,7 @@ static INLINE void REGISTER_2118(uint8_t
+    IPPU.TileCached [TILE_2BIT][address >> 4] = false;
+    IPPU.TileCached [TILE_4BIT][address >> 5] = false;
+    IPPU.TileCached [TILE_8BIT][address >> 6] = false;
++   IPPU.RowsValid = false;
+    if (!PPU.VMA.High)
+       PPU.VMA.Address += PPU.VMA.Increment;
+ }
+@@ -373,6 +375,7 @@ static INLINE void REGISTER_2118_tile(ui
+    IPPU.TileCached [TILE_2BIT][address >> 4] = false;
+    IPPU.TileCached [TILE_4BIT][address >> 5] = false;
+    IPPU.TileCached [TILE_8BIT][address >> 6] = false;
++   IPPU.RowsValid = false;
+    if (!PPU.VMA.High)
+       PPU.VMA.Address += PPU.VMA.Increment;
+ }
+@@ -384,6 +387,7 @@ static INLINE void REGISTER_2118_linear(
+    IPPU.TileCached [TILE_2BIT][address >> 4] = false;
+    IPPU.TileCached [TILE_4BIT][address >> 5] = false;
+    IPPU.TileCached [TILE_8BIT][address >> 6] = false;
++   IPPU.RowsValid = false;
+    if (!PPU.VMA.High)
+       PPU.VMA.Address += PPU.VMA.Increment;
+ }
+@@ -402,6 +406,7 @@ static INLINE void REGISTER_2119(uint8_t
+    IPPU.TileCached [TILE_2BIT][address >> 4] = false;
+    IPPU.TileCached [TILE_4BIT][address >> 5] = false;
+    IPPU.TileCached [TILE_8BIT][address >> 6] = false;
++   IPPU.RowsValid = false;
+    if (PPU.VMA.High)
+       PPU.VMA.Address += PPU.VMA.Increment;
+ }
+@@ -414,6 +419,7 @@ static INLINE void REGISTER_2119_tile(ui
+    IPPU.TileCached [TILE_2BIT][address >> 4] = false;
+    IPPU.TileCached [TILE_4BIT][address >> 5] = false;
+    IPPU.TileCached [TILE_8BIT][address >> 6] = false;
++   IPPU.RowsValid = false;
+    if (PPU.VMA.High)
+       PPU.VMA.Address += PPU.VMA.Increment;
+ }
+@@ -425,6 +431,7 @@ static INLINE void REGISTER_2119_linear(
+    IPPU.TileCached [TILE_2BIT][address >> 4] = false;
+    IPPU.TileCached [TILE_4BIT][address >> 5] = false;
+    IPPU.TileCached [TILE_8BIT][address >> 6] = false;
++   IPPU.RowsValid = false;
+    if (PPU.VMA.High)
+       PPU.VMA.Address += PPU.VMA.Increment;
+ }
+--- a/source/tile.c
++++ b/source/tile.c
+@@ -7,6 +7,7 @@
+ #include "display.h"
+ #include "gfx.h"
+ #include "tile.h"
++#include "gfx_neon.h"
+ 
+ extern uint32_t HeadMask [4];
+ extern uint32_t TailMask [5];
+@@ -124,8 +125,284 @@ static uint8_t ConvertTile(uint8_t* pCac
+    return non_zero ? 1 : BLANK_TILE;
+ }
+ 
++#ifdef GFX_NEON
++NEON_INLINE uint16x8_t neon_lookup_8bit(const uint16_t* colours, const uint8_t* p, int a, int b, int c, int d, int e, int f, int g, int h)
++{
++   uint16x8_t v = vld1q_dup_u16(&colours[p[a]]);
++   v = vld1q_lane_u16(&colours[p[b]], v, 1);
++   v = vld1q_lane_u16(&colours[p[c]], v, 2);
++   v = vld1q_lane_u16(&colours[p[d]], v, 3);
++   v = vld1q_lane_u16(&colours[p[e]], v, 4);
++   v = vld1q_lane_u16(&colours[p[f]], v, 5);
++   v = vld1q_lane_u16(&colours[p[g]], v, 6);
++   return vld1q_lane_u16(&colours[p[h]], v, 7);
++}
++
++/* The lines of one tile. 'clip' has the pixels to draw, in the order of the
++ * screen. For 2 and 4 bits per pixel the palette fits in a table of two times
++ * 16 bytes (low and high halves of the colours). */
++NEON_INLINE void neon_tile_lines(int op, bool clipped, bool deep, uint32_t Tile, const uint8_t* bp, uint32_t StartLine, uint32_t LineCount,
++                                 const uint16_t* ScreenColors, uint16_t* Screen, uint8_t* Depth, uint32_t stride, uint8x8_t clip, uint8_t limit, uint8x8_t z1, uint8x8_t z2,
++                                 ptrdiff_t sub_depth, ptrdiff_t sub_screen, uint16x8_t fixed)
++{
++   int32_t step = 8;
++   uint8x16_t low = vdupq_n_u8(0), high = low;
++
++   bp += StartLine;
++   if (Tile & V_FLIP)
++   {
++      bp += 56 - 2 * StartLine;
++      step = -8;
++   }
++   if (!deep)
++      neon_load_palette(ScreenColors, &low, &high);
++
++   for (; LineCount != 0; LineCount--, bp += step, Screen += stride, Depth += stride)
++   {
++      uint8x8_t pixels;
++      uint16x8_t colours;
++
++      if (!(neon_word(bp) | neon_word(bp + 4)) || !neon_any_visible(Depth, limit))
++         continue;
++      pixels = vld1_u8(bp);
++      if (Tile & H_FLIP)
++         pixels = vrev64_u8(pixels);
++      if (clipped)
++         pixels = vand_u8(pixels, clip);
++      if (!deep)
++         colours = neon_lookup(low, high, pixels);
++      else if (Tile & H_FLIP)
++         colours = neon_lookup_8bit(ScreenColors, bp, 7, 6, 5, 4, 3, 2, 1, 0);
++      else
++         colours = neon_lookup_8bit(ScreenColors, bp, 0, 1, 2, 3, 4, 5, 6, 7);
++      neon_put8(op, Screen, Depth, vtst_u8(pixels, pixels), colours, z1, z2, sub_depth, sub_screen, fixed);
++   }
++}
++
++/* One tile, or a part of it, in the normal width. */
++NEON_INLINE void neon_tile(int op, bool clipped, uint32_t Tile, int32_t Offset, uint32_t StartPixel, uint32_t Width, uint32_t StartLine, uint32_t LineCount)
++{
++   uint16_t* Screen;
++   uint8_t* Depth;
++   uint8x8_t clip = vdup_n_u8(0xff), z1, z2;
++   uint16x8_t fixed = vdupq_n_u16(0);
++   uint8_t *pCache;
++   uint16_t *ScreenColors;
++   uint32_t TileNumber, TileAddr;
++   TILE_PREAMBLE_CODE();
++
++   Screen = (uint16_t*) GFX.S + Offset;
++   Depth = (op == NEON_COPY ? GFX.DB : GFX.ZBuffer) + Offset;
++   if (clipped)
++      clip = neon_clip(StartPixel, Width);
++   z1 = vdup_n_u8(GFX.Z1);
++   z2 = vdup_n_u8(GFX.Z2);
++   if (op != NEON_COPY)
++      fixed = vdupq_n_u16((uint16_t) GFX.FixedColour);
++   if (BG.BitShift == 8)
++      neon_tile_lines(op, clipped, true, Tile, pCache, StartLine, LineCount, ScreenColors, Screen, Depth, GFX.PPL, clip, GFX.Z1, z1, z2, GFX.DepthDelta, GFX.Delta, fixed);
++   else
++      neon_tile_lines(op, clipped, false, Tile, pCache, StartLine, LineCount, ScreenColors, Screen, Depth, GFX.PPL, clip, GFX.Z1, z1, z2, GFX.DepthDelta, GFX.Delta, fixed);
++}
++
++/* Collects the tiles of a row of background: 'Count' columns of 8 pixels from
++ * 'Column' on, without the empty ones. The map has two halves side by side,
++ * Map [0] and Map [1]. Returns the end of the list. */
++NEON_INLINE const SRowTile* collect_row(bool large, SRowTile* row, const uint16_t* const Map [2], uint32_t Column, uint32_t Count, uint32_t VFirst)
++{
++   uint8_t* const Buffer = BG.Buffer;
++   uint8_t* const Buffered = BG.Buffered;
++   const uint16_t* const Palette = &IPPU.ScreenColors [BG.StartPalette];
++   const uint32_t PaletteMask = BG.PaletteMask, PaletteShift = BG.PaletteShift;
++   const uint32_t TileAddress = BG.TileAddress, TileShift = BG.TileShift;
++   uint32_t x = 0;
++
++   while (Count)
++   {
++      /* The columns up to the end of this half of the map. */
++      const uint32_t half = large ? 64 : 32;
++      const uint16_t* t = Map [Column & half ? 1 : 0] + (large ? (Column & 63) >> 1 : Column & 31);
++      uint32_t run = half - (Column & (half - 1));
++      if (run > Count)
++         run = Count;
++      Count -= run;
++
++      for (; run; run--, Column++, x += 8)
++      {
++         uint32_t Tile = *t;
++         uint32_t TileAddr, TileNumber;
++         uint8_t state;
++
++         row->priority = (Tile >> 13) & 1;
++         if (large)
++         {
++            uint32_t flip = Tile;
++            Tile += flip & V_FLIP ? 16 - VFirst : VFirst;
++            Tile += flip & H_FLIP ? 1 - (Column & 1) : Column & 1;
++            t += Column & 1;
++         }
++         else
++            t++;
++         TileAddr = (TileAddress + ((Tile & 0x3ff) << TileShift)) & 0xffff;
++         TileNumber = TileAddr >> TileShift;
++         state = Buffered [TileNumber];
++         if (!state)
++            Buffered [TileNumber] = state = ConvertTile(&Buffer [TileNumber << 6], TileAddr);
++         if (state == BLANK_TILE)
++            continue;
++         row->pixels = &Buffer [TileNumber << 6];
++         row->colours = Palette + (((Tile >> 10) & PaletteMask) << PaletteShift);
++         row->flip = Tile & (V_FLIP | H_FLIP);
++         row->x = x;
++         row++;
++      }
++   }
++   return row;
++}
++
++const SRowTile* CollectRow(SRowTile* row, const uint16_t* const Map [2], uint32_t Column, uint32_t Count, uint32_t VFirst)
++{
++   if (BG.TileSize == 8)
++      return collect_row(false, row, Map, Column, Count, VFirst);
++   return collect_row(true, row, Map, Column, Count, VFirst);
++}
++
++/* Draws the pixels from 'Left' to 'Right' of a row, in up to eight lines. The
++ * row begins at Offset on the screen. */
++NEON_INLINE void neon_row(int op, bool deep, const SRowTile* tile, const SRowTile* end, int32_t Offset, uint32_t Left, uint32_t Right, uint32_t StartLine, uint32_t LineCount, const uint8_t Depths [2])
++{
++   uint16_t* Screen = (uint16_t*) GFX.S + Offset;
++   uint8_t* Depth = (op == NEON_COPY ? GFX.DB : GFX.ZBuffer) + Offset;
++   const ptrdiff_t sub_depth = GFX.DepthDelta, sub_screen = GFX.Delta;
++   const uint32_t stride = GFX.PPL;
++   const uint16x8_t fixed = vdupq_n_u16((uint16_t) GFX.FixedColour);
++   const uint8x8_t z0 = vdup_n_u8(Depths [0]), z1 = vdup_n_u8(Depths [1]);
++
++   for (; tile != end; tile++)
++   {
++      uint32_t x = tile->x;
++      uint8x8_t z = tile->priority ? z1 : z0;
++      uint8x8_t clip = vdup_n_u8(0xff);
++
++      if (x < Left || x + 8 > Right)
++      {
++         uint32_t first, last;
++         if (x + 8 <= Left)
++            continue;
++         if (x >= Right)
++            break;
++         first = x < Left ? Left - x : 0;
++         last = x + 8 > Right ? Right - x : 8;
++         clip = neon_clip(first, last - first);
++      }
++      neon_tile_lines(op, true, deep, tile->flip, tile->pixels, StartLine, LineCount, tile->colours, Screen + x, Depth + x, stride, clip, Depths [tile->priority], z, z, sub_depth, sub_screen, fixed);
++   }
++}
++
++/* One line of a sprite: 'Count' tiles side by side from the screen position X
++ * on, cut at the edges of the screen. 'Offset' is the beginning of the line.
++ * The column 'TileX' of the tile numbers wraps around. */
++NEON_INLINE void neon_sprite(int op, uint32_t BaseTile, uint32_t TileX, int32_t TileInc, int32_t Offset, int32_t X, uint32_t Count, uint32_t TileLine)
++{
++   uint16_t* Screen = (uint16_t*) GFX.S + Offset + X;
++   uint8_t* Depth = (op == NEON_COPY ? GFX.DB : GFX.ZBuffer) + Offset + X;
++   uint8_t* const Buffer = BG.Buffer;
++   uint8_t* const Buffered = BG.Buffered;
++   const ptrdiff_t sub_depth = GFX.DepthDelta, sub_screen = GFX.Delta;
++   const uint32_t Base = BG.TileAddress + ((BaseTile & 0x1ff) >= 256 ? BG.NameSelect : 0) + ((BaseTile & 0x3f0) << 5);
++   const uint32_t Line = BaseTile & V_FLIP ? 56 - TileLine : TileLine;
++   const uint8_t limit = GFX.Z1;
++   const uint8x8_t z1 = vdup_n_u8(limit), z2 = vdup_n_u8(GFX.Z2);
++   const uint16x8_t fixed = vdupq_n_u16((uint16_t) GFX.FixedColour);
++   uint8x16_t low, high;
++
++   neon_load_palette(&IPPU.ScreenColors [(((BaseTile >> 10) & 7) << 4) + 128], &low, &high);
++
++   for (; Count != 0; Count--, TileX = (TileX + TileInc) & 0x0f, X += 8, Screen += 8, Depth += 8)
++   {
++      uint32_t TileAddr = (Base + (TileX << 5)) & 0xffff;
++      uint32_t TileNumber = TileAddr >> 5;
++      const uint8_t* bp = &Buffer [TileNumber << 6] + Line;
++      uint8x8_t pixels;
++
++      if (!Buffered [TileNumber])
++         Buffered [TileNumber] = ConvertTile(&Buffer [TileNumber << 6], TileAddr);
++      if (Buffered [TileNumber] == BLANK_TILE || !(neon_word(bp) | neon_word(bp + 4)) || !neon_any_visible(Depth, limit))
++         continue;
++      pixels = vld1_u8(bp);
++      if (BaseTile & H_FLIP)
++         pixels = vrev64_u8(pixels);
++      if (X < 0)
++         pixels = vand_u8(pixels, neon_clip(-X, 8 + X));
++      else if (X > 248)
++         pixels = vand_u8(pixels, neon_clip(0, 256 - X));
++      neon_put8(op, Screen, Depth, vtst_u8(pixels, pixels), neon_lookup(low, high, pixels), z1, z2, sub_depth, sub_screen, fixed);
++   }
++}
++
++#define NEON_TILE_FUNCTIONS(NAME, OP) \
++void DrawTile16##NAME(uint32_t Tile, int32_t Offset, uint32_t StartLine, uint32_t LineCount) \
++{ \
++   neon_tile(OP, false, Tile, Offset, 0, 8, StartLine, LineCount); \
++} \
++\
++void DrawClippedTile16##NAME(uint32_t Tile, int32_t Offset, uint32_t StartPixel, uint32_t Width, uint32_t StartLine, uint32_t LineCount) \
++{ \
++   neon_tile(OP, true, Tile, Offset, StartPixel, Width, StartLine, LineCount); \
++} \
++\
++static void DrawRow16##NAME(const SRowTile* tile, const SRowTile* end, int32_t Offset, uint32_t Left, uint32_t Right, uint32_t StartLine, uint32_t LineCount, const uint8_t Depths [2]) \
++{ \
++   if (BG.BitShift == 8) \
++      neon_row(OP, true, tile, end, Offset, Left, Right, StartLine, LineCount, Depths); \
++   else \
++      neon_row(OP, false, tile, end, Offset, Left, Right, StartLine, LineCount, Depths); \
++} \
++\
++static void DrawSprite16##NAME(uint32_t BaseTile, uint32_t TileX, int32_t TileInc, int32_t Offset, int32_t X, uint32_t Count, uint32_t TileLine) \
++{ \
++   neon_sprite(OP, BaseTile, TileX, TileInc, Offset, X, Count, TileLine); \
++}
++
++NEON_TILE_FUNCTIONS(, NEON_COPY)
++NEON_TILE_FUNCTIONS(Add, NEON_ADD)
++NEON_TILE_FUNCTIONS(Add1_2, NEON_ADD1_2)
++NEON_TILE_FUNCTIONS(Sub, NEON_SUB)
++NEON_TILE_FUNCTIONS(Sub1_2, NEON_SUB1_2)
++NEON_TILE_FUNCTIONS(FixedAdd1_2, NEON_ADDF1_2)
++NEON_TILE_FUNCTIONS(FixedSub1_2, NEON_SUBF1_2)
++
++/* The functions that draw rows and sprites in the same way as DrawTile does a
++ * tile. None for the other widths. */
++const SRenderers* SelectRenderers(NormalTileRenderer DrawTile)
++{
++   static const struct
++   {
++      NormalTileRenderer DrawTile;
++      SRenderers         renderers;
++   } Table [7] =
++   {
++      {DrawTile16,            {DrawRow16,            DrawSprite16}},
++      {DrawTile16Add,         {DrawRow16Add,         DrawSprite16Add}},
++      {DrawTile16Add1_2,      {DrawRow16Add1_2,      DrawSprite16Add1_2}},
++      {DrawTile16Sub,         {DrawRow16Sub,         DrawSprite16Sub}},
++      {DrawTile16Sub1_2,      {DrawRow16Sub1_2,      DrawSprite16Sub1_2}},
++      {DrawTile16FixedAdd1_2, {DrawRow16FixedAdd1_2, DrawSprite16FixedAdd1_2}},
++      {DrawTile16FixedSub1_2, {DrawRow16FixedSub1_2, DrawSprite16FixedSub1_2}}
++   };
++   static const SRenderers none = {NULL, NULL};
++   int i;
++
++   for (i = 0; i < 7; i++)
++      if (Table [i].DrawTile == DrawTile)
++         return &Table [i].renderers;
++   return &none;
++}
++#endif
++
+ #define PLOT_PIXEL(screen, pixel) (pixel)
+ 
++#ifndef GFX_NEON
+ static INLINE void WRITE_4PIXELS16(int32_t Offset, uint8_t* Pixels, uint16_t* ScreenColors)
+ {
+ #if defined(__MIPSEL) && defined(__GNUC__) && !defined(NO_ASM)
+@@ -299,6 +576,7 @@ static INLINE void WRITE_4PIXELS16_FLIPP
+    }
+ #endif
+ }
++#endif
+ 
+ static void WRITE_4PIXELS16_HALFWIDTH(int32_t Offset, uint8_t* Pixels, uint16_t* ScreenColors)
+ {
+@@ -396,6 +674,7 @@ static void WRITE_4PIXELS16_FLIPPEDx2x2(
+    }
+ }
+ 
++#ifndef GFX_NEON
+ void DrawTile16(uint32_t Tile, int32_t Offset, uint32_t StartLine, uint32_t LineCount)
+ {
+    uint8_t* bp;
+@@ -414,6 +693,7 @@ void DrawClippedTile16(uint32_t Tile, in
+    TILE_CLIP_PREAMBLE_CODE();
+    RENDER_CLIPPED_TILE_CODE(WRITE_4PIXELS16, WRITE_4PIXELS16_FLIPPED, 4);
+ }
++#endif
+ 
+ void DrawTile16HalfWidth(uint32_t Tile, int32_t Offset, uint32_t StartLine, uint32_t LineCount)
+ {
+@@ -496,6 +776,7 @@ void DrawLargePixel16HalfWidth(uint32_t
+    RENDER_TILE_LARGE_HALFWIDTH(ScreenColors [pixel], PLOT_PIXEL);
+ }
+ 
++#ifndef GFX_NEON
+ static void WRITE_4PIXELS16_ADD(int32_t Offset, uint8_t* Pixels, uint16_t* ScreenColors)
+ {
+    uint8_t  Pixel, N;
+@@ -1027,6 +1308,7 @@ void DrawClippedTile16FixedSub1_2(uint32
+    TILE_CLIP_PREAMBLE_CODE();
+    RENDER_CLIPPED_TILE_CODE(WRITE_4PIXELS16_SUBF1_2, WRITE_4PIXELS16_FLIPPED_SUBF1_2, 4);
+ }
++#endif
+ 
+ void DrawLargePixel16Add(uint32_t Tile, int32_t Offset, uint32_t StartPixel, uint32_t Pixels, uint32_t StartLine, uint32_t LineCount)
+ {

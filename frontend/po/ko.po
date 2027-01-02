@@ -342,6 +342,10 @@ msgstr "%s (스틱)"
 msgid "D-pad as left stick (P1)"
 msgstr "십자 버튼을 왼쪽 스틱으로 (1P)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "스틱을 십자 버튼으로"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "위"
@@ -1241,6 +1245,45 @@ msgstr "화면 끄기"
 
 msgid "Battery gauge"
 msgstr "배터리 측정 방식"
+
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "빠르게 (+5%)"
+
+msgid "Fastest (+10 %)"
+msgstr "가장 빠르게 (+10%)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "다음에 켤 때 더 빠른 CPU 속도를 시험하고 짧은 테스트로 확인해요. 기기를 정상적으로 끄면 이 속도가 계속 유지돼요. 화면이 멈추면 전원 버튼을 길게 눌러 끄세요. 그러면 다음에는 자동으로 보통 속도로 켜져요."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "위험을 감수합니다"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "모든 위험은 본인 책임이에요. 이 설정은 프로세서를 제조사가 정한 한계 이상으로 작동시켜요. 모두 잘 되는 것처럼 보여도 기기가 서서히, 그리고 영구적으로 손상될 수 있어요."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "지난번 메모리 속도 높이기 실패"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "지난번 CPU 속도 높이기 실패"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "현재 CPU 클럭"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "최대 %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "CPU 속도"
 
 #, c-format
 msgid "Time zone: %s"

@@ -1,0 +1,288 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] video: draw 16-colour tiles with NEON
+
+Backgrounds and sprites with 16 colours are what most games draw most of
+the time. Their full tile rows were drawn pixel by pixel, with one palette
+lookup for each. A palette of 16 colours fits in four NEON registers, so
+VTBX looks up the 8 pixels of a row at once and leaves the transparent
+ones alone. The palette stays in the registers for as long as the tiles
+next to each other use the same one.
+
+The pictures are the same, in each bit. Partial tiles at the borders,
+256-colour tiles, mosaic, affine backgrounds and other processors than
+32-bit ARM with NEON use the same code as before.
+
+Signed-off-by: RetroStoneOS
+---
+diff -ruN a/video.cc b/video.cc
+--- a/video.cc	2027-01-01 22:22:50.201003867 +0100
++++ b/video.cc	2027-01-01 22:22:50.202478364 +0100
+@@ -22,6 +22,8 @@
+   #include "common.h"
+ }
+ 
++#include "video_neon.h"
++
+ u16* gba_screen_pixels = NULL;
+ 
+ #define get_screen_pixels()   gba_screen_pixels
+@@ -285,6 +287,115 @@
+ }
+ 
+ 
++#ifdef VIDEO_NEON
++
++// Writes 8 pixels of a tile row that is not transparent, the same way as
++// render_tile_Nbpp and render_obj_tile_Nbpp do. pal has the sub-palette of
++// the tile (FULLCOLOR), pxflg what is combined with an index (other modes).
++template<typename dtype, rendtype rdtype, bool isbase, bool isobj>
++static inline __attribute__((always_inline)) void neon_write_tile(
++  dtype *dest_ptr, uint8x8_t pixels, neon_palette pal,
++  uint16x8_t pxflg, uint16x8_t backdrop
++) {
++  if (rdtype == FULLCOLOR) {
++    u16 *dst = (u16*)dest_ptr;
++    uint8x16_t below;
++    if (isbase)
++      below = vreinterpretq_u8_u16(backdrop);
++    else
++      below = neon_load_pixels(dst);
++    neon_store_pixels(dst, neon_colors(below, pixels, pal));
++  } else {
++    const uint16x8_t index = vmovl_u8(pixels);
++    const uint16x8_t pix = vorrq_u16(index, pxflg);
++    const uint16x8_t clear = vceqq_u16(index, vdupq_n_u16(0));
++    if (sizeof(dtype) == 2) {
++      u16 *dst = (u16*)dest_ptr;
++      const uint16x8_t below = isbase ? backdrop : vld1q_u16(dst);
++      vst1q_u16(dst, vbslq_u16(clear, below, pix));
++    } else {
++      u16 *dst = (u16*)dest_ptr;
++      const uint16x8_t zero = vdupq_n_u16(0);
++      uint16x8x2_t out;
++      if (isbase) {
++        out.val[0] = vbslq_u16(clear, backdrop, pix);
++        out.val[1] = (rdtype == STCKCOLOR) ? vbicq_u16(backdrop, clear) : zero;
++      } else {
++        const uint16x8x2_t below = vld2q_u16(dst);
++        uint16x8_t under = zero;
++        if (rdtype == STCKCOLOR) {
++          under = below.val[0];
++          // An object replaces the previous one, and keeps what is below it.
++          if (isobj)
++            under = vbslq_u16(vtstq_u16(under, vdupq_n_u16(0x100)),
++                              below.val[1], under);
++        }
++        out.val[0] = vbslq_u16(clear, below.val[0], pix);
++        out.val[1] = vbslq_u16(clear, below.val[1], under);
++      }
++      vst2q_u16(dst, out);
++    }
++  }
++}
++
++// Renders full tiles of 4bpp, like render_tile_Nbpp.
++template<typename dtype, rendtype rdtype, bool isbase>
++static inline __attribute__((always_inline)) void neon_render_tiles(
++  u32 bg_comb, u32 px_comb, dtype *dest_ptr, const u16 *map_ptr, u32 count,
++  const u8 *tile_base, int vertical_pixel_flip, const u16 *paltbl
++) {
++  const u16 *map_end = map_ptr + count;
++  uint16x8_t backdrop = vdupq_n_u16(0), pxflg = backdrop;
++  neon_palette pal;
++  u32 curpal = 0;
++
++  if (rdtype != FULLCOLOR) {
++    backdrop = vdupq_n_u16(bg_comb);
++    pxflg = vdupq_n_u16(px_comb);
++  }
++  else if (isbase)
++    backdrop = vreinterpretq_u16_u8(neon_same_pixels(paltbl[0]));
++  pal = neon_load_palette(paltbl);
++
++  for (; map_ptr != map_end; dest_ptr += 8) {
++    const u32 tile = *map_ptr++;
++    const u8 *tile_ptr = &tile_base[(tile & 0x3FF) * tile_size_4bpp];
++    u32 tilepix;
++
++    if (tile & 0x800)
++      tile_ptr += vertical_pixel_flip;
++    tilepix = *(const u32*)tile_ptr;
++
++    if (tilepix) {
++      // Tiles next to each other mostly have the same sub-palette.
++      if ((tile >> 12) != curpal) {
++        curpal = tile >> 12;
++        if (rdtype == FULLCOLOR)
++          pal = neon_load_palette(&paltbl[curpal << 4]);
++        else
++          pxflg = vdupq_n_u16(px_comb | (curpal << 4));
++      }
++      neon_write_tile<dtype, rdtype, isbase, false>(dest_ptr,
++        (tile & 0x400) ? neon_unpack(tilepix, 1) : neon_unpack(tilepix, 0),
++        pal, pxflg, backdrop);
++    }
++    else if (isbase) {
++      if (rdtype == FULLCOLOR)
++        neon_store_pixels((u16*)dest_ptr, vreinterpretq_u8_u16(backdrop));
++      else if (sizeof(dtype) == 2)
++        vst1q_u16((u16*)dest_ptr, backdrop);
++      else {
++        uint16x8x2_t out;
++        out.val[0] = backdrop;
++        out.val[1] = vdupq_n_u16(0);
++        vst2q_u16((u16*)dest_ptr, out);
++      }
++    }
++  }
++}
++
++#endif
++
+ template<typename stype, rendtype rdtype, bool isbase, bool is8bpp>
+ static void render_scanline_text_fast(u32 layer,
+  u32 start, u32 end, void *scanline, const u16 * paltbl)
+@@ -378,6 +489,14 @@
+   // Now render full tiles
+   u32 todraw = MIN(end, pixel_run) / 8;
+ 
++#ifdef VIDEO_NEON
++  if (!is8bpp) {
++    neon_render_tiles<stype, rdtype, isbase>(bg_comb, px_comb, dest_ptr,
++      map_ptr, todraw, tile_base, vflip_off, paltbl);
++    map_ptr += todraw;
++    dest_ptr += todraw * 8;
++  } else
++#endif
+   for (u32 i = 0; i < todraw; i++, dest_ptr += 8) {
+     u16 tile = eswap16(*map_ptr++);
+     if (tile & 0x400)   // Tile horizontal flip
+@@ -399,6 +518,14 @@
+     map_ptr = second_ptr;
+ 
+   todraw = end / 8;
++#ifdef VIDEO_NEON
++  if (!is8bpp) {
++    neon_render_tiles<stype, rdtype, isbase>(bg_comb, px_comb, dest_ptr,
++      map_ptr, todraw, tile_base, vflip_off, paltbl);
++    map_ptr += todraw;
++    dest_ptr += todraw * 8;
++  } else
++#endif
+   for (u32 i = 0; i < todraw; i++, dest_ptr += 8) {
+     u16 tile = eswap16(*map_ptr++);
+     if (tile & 0x400)   // Tile horizontal flip
+@@ -1165,6 +1292,20 @@
+ 
+   // Render full tiles to the scan line.
+   s32 num_tiles = cnt / 8;
++#ifdef VIDEO_NEON
++  if (!is8bpp && rdtype != PIXCOPY && num_tiles) {
++    const neon_palette pal = neon_load_palette(&palptr[palette]);
++    const uint16x8_t pxflg = vdupq_n_u16(px_comb | palette | 0x100);
++    do {
++      const u32 tilepix = *(const u32*)&vram[0x10000 + (tile_offset & 0x7FFF)];
++      if (tilepix)
++        neon_write_tile<stype, rdtype, false, true>(dst_ptr,
++          neon_unpack(tilepix, hflip), pal, pxflg, pxflg);
++      tile_offset += tile_size_off;
++      dst_ptr += 8;
++    } while (--num_tiles);
++  } else
++#endif
+   while (num_tiles--) {
+     // Render full tiles
+     render_obj_tile_Nbpp<stype, rdtype, is8bpp, hflip>(
+diff -ruN a/video_neon.h b/video_neon.h
+--- a/video_neon.h	1970-01-01 01:00:00.000000000 +0100
++++ b/video_neon.h	2027-01-01 22:22:50.205653696 +0100
+@@ -0,0 +1,89 @@
++/* gameplaySP
++ *
++ * Tile rows of 4 bits per pixel, drawn 8 pixels at a time with ARM NEON.
++ *
++ * This program is free software; you can redistribute it and/or
++ * modify it under the terms of the GNU General Public License as
++ * published by the Free Software Foundation; either version 2 of
++ * the License, or (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the GNU
++ * General Public License for more details.
++ */
++
++#ifndef VIDEO_NEON_H
++#define VIDEO_NEON_H
++
++/* The result is the same as that of the C loops in the video renderer, in each
++ * bit. A palette of 16 colors fits in four registers, its low and its high
++ * bytes apart, and VTBX looks up 8 pixels in it at once. It leaves those alone
++ * whose index is out of range: that is how transparent pixels are skipped. */
++#if defined(__arm__) && defined(__ARM_NEON__) && !defined(MSB_FIRST)
++#define VIDEO_NEON
++
++#include <arm_neon.h>
++
++#define NEON_INLINE static __inline__ __attribute__((always_inline))
++
++/* A sub-palette: the low and the high bytes of its 16 colors. Pairs of registers
++ * are written in assembly here: with intrinsics GCC copies each of them around
++ * for every use. */
++typedef struct {
++  uint8x16_t low, high;
++} neon_palette;
++
++NEON_INLINE neon_palette neon_load_palette(const u16 *subpal)
++{
++  const uint8x16x2_t bytes = vld2q_u8((const uint8_t*)subpal);
++  neon_palette ret;
++  ret.low  = bytes.val[0];
++  ret.high = bytes.val[1];
++  return ret;
++}
++
++/* The pixels of a tile row, one in each byte. */
++NEON_INLINE uint8x8_t neon_unpack(u32 tilepix, const int hflip)
++{
++  uint8x8_t low = vreinterpret_u8_u32(vdup_n_u32(tilepix));
++  uint8x8_t high = vshr_n_u8(low, 4);
++  low = vand_u8(low, vdup_n_u8(0xF));
++  __asm__ ("vzip.8 %P0, %P1" : "+w"(low), "+w"(high));
++  return hflip ? vrev64_u8(low) : low;
++}
++
++/* 8 pixels of 16 bits: the low bytes in the first half, then the high ones */
++NEON_INLINE uint8x16_t neon_load_pixels(const u16 *src)
++{
++  uint8x16_t ret;
++  __asm__ ("vld2.8 {%e0, %f0}, [%1]" : "=w"(ret)
++           : "r"(src), "m"(*(const u16 (*)[8])src));
++  return ret;
++}
++
++NEON_INLINE void neon_store_pixels(u16 *dst, uint8x16_t pixels)
++{
++  __asm__ ("vst2.8 {%e1, %f1}, [%2]" : "=m"(*(u16 (*)[8])dst)
++           : "w"(pixels), "r"(dst));
++}
++
++/* Gives the pixels that are not 0 their color, the others keep what is below. */
++NEON_INLINE uint8x16_t neon_colors(
++  uint8x16_t below, uint8x8_t pixels, neon_palette pal)
++{
++  const uint8x8_t index = vorr_u8(pixels, vceq_u8(pixels, vdup_n_u8(0)));
++  __asm__ ("vtbx.8 %e0, {%e1, %f1}, %P3\n\t"
++           "vtbx.8 %f0, {%e2, %f2}, %P3"
++           : "+w"(below) : "w"(pal.low), "w"(pal.high), "w"(index));
++  return below;
++}
++
++/* 8 times the same pixel */
++NEON_INLINE uint8x16_t neon_same_pixels(u32 pixel)
++{
++  return vcombine_u8(vdup_n_u8(pixel & 0xFF), vdup_n_u8((pixel >> 8) & 0xFF));
++}
++
++#endif
++#endif

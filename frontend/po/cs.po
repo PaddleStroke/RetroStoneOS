@@ -344,6 +344,10 @@ msgstr "%s (páčka)"
 msgid "D-pad as left stick (P1)"
 msgstr "Křížek jako levá páčka (H1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Páčka jako křížek"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Nahoru"
@@ -1247,6 +1251,45 @@ msgstr "Vypnout obrazovku po"
 
 msgid "Battery gauge"
 msgstr "Měření baterie"
+
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Rychlejší (+5 %)"
+
+msgid "Fastest (+10 %)"
+msgstr "Nejrychlejší (+10 %)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "Při příštím spuštění se vyzkouší vyšší rychlost CPU a krátký test ji ověří. Zůstane zachována, dokud se konzole vypíná normálně. Když konzole zamrzne, podrž vypínač, dokud se nevypne: potom se sama vrátí k normální rychlosti."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "PŘIJÍMÁM RIZIKO"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "Na vlastní nebezpečí. Procesor poběží nad limity, které stanovil jeho výrobce. Může to konzoli pomalu a trvale poškodit, i když se zdá, že všechno funguje."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "Poslední zrychlení paměti selhalo"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Poslední zrychlení CPU selhalo"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "Frekvence CPU nyní"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "až %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "Rychlost CPU"
 
 #, c-format
 msgid "Time zone: %s"

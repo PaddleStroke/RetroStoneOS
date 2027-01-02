@@ -17,9 +17,9 @@ LIBRETRO_MAME2003_PLUS_LICENSE_FILES = LICENSE.md
 # USE_CYCLONE=1 / USE_DRZ80=1 add the Cyclone (68000) and DrZ80 (Z80) ARM asm
 # CPU cores. Upstream only turns them on for Vita and Miyoo, but the core
 # option mame2003-plus_cyclone_mode defaults to "default", which swaps them
-# in only for the drivers on its built-in compatibility list and keeps the C
-# cores (Musashi, MAME Z80) everywhere else. Big speed-up for CPS-1/2 and
-# other 68000/Z80 boards on the Cortex-A7.
+# in only for the games named in src/mame2003/frontend_list.h and keeps the C
+# cores (Musashi, MAME Z80) everywhere else. Big speed-up for the 68000/Z80
+# boards in that list (many 80s boards; no CPS-2 game is in it).
 #
 # The asm objects have no .note.GNU-stack section, so the linker would mark
 # the .so as needing an executable stack, and glibc >= 2.41 refuses to

@@ -1,0 +1,30 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] build the joystick list only when a control type changes
+
+osd_get_joy_list() put the list of all buttons of all eight players together
+again on every call, and it is called for every button the game reads, in
+every frame. The list only depends on the control types, so it is kept until
+one of them changes.
+
+Picture, sound and saved games are unchanged.
+---
+--- a/src/mame2003/mame2003.c
++++ b/src/mame2003/mame2003.c
+@@ -1169,9 +1169,17 @@
+ 
+ const struct JoystickInfo *osd_get_joy_list(void)
+ {
++  static unsigned mapped_type[MAX_PLAYER_COUNT];
++  static bool     mapped = false;
+   unsigned needle      = 0;
+   unsigned port_number = 0;
+ 
++  /* called for every button of every player in every frame: the list only depends on the control types */
++  if(mapped && memcmp(mapped_type, options.active_control_type, sizeof(mapped_type)) == 0)
++    return mame_joy_map;
++  memcpy(mapped_type, options.active_control_type, sizeof(mapped_type));
++  mapped = true;
++
+   for(port_number = 0; port_number < MAX_PLAYER_COUNT; port_number++)
+   {
+     int osd_code;

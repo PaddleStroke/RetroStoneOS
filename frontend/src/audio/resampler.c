@@ -114,6 +114,24 @@ void resampler_reset(struct resampler *r)
 	r->pos = HIST;
 }
 
+/* One output frame as 16 bit: to the nearest, ties to even (lrintf). */
+#ifdef RS_NEON
+/*
+ * lrintf() is a library call on ARMv7. Adding 1.5 * 2^23 does the same: the
+ * sum has no bits below 1, so the FPU rounds v to an integer in the low bits.
+ */
+static inline void put_frame(int16_t *out, float l, float r)
+{
+	const float32x2_t big = vdup_n_f32(12582912.0f);
+	float32x2_t v = vmul_n_f32(vset_lane_f32(r, vdup_n_f32(l), 1), 32768.0f);
+	int16x4_t s;
+
+	v = vmax_f32(vmin_f32(v, vdup_n_f32(32767.0f)), vdup_n_f32(-32768.0f));
+	s = vreinterpret_s16_f32(vadd_f32(v, big));      /* the low halves */
+	vst1_lane_s16(out, s, 0);
+	vst1_lane_s16(out + 1, s, 2);
+}
+#else
 static inline int16_t clamp16(float v)
 {
 	v *= 32768.0f;
@@ -122,6 +140,32 @@ static inline int16_t clamp16(float v)
 	if (v <= -32768.0f)
 		return -32768;
 	return (int16_t)lrintf(v);
+}
+
+static inline void put_frame(int16_t *out, float l, float r)
+{
+	out[0] = clamp16(l);
+	out[1] = clamp16(r);
+}
+#endif
+
+/* n frames of interleaved 16 bit to -1..1, one array per side. */
+static void take_frames(float *l, float *r, const int16_t *in, int n)
+{
+	int k = 0;
+
+#ifdef RS_NEON
+	for (; k + 4 <= n; k += 4) {
+		int16x4x2_t s = vld2_s16(in + 2 * k);
+
+		vst1q_f32(l + k, vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(s.val[0])), 1.0f / 32768.0f));
+		vst1q_f32(r + k, vmulq_n_f32(vcvtq_f32_s32(vmovl_s16(s.val[1])), 1.0f / 32768.0f));
+	}
+#endif
+	for (; k < n; k++) {
+		l[k] = in[2 * k] * (1.0f / 32768.0f);
+		r[k] = in[2 * k + 1] * (1.0f / 32768.0f);
+	}
 }
 
 static inline void sinc_frame(const struct resampler *r, int i, float f, float *outl, float *outr)
@@ -202,10 +246,7 @@ int resampler_run(struct resampler *r, const int16_t *in, int n_in,
 
 		if (take > n_in)
 			take = n_in;
-		for (int k = 0; k < take; k++) {
-			r->L[r->n + k] = in[2 * k] * (1.0f / 32768.0f);
-			r->R[r->n + k] = in[2 * k + 1] * (1.0f / 32768.0f);
-		}
+		take_frames(r->L + r->n, r->R + r->n, in, take);
 		r->n += take;
 		in += 2 * take;
 		n_in -= take;
@@ -223,8 +264,7 @@ int resampler_run(struct resampler *r, const int16_t *in, int n_in,
 				l = r->L[i] + (r->L[i + 1] - r->L[i]) * f;
 				rr = r->R[i] + (r->R[i + 1] - r->R[i]) * f;
 			}
-			out[2 * produced] = clamp16(l);
-			out[2 * produced + 1] = clamp16(rr);
+			put_frame(out + 2 * produced, l, rr);
 			produced++;
 			r->pos += step;
 		}

@@ -343,6 +343,10 @@ msgstr "%s (levetta)"
 msgid "D-pad as left stick (P1)"
 msgstr "Croce come levetta sinistra (G1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Levetta come croce"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Su"
@@ -1244,6 +1248,45 @@ msgstr "Spegni lo schermo dopo"
 
 msgid "Battery gauge"
 msgstr "Indicatore batteria"
+
+#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
+msgid "Faster (+5 %)"
+msgstr "Più veloce (+5%)"
+
+msgid "Fastest (+10 %)"
+msgstr "La più veloce (+10%)"
+
+#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
+msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
+msgstr "Il prossimo avvio prova la velocità più alta della CPU e un breve test la verifica. Resta attiva se la console viene sempre spenta normalmente. Se la console si blocca, tieni premuto il pulsante di accensione per spegnerla: poi torna da sola alla velocità normale."
+
+#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
+msgid "I ACCEPT THE RISK"
+msgstr "ACCETTO IL RISCHIO"
+
+#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
+msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+msgstr "A tuo rischio e pericolo. Il processore funzionerà oltre i limiti fissati dal suo produttore. Questo può danneggiare la console lentamente e in modo permanente, anche se tutto sembra funzionare."
+
+#. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
+msgid "Last faster memory try failed"
+msgstr "Ultima prova memoria veloce fallita"
+
+#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
+msgid "Last faster CPU try failed"
+msgstr "Ultima prova CPU veloce fallita"
+
+#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
+msgid "CPU clock now"
+msgstr "Frequenza CPU attuale"
+
+#, c-format
+msgid "up to %d MHz"
+msgstr "fino a %d MHz"
+
+#. TRANSLATORS: Settings > Power: the processor's clock
+msgid "CPU speed"
+msgstr "Velocità della CPU"
 
 #, c-format
 msgid "Time zone: %s"

@@ -633,6 +633,7 @@ Unknown keys, comments and order are preserved; a save re-reads the file and onl
 | `gamelist_view` | auto, basic, detailed | UI |
 | `p1` | auto (the controller that starts the game is player 1: main.c passes `input_last_source_id()` to the game as `--p1-device`), builtin, external (auto) | input (`input_set_p1_policy`) + lead |
 | `cz_buttons` | 0, 1 (0) | input (`input_set_cz_buttons`) |
+| `stick_dpad.<system>` | 0, 1 (0) | in-game menu > Controls > Stick as D-pad; the host reads it at the start of a game |
 | `favorites_first`, `collections` | 0/1 (1) | UI |
 | `autosave_exit` | 0/1 (1): write `.state.auto` when the player leaves a game (a power-off always does) | the game process, at game start (host-design.md §7.1) |
 | `resume_mode` | ask, always, never (ask): what launching a game with an auto state does | UI (launch) |

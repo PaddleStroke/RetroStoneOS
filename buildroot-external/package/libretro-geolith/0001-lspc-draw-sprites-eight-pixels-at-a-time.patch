@@ -1,0 +1,230 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] lspc: draw sprites eight pixels at a time
+
+The line renderer took every sprite pixel apart from four bytes of C ROM: 16
+times per sprite and line. A table now turns these four bytes into eight
+pixels at once, and empty pixels at the end of a row are not looked at.
+
+A sprite that is not on the line is skipped together with all the sprites
+attached to it, since they have the same height and position.
+
+geo_lspc_run() is called after every 68000 instruction. It now returns at once
+when nothing of the video timing happens in between.
+
+Picture, sound and saved games are unchanged.
+---
+--- a/src/geo_lspc.c
++++ b/src/geo_lspc.c
+@@ -380,6 +380,18 @@
+    ------------------------------------------------------------------
+ */
+ 
++// Spread the 8 bits of a byte over 8 nybbles (bit 0 to the lowest one)
++static uint32_t lut_spread[256];
++
++static void geo_lspc_spread_init(void) {
++    for (unsigned i = 0; i < 256; ++i) {
++        uint32_t v = 0;
++        for (unsigned b = 0; b < 8; ++b)
++            v |= (uint32_t)((i >> b) & 0x01) << (b << 2);
++        lut_spread[i] = v;
++    }
++}
++
+ // Return the backdrop colour -- the last value in the active palette bank
+ static inline uint32_t geo_lspc_backdrop(void) {
+     return palette[(lspc.palbank * SIZE_4K) + 4095];
+@@ -511,6 +523,8 @@
+ }
+ 
+ void geo_lspc_init(void) {
++    geo_lspc_spread_init();
++
+     lspc.palbank = 0;
+     lspc.vramaddr = 0;
+     lspc.vrammod = 0;
+@@ -734,7 +748,8 @@
+     }
+ }
+ 
+-static inline unsigned geo_lspc_tpix(unsigned tbase, unsigned x, unsigned y) {
++// Decode a row of 8 pixels, the pixel at X offset 0 is the lowest nybble
++static inline uint32_t geo_lspc_trow(const uint8_t *c) {
+     /* Sprite Tile Decoding
+        Tiles are 8x8 with palette index values represented in a planar format,
+        which spans 4 bytes per horizontal line. Each bit in a byte represents
+@@ -759,21 +774,14 @@
+               reverse order from how it is displayed unless horizontal flip
+               is enabled for the tile.
+     */
+-    unsigned base = tbase + (y << 2);
+-    unsigned v0, v1, v2, v3;
+     if (ngsys.cdmode) { // CD SPR DRAM: Non-interleaved byte order [1, 0, 3, 2]
+-        v0 = (romdata->c[base + 1]) >> (x);
+-        v1 = (romdata->c[base + 0]) >> (x);
+-        v2 = (romdata->c[base + 3]) >> (x);
+-        v3 = (romdata->c[base + 2]) >> (x);
+-    }
+-    else { // Cart C ROM: Interleaved odd/even byte order [0, 2, 1, 3]
+-        v0 = (romdata->c[base + 0]) >> (x);
+-        v1 = (romdata->c[base + 2]) >> (x);
+-        v2 = (romdata->c[base + 1]) >> (x);
+-        v3 = (romdata->c[base + 3]) >> (x);
++        return lut_spread[c[1]] | (lut_spread[c[0]] << 1) |
++            (lut_spread[c[3]] << 2) | (lut_spread[c[2]] << 3);
+     }
+-    return (v0 & 0x01) | (v1 & 0x01) << 1 | (v2 & 0x01) << 2 | (v3 & 0x01) << 3;
++
++    // Cart C ROM: Interleaved odd/even byte order [0, 2, 1, 3]
++    return lut_spread[c[0]] | (lut_spread[c[2]] << 1) |
++        (lut_spread[c[1]] << 2) | (lut_spread[c[3]] << 3);
+ }
+ 
+ // Calculate a line of sprite data 2 lines in advance
+@@ -782,35 +790,42 @@
+     unsigned sprcount = 0; // Counter for sprite limit
+ 
+     unsigned xpos = 0;
+-    unsigned ypos = 0;
++    unsigned sprrow = 0;
++    unsigned onscreen = 0;
+     unsigned sprsize = 0;
+     unsigned hshrink = 0x0f; // Start at full width (no shrinking)
+     unsigned vshrink = 0xff; // Start at full height (no shrinking)
+ 
+     for (unsigned i = 1; i < 382; ++i) {
+-        if (lspc.vram[0x8200 + i] & 0x40) { // Sticky/Chain bit set
++        unsigned scb3 = lspc.vram[0x8200 + i];
++
++        if (scb3 & 0x40) { // Sticky/Chain bit set
+             /* Attach this sprite to the edge of the previous one, and do not
+                set a new Y position or size/height. Account for any horizontal
+                shrinking from the last sprite by using its hshrink value
+             */
++            if (!onscreen)
++                continue;
+             xpos += (hshrink + 1);
+         }
+         else {
++            /* Sprite Row - vertical offset for the line of the sprite to be
++               drawn. It is the same for all the sprites attached to this one,
++               so if no rows are on this line, they are skipped as well.
++            */
++            sprsize = scb3 & 0x3f; // Height in tiles
++            sprrow = (line + (scb3 >> 7)) & 0x1ff; // Y is stored as 512-Y
++            onscreen = sprrow < (sprsize << 4);
++            if (!onscreen)
++                continue;
+             xpos = (lspc.vram[0x8400 + i] >> 7) & 0x1ff;
+-            ypos = (lspc.vram[0x8200 + i] >> 7) & 0x1ff; // 512-Y
+-            sprsize = lspc.vram[0x8200 + i] & 0x3f; // Height in tiles
+             vshrink = lspc.vram[0x8000 + i] & 0xff;
+         }
+ 
+         // Set horizontal shrinking value
+         hshrink = (lspc.vram[0x8000 + i] >> 8) & 0x0f;
+ 
+-        // Sprite Row - vertical offset for the line of the sprite to be drawn
+-        unsigned srow = (line - (0x200 - ypos)) & 0x1ff;
+-
+-        // If no rows of the sprite are on this line, this iteration is done
+-        if ((srow >= (sprsize << 4)) || (sprsize == 0))
+-            continue;
++        unsigned srow = sprrow;
+ 
+         // The LSPC hardware has a 96 sprite hard limit
+         if (sprcount++ == sprlimit)
+@@ -922,38 +937,59 @@
+            Multiply the tile number by 128 to get the offset of the tile in
+            C ROM.
+         */
+-        unsigned toffset = (tnum << 7) % romdata->csz;
++        unsigned toffset = tnum << 7;
++        if (toffset >= romdata->csz)
++            toffset %= romdata->csz;
+ 
+         // Y value in the sprite tile to be drawn, flipped if necessary
+         unsigned y = vflip ? (0x0f - (srow & 0x0f)) : (srow & 0x0f);
+ 
+-        unsigned pentry = 0; // Palette entry
+-
+         /* If hflip is enabled, the horizontal order of the tiles is reversed,
+            as are the pixels in each tile. To make this work in a single loop,
+-           some magic was done using XOR to either enable or disable a 64 byte
+-           tile address offset in the middle of the loop, and to invert the
+-           order in which pixels are drawn.
++           the 64 byte tile address offset is enabled or disabled using XOR,
++           and the pixels are taken from the other end of the decoded row.
+         */
+-        unsigned ftile = hflip ? 0x00 : 0x08; // Reverse tile address
+-        unsigned fpix = hflip ? 0x07 : 0x00; // Reverse pixel drawing order
++        const uint8_t *trow = romdata->c + toffset + (y << 2);
++        unsigned ftile = hflip ? 0x00 : 0x40; // Reverse tile address
++        unsigned *lb = linebuf[lbactive];
+ 
+         // Draw position must be separate from loop iterator due to hshrink
+-        unsigned drawpos = 0;
+-
+-        // X coordinates in the line buffer
+-        unsigned xcoord = 0;
++        unsigned drawpos = xpos & 0x1ff;
+ 
+-        for (unsigned p = 0; p < 16; ++p) {
+-            if (lut_hshrink[hshrink][p]) {
+-                pentry = geo_lspc_tpix(toffset + (((0x08 & p) ^ ftile) << 3),
+-                    (p & 0x07) ^ fpix, y);
++        for (unsigned h = 0; h < 2; ++h) {
++            uint32_t row = geo_lspc_trow(trow + ((h << 6) ^ ftile));
++            const unsigned *lut = &lut_hshrink[hshrink][h << 3];
++
++            if (hshrink == 0x0f && drawpos <= LSPC_WIDTH - 8) {
++                // Full width and entirely on the screen
++                unsigned *out = lb + drawpos;
++                drawpos += 8;
++
++                if (hflip) {
++                    for (out += 7; row; --out, row >>= 4) {
++                        if (row & 0x0f)
++                            *out = poffset + (row & 0x0f);
++                    }
++                }
++                else {
++                    for (; row; ++out, row >>= 4) {
++                        if (row & 0x0f)
++                            *out = poffset + (row & 0x0f);
++                    }
++                }
++                continue;
++            }
+ 
+-                xcoord = (xpos + drawpos) & 0x1ff;
+-                if (pentry && (xcoord < LSPC_WIDTH))
+-                    linebuf[lbactive][xcoord] = poffset + pentry;
++            for (unsigned p = 0; p < 8; ++p) {
++                if (lut[p]) {
++                    unsigned pentry =
++                        (row >> ((hflip ? 7 - p : p) << 2)) & 0x0f;
++                    unsigned xcoord = drawpos & 0x1ff;
++                    if (pentry && (xcoord < LSPC_WIDTH))
++                        lb[xcoord] = poffset + pentry;
+ 
+-                ++drawpos; // Increment for coloured and transparent pixels
++                    ++drawpos; // Increment for coloured and transparent pixels
++                }
+             }
+         }
+     }
+@@ -1014,6 +1050,13 @@
+         unsigned runcycs = cycs < cycsleft ? cycs : cycsleft;
+         unsigned end = start + runcycs;
+ 
++        // Nothing happens between these points of the line
++        if (((start > 29) && (end <= 573)) || (end <= 29) ||
++            ((start > 573) && (end <= 712))) {
++            lspc.cyc = end;
++            return;
++        }
++
+         if ((start <= 29) && (end > 29)) {
+             if (lspc.scanline == LSPC_LINE_BORDER_TOP)
+                 geo_lspc_aa();

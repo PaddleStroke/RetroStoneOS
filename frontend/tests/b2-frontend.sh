@@ -167,6 +167,15 @@ t "the run" [ $? = 0 ]
 t "gamedb: integer" [ "$(dbcol "Alpha Quest.nes" 9)" = integer ]
 t "reported by the game" grep -q 'game setting scale = integer (saved for Alpha Quest)' "$LOG"
 
+echo "b2-frontend: Stick as D-pad switched on in the in-game menu: saved for the system, on at the next start"
+RSOS_TEST_GAME_ARGS_ONCE="--menu-script sel=Controls,a,sel=Stick,r" run "wait:300 a wait:500 a wait:500 a wait:1500 \
+	expect:list term"
+t "the run" [ $? = 0 ]
+t "settings.ini: for nes" grep -q '^stick_dpad.nes *= *1$' "$SET"
+run "wait:300 a wait:500 a wait:500 a wait:1500 expect:list term"
+t "the next start" grep -q 'the left stick presses the d-pad (stick_dpad.nes)' "$GLOG"
+sed -i '/^stick_dpad/d' "$SET"
+
 echo "b2-frontend: Hide this game: gone from the list, and at the next start"
 run "wait:300 a wait:500 down expect:game=Bravo_Run select wait:300 down down down down down down \
 	expect:|Hide_this_game a wait:300 expect:toast=Game_hidden expect:game=Charlie term"

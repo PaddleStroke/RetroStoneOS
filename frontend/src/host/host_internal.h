@@ -134,7 +134,9 @@ struct host {
 
 	/* Pacing. */
 	struct pacing pace;
+	uint64_t refill_seen;      /* audio_stats.refilled at the last run */
 	int64_t next_frame_us;
+	int64_t vsync_end_us;      /* PACE_VSYNC: when the last run's wait ended */
 
 	/* Run state. */
 	volatile sig_atomic_t quit_sig;
@@ -188,6 +190,7 @@ struct host {
 	int64_t pt_next_report;    /* ms: next "playtime" status line */
 	int switch_to;             /* the switcher entry to launch next, -1 = none */
 	bool rumble;               /* controller vibration (settings rumble) */
+	bool stick_dpad;           /* the left stick presses the d-pad (settings stick_dpad.<system>) */
 	bool ff_on_plane;          /* the fast-forward indicator is on the overlay plane */
 	char cpu_profile[16];      /* auto / performance / powersave (in-game menu) */
 };

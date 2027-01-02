@@ -2,11 +2,13 @@
 
 Patches for Mesa 26.0.1 (the version of Buildroot 2026.02.3) in
 `buildroot-external/board/retrostone2/patches/mesa3d/`, applied by Buildroot through `BR2_GLOBAL_PATCH_DIR` (`patch -p1`,
-in file-name order). They only touch lima, the driver of the Mali-400, and only its part outside the kernel.
+in file-name order). They touch lima, the driver of the Mali-400, and the texture tiles that it shares with the newer
+Mali driver. Nothing in the kernel.
 
 | # | Patch | Status |
 |---|---|---|
 | 0001 | `lima: share one buffer for the vertex output of a job` | Tested on hardware (RetroStone2 Pro) |
+| 0002 | `panfrost/shared: store whole tiles of 16 and 32 bit pixels with NEON` | On a PC only; TODO(hw) |
 
 On the RetroStone2 the N64 emulators are what draws with OpenGL ES. All other emulators draw with the processor and do
 not load this driver.
@@ -97,3 +99,16 @@ folder.
 **A new Mesa version.** If the patch does not apply any more, look at `lima_update_varying()` in `lima_draw.c`,
 where `gp_output` is allocated, and at `lima_job_add_bo()` in `lima_job.c`. Without the patch everything works as
 before, only slower.
+
+## 0002: textures in tiles
+
+The Mali-400 reads textures in tiles of 16x16 pixels, whose pixels are stored in a zigzag order. Mesa wrote them one by one,
+in an order that jumps about in the tile, into memory without a cache. For whole tiles of 16 and 32 bit pixels the patch
+writes the tile from its start to its end, 16 bytes at a time. Everything else (reading, other formats, the parts of a
+picture that do not fill a tile) is the old code.
+
+**Result.** 3.1 times fewer instructions for a 64x64 texture (a count, not a time). It matters where a game loads many
+textures; most N64 games load one to three per field, and there it does not show in the whole.
+
+**How it was checked.** On a PC: 3,000 copies of random sizes and places in six formats give the same bytes as the old
+code. TODO(hw): look at a few N64 games.
