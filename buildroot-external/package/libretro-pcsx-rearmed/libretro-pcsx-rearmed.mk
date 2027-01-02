@@ -13,7 +13,7 @@ LIBRETRO_PCSX_REARMED_LICENSE = GPL-2.0+
 LIBRETRO_PCSX_REARMED_LICENSE_FILES = COPYING
 
 # platform=rpi2: -marm -mcpu=cortex-a7 -mfpu=neon-vfpv4 -mfloat-abi=hard,
-# -O3, ARCH=arm, DYNAREC=ari64 (new_dynarec, ARM backend; the default
+# -Ofast, ARCH=arm, DYNAREC=ari64 (new_dynarec, ARM backend; the default
 # "lightrec" is not used on ARM32), BUILTIN_GPU=neon (psx_gpu NEON asm
 # renderer), HAVE_NEON_ASM=1 (NEON GTE, NEON GPU asm, NEON colour conversion).
 # Makefile defaults kept on purpose for the dual-core A20: NDRC_THREAD=1
