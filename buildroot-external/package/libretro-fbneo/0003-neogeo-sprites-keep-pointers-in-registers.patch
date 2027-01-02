@@ -1,0 +1,195 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] neogeo: keep the tile pointers of the sprite loop in registers
+
+The tile data and palette pointers of the sprite loop were static variables, so
+the compiler had to load them again after every pixel written. They are local
+now. The test for blended tiles (only with .bld files) is made once per tile
+instead of once per pixel, and eight empty pixels are skipped together when the
+sprite is not made narrower.
+
+Picture, sound and saved games are unchanged.
+---
+--- a/src/burn/drv/neogeo/neo_sprite_render.h
++++ b/src/burn/drv/neogeo/neo_sprite_render.h
+@@ -26,14 +26,14 @@
+ #elif BPP == 24
+  #define PLOTPIXEL(a,b) if (TESTCOLOUR(b) && TESTCLIP(a)) {			\
+ 	UINT32 nRGB = pTilePalette[b];							\
+-	if (nTransparent) nRGB = alpha_blend((pPixel[2]<<16)+(pPixel[1]<<8)+pPixel[0], nRGB, nTransparent);	\
++	if (bBlend) nRGB = alpha_blend((pPixel[2]<<16)+(pPixel[1]<<8)+pPixel[0], nRGB, nTransparent);	\
+ 	pPixel[0] = (UINT8)nRGB;								\
+ 	pPixel[1] = (UINT8)(nRGB >> 8);							\
+ 	pPixel[2] = (UINT8)(nRGB >> 16);						\
+  }
+ #elif BPP == 32
+  #define PLOTPIXEL(a,b) if (TESTCOLOUR(b) && TESTCLIP(a)) {			\
+-	if (nTransparent) *((UINT32*)pPixel) = alpha_blend(*((UINT32*)pPixel), (UINT32)pTilePalette[b], nTransparent);	\
++	if (bBlend) *((UINT32*)pPixel) = alpha_blend(*((UINT32*)pPixel), (UINT32)pTilePalette[b], nTransparent);	\
+ 	else *((UINT32*)pPixel) = (UINT32)pTilePalette[b];		\
+  }
+ #else
+@@ -423,53 +423,63 @@
+ 	PLOTPIXEL(OFFSET(14),nColour & 0x0F);
+ #elif XZOOM == 15
+  #define PLOTLINE(OFFSET,ADVANCECOLUMN)		\
+-	nColour = pTileData[nLine];				\
+-	PLOTPIXEL(OFFSET( 0),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 1),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 2),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 3),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 4),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 5),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 6),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 7),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour = pTileData[nLine +	1];			\
+-	PLOTPIXEL(OFFSET( 8),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET( 9),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET(10),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET(11),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET(12),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET(13),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET(14),nColour & 0x0F);	\
+-	ADVANCECOLUMN;							\
+-	nColour >>= 4;							\
+-	PLOTPIXEL(OFFSET(15),nColour & 0x0F);
++	nColour = pTileData[nLine + 0];			\
++	if (nColour) {							\
++		PLOTPIXEL(OFFSET( 0),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 1),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 2),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 3),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 4),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 5),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 6),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 7),nColour & 0x0F);	\
++	} else {								\
++		ADVANCECOLUMN; ADVANCECOLUMN; ADVANCECOLUMN; ADVANCECOLUMN;	\
++		ADVANCECOLUMN; ADVANCECOLUMN; ADVANCECOLUMN;	\
++	}										\
++	ADVANCECOLUMN;							\
++	nColour = pTileData[nLine + 1];			\
++	if (nColour) {							\
++		PLOTPIXEL(OFFSET( 8),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET( 9),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET(10),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET(11),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET(12),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET(13),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET(14),nColour & 0x0F);	\
++		ADVANCECOLUMN;						\
++		nColour >>= 4;						\
++		PLOTPIXEL(OFFSET(15),nColour & 0x0F);	\
++	} else {								\
++		ADVANCECOLUMN; ADVANCECOLUMN; ADVANCECOLUMN; ADVANCECOLUMN;	\
++		ADVANCECOLUMN; ADVANCECOLUMN; ADVANCECOLUMN;	\
++	}
+ #else
+  #error unsupported zoom factor specified.
+ #endif
+@@ -482,7 +492,9 @@
+ static void FUNCTIONNAME(BPP,XZOOM,CLIP,OPACITY)()
+ {
+ 	UINT8 *pTileRow, *pPixel;
+-	INT32 nColour = 0, nTransparent = 0;
++	UINT32 *pTileData = NULL, *pTilePalette = NULL;
++	INT32 nTransparent = 0;
++	UINT32 nColour = 0;
+ 	INT32 nTileNumber, nTileAttrib = 0;
+ 	INT32 nTile, nLine;
+ 	INT32 nPrevTile;
+@@ -633,12 +645,24 @@
+ 						nLine ^= 0x1E;
+ 					}
+ 
+-					if (nTileAttrib & 1) {							// Flip X
+-						pPixel = pTileRow + XZOOM * (BPP >> 3);
+-						PLOTLINE(MIRROROFFSET,pPixel -= (BPP >> 3));
+-					} else {
+-						pPixel = pTileRow;
+-						PLOTLINE(NORMALOFFSET,pPixel += (BPP >> 3));
++					if (BPP == 16 || nTransparent == 0) {
++						const bool bBlend = false; (void)bBlend;
++						if (nTileAttrib & 1) {							// Flip X
++							pPixel = pTileRow + XZOOM * (BPP >> 3);
++							PLOTLINE(MIRROROFFSET,pPixel -= (BPP >> 3));
++						} else {
++							pPixel = pTileRow;
++							PLOTLINE(NORMALOFFSET,pPixel += (BPP >> 3));
++						}
++					} else {											// Blended tiles (.bld files)
++						const bool bBlend = true; (void)bBlend;
++						if (nTileAttrib & 1) {							// Flip X
++							pPixel = pTileRow + XZOOM * (BPP >> 3);
++							PLOTLINE(MIRROROFFSET,pPixel -= (BPP >> 3));
++						} else {
++							pPixel = pTileRow;
++							PLOTLINE(NORMALOFFSET,pPixel += (BPP >> 3));
++						}
+ 					}
+ 				}
+ 
+--- a/src/burn/drv/neogeo/neo_sprite.cpp
++++ b/src/burn/drv/neogeo/neo_sprite.cpp
+@@ -17,9 +17,6 @@
+ INT32 nSliceStart, nSliceEnd, nSliceSize;
+ static INT32 nNeoEnforceSpriteLimit[MAX_SLOT] = { 0, };
+ 
+-static UINT32* pTileData;
+-static UINT32* pTilePalette;
+-
+ static UINT16* pBank;
+ 
+ static INT32 nBankSize;
