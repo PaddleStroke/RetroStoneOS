@@ -343,6 +343,10 @@ msgstr "%s (styrepind)"
 msgid "D-pad as left stick (P1)"
 msgstr "Styrekryds som venstre styrepind (S1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Styrepind som styrekryds"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Op"

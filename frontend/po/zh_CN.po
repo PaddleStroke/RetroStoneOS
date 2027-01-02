@@ -342,6 +342,10 @@ msgstr "%s（摇杆）"
 msgid "D-pad as left stick (P1)"
 msgstr "十字键当作左摇杆（1P）"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "摇杆当作十字键"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "上"

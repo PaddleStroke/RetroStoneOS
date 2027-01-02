@@ -53,6 +53,7 @@ int16_t hin_analog_button(int port, int btn);
 bool hin_has_analog(int port);
 void hin_port_info(int port, struct input_port_info *out);
 void hin_set_dpad_to_analog(int port, bool on);
+void hin_set_stick_to_dpad(int port, bool on);
 
 const char *hin_load_remap(const char *system, const char *game);
 

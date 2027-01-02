@@ -346,6 +346,10 @@ msgstr "%s (joystick)"
 msgid "D-pad as left stick (P1)"
 msgstr "Croix = joystick gauche (J1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Joystick = croix"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Haut"

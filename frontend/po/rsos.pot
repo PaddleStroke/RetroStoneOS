@@ -71,185 +71,185 @@ msgid "%s needs %s in %s"
 msgstr ""
 
 #. TRANSLATORS: toast over the last game picture while the saves are written
-#: src/host/host.c:468 src/ui/ui.c:1681
+#: src/host/host.c:468 src/ui/ui.c:1691
 msgid "Powering off..."
 msgstr ""
 
-#: src/host/host.c:826
+#: src/host/host.c:830
 msgid "Player 1 controller disconnected: paused"
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the controller's name
-#: src/host/host.c:833 src/ui/ui.c:1225
+#: src/host/host.c:837 src/ui/ui.c:1235
 #, c-format
 msgid "Player 1: %s"
 msgstr ""
 
-#: src/host/host.c:870
+#: src/host/host.c:874
 msgid "Saving..."
 msgstr ""
 
-#: src/host/host.c:893
+#: src/host/host.c:897
 msgid "This game cannot save a state now"
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the system's English error text
-#: src/host/host.c:896
+#: src/host/host.c:900
 #, c-format
 msgid "State NOT saved: %s"
 msgstr ""
 
-#: src/host/host.c:905
+#: src/host/host.c:909
 #, c-format
 msgid "State loaded, slot %d"
 msgstr ""
 
-#: src/host/host.c:907
+#: src/host/host.c:911
 #, c-format
 msgid "No state in slot %d"
 msgstr ""
 
-#: src/host/host.c:909
+#: src/host/host.c:913
 #, c-format
 msgid "Cannot load the state of slot %d"
 msgstr ""
 
-#: src/host/host.c:917
+#: src/host/host.c:921
 #, c-format
 msgid "State slot %d"
 msgstr ""
 
 #. TRANSLATORS: toast after Select+Left/Right: the slot holds no state
-#: src/host/host.c:920
+#: src/host/host.c:924
 #, c-format
 msgid "State slot %d (empty)"
 msgstr ""
 
-#: src/host/host.c:1033
+#: src/host/host.c:1037
 msgid "No picture to save yet"
 msgstr ""
 
 #. TRANSLATORS: toast after Select+L2
-#: src/host/host.c:1066
+#: src/host/host.c:1070
 msgid "Screenshot saved"
 msgstr ""
 
-#: src/host/host.c:1069
+#: src/host/host.c:1073
 msgid "Screenshot NOT saved"
 msgstr ""
 
 #. TRANSLATORS: toast after Select+Y when no other game was played yet
-#: src/host/host.c:1084
+#: src/host/host.c:1088
 msgid "No other game played recently"
 msgstr ""
 
 #. TRANSLATORS: toast: the game was reset (Select+B)
-#: src/host/host.c:1150 src/host/menu.c:571
+#: src/host/host.c:1154 src/host/menu.c:580
 msgctxt "toast"
 msgid "Reset"
 msgstr ""
 
 #. TRANSLATORS: toast; %s is the controller's name
-#: src/host/host.c:1168
+#: src/host/host.c:1172
 #, c-format
 msgid "Connected: %s"
 msgstr ""
 
 #. TRANSLATORS: shown 10 s before the automatic power-off (no input
 #. for the time set in Settings > Power); any button cancels it
-#: src/host/host.c:1399 src/ui/ui.c:1697 src/ui/ui.c:1704
+#: src/host/host.c:1403 src/ui/ui.c:1707 src/ui/ui.c:1714
 msgid "Powering off in 10 s — press any button to cancel"
 msgstr ""
 
-#: src/host/host.c:1481
+#: src/host/host.c:1485
 msgid "Battery empty: game saved"
 msgstr ""
 
-#: src/host/host.c:1486
+#: src/host/host.c:1490
 #, c-format
 msgid "Battery low (%d%%)"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Benchmark, value of the "Runs" row
 #. (right half of a 640 px row: keep it short)
-#: src/host/host.c:1833
+#: src/host/host.c:1837
 #, c-format
 msgid "%d setting, about %d min"
 msgid_plural "%d settings, about %d min"
 msgstr[0] ""
 msgstr[1] ""
 
-#: src/host/host.c:1862
+#: src/host/host.c:1866
 msgid "No benchmark for this system"
 msgstr ""
 
-#: src/host/host.c:1891
+#: src/host/host.c:1895
 msgid "Benchmark: this game cannot save a state now"
 msgstr ""
 
-#: src/host/host.c:1907
+#: src/host/host.c:1911
 #, c-format
 msgid "Benchmark: cannot write %s"
 msgstr ""
 
-#: src/host/host.c:2115
+#: src/host/host.c:2119
 msgid "No result to use"
 msgstr ""
 
 #. TRANSLATORS: %s is a benchmark configuration id ("glide-640")
-#: src/host/host.c:2121
+#: src/host/host.c:2125
 #, c-format
 msgid "Unknown configuration %s"
 msgstr ""
 
 #. TRANSLATORS: %s is the system's English error text
-#: src/host/host.c:2130
+#: src/host/host.c:2134
 #, c-format
 msgid "Could not save: %s"
 msgstr ""
 
 #. TRANSLATORS: %s is a benchmark configuration id ("glide-640")
-#: src/host/host.c:2135
+#: src/host/host.c:2139
 #, c-format
 msgid "Saved \"%s\" for this game (applies next start)"
 msgstr ""
 
 #. TRANSLATORS: configuration id, then the core's name ("mupen64plus_next")
-#: src/host/host.c:2139
+#: src/host/host.c:2143
 #, c-format
 msgid "Saved \"%s\": next start uses %s"
 msgstr ""
 
-#: src/host/host.c:2207
+#: src/host/host.c:2211
 msgid "The emulator stopped responding"
 msgstr ""
 
-#: src/host/host.c:2540
+#: src/host/host.c:2551
 msgid "Cannot load the emulator core"
 msgstr ""
 
-#: src/host/host.c:2557
+#: src/host/host.c:2568
 msgid "Benchmark: bad plan"
 msgstr ""
 
-#: src/host/host.c:2561
+#: src/host/host.c:2572
 msgid "Cannot start the save thread"
 msgstr ""
 
-#: src/host/host.c:2607
+#: src/host/host.c:2618
 msgid "Cannot open the display"
 msgstr ""
 
-#: src/host/host.c:2632
+#: src/host/host.c:2643
 msgid "This core needs a game file"
 msgstr ""
 
-#: src/host/host.c:2639
+#: src/host/host.c:2650
 msgid "The emulator could not load this game"
 msgstr ""
 
 #. TRANSLATORS: toast: the game continues from the resume state
-#: src/host/host.c:2685 src/host/host.c:2692
+#: src/host/host.c:2696 src/host/host.c:2703
 msgid "Resumed"
 msgstr ""
 
@@ -295,85 +295,85 @@ msgid "The emulator failed (code %d)"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Scaling values (right-aligned on a 640 px row)
-#: src/host/menu.c:110 src/ui/screens.c:3707 src/ui/screens.c:3711
+#: src/host/menu.c:112 src/ui/screens.c:3608 src/ui/screens.c:3612
 msgctxt "scaling"
 msgid "Integer"
 msgstr ""
 
-#: src/host/menu.c:111 src/ui/screens.c:3712
+#: src/host/menu.c:113 src/ui/screens.c:3613
 msgctxt "scaling"
 msgid "Stretch"
 msgstr ""
 
-#: src/host/menu.c:111 src/ui/screens.c:3708 src/ui/screens.c:3710
+#: src/host/menu.c:113 src/ui/screens.c:3609 src/ui/screens.c:3611
 msgctxt "scaling"
 msgid "Aspect"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > CPU profile values: the emulator's own
 #. setting / full speed / slower and cooler, saves battery
-#: src/host/menu.c:126 src/ui/screens.c:3720
+#: src/host/menu.c:128 src/ui/screens.c:3621
 msgctxt "cpu profile"
 msgid "Performance"
 msgstr ""
 
-#: src/host/menu.c:127 src/ui/screens.c:3721
+#: src/host/menu.c:129 src/ui/screens.c:3622
 msgctxt "cpu profile"
 msgid "Battery saver"
 msgstr ""
 
-#: src/host/menu.c:127 src/ui/screens.c:3719
+#: src/host/menu.c:129 src/ui/screens.c:3620
 msgctxt "cpu profile"
 msgid "Automatic"
 msgstr ""
 
 #. TRANSLATORS: in-game menu switch values, shown as "< On >" / "< Off >"
-#: src/host/menu.c:134
+#: src/host/menu.c:136
 msgctxt "switch"
 msgid "On"
 msgstr ""
 
-#: src/host/menu.c:134
+#: src/host/menu.c:136
 msgctxt "switch"
 msgid "Off"
 msgstr ""
 
 #. TRANSLATORS: after a core option's value: saved for this game
 #. (keep it short; the help line of the page explains it)
-#: src/host/menu.c:147
+#: src/host/menu.c:149
 msgctxt "option source"
 msgid "(game)"
 msgstr ""
 
 #. TRANSLATORS: after a core option's value: saved for all games of this core
-#: src/host/menu.c:150
+#: src/host/menu.c:152
 msgctxt "option source"
 msgid "(all)"
 msgstr ""
 
 #. TRANSLATORS: after a core option's value: set by a benchmark run
-#: src/host/menu.c:153
+#: src/host/menu.c:155
 msgctxt "option source"
 msgid "(bench)"
 msgstr ""
 
 #. TRANSLATORS: benchmark results page: what happened to a run
-#: src/host/menu.c:163
+#: src/host/menu.c:165
 msgctxt "benchmark"
 msgid "crashed"
 msgstr ""
 
-#: src/host/menu.c:164
+#: src/host/menu.c:166
 msgctxt "benchmark"
 msgid "hung"
 msgstr ""
 
-#: src/host/menu.c:165
+#: src/host/menu.c:167
 msgctxt "benchmark"
 msgid "stopped"
 msgstr ""
 
-#: src/host/menu.c:166
+#: src/host/menu.c:168
 msgctxt "benchmark"
 msgid "failed"
 msgstr ""
@@ -381,257 +381,262 @@ msgstr ""
 #. TRANSLATORS: in-game menu (Select+X) rows: the label on the left
 #. of a 372 px row, a value like "< Slot 1 >" on the right; longer
 #. text is cut with "..."
-#: src/host/menu.c:202
+#: src/host/menu.c:204
 msgid "Resume"
 msgstr ""
 
 #. TRANSLATORS: in-game menu value, shown as "< Slot 3 >"
 #. TRANSLATORS: in-game menu: under the preview (176 px)
-#: src/host/menu.c:204 src/host/menu.c:439
+#: src/host/menu.c:206 src/host/menu.c:443
 #, c-format
 msgid "Slot %d"
 msgstr ""
 
-#: src/host/menu.c:206
+#: src/host/menu.c:208
 msgid "Save state"
 msgstr ""
 
-#: src/host/menu.c:207
+#: src/host/menu.c:209
 msgid "Load state"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: the CD of a multi-disc game
-#: src/host/menu.c:211
+#: src/host/menu.c:213
 msgid "Disc"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: restart the game (as the console's reset button)
-#: src/host/menu.c:214
+#: src/host/menu.c:216
 msgid "Reset"
 msgstr ""
 
-#: src/host/menu.c:216 src/host/menu.c:389
+#: src/host/menu.c:218 src/host/menu.c:393
 msgid "Core options"
 msgstr ""
 
 #. TRANSLATORS: game options: how the picture fills the screen, for this game
-#: src/host/menu.c:218 src/ui/screens.c:3717
+#: src/host/menu.c:220 src/ui/screens.c:3618
 msgid "Scaling"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: how fast the processor runs for this game
 #. TRANSLATORS: game options: how fast the processor runs for this game
-#: src/host/menu.c:222 src/ui/screens.c:3727
+#: src/host/menu.c:224 src/ui/screens.c:3628
 msgid "CPU profile"
 msgstr ""
 
-#: src/host/menu.c:223
+#: src/host/menu.c:225
 msgid "Show FPS"
 msgstr ""
 
-#: src/host/menu.c:228
+#: src/host/menu.c:230
 msgid "Fast-forward"
 msgstr ""
 
-#: src/host/menu.c:230
+#: src/host/menu.c:232
 msgid "Benchmark this game"
 msgstr ""
 
-#: src/host/menu.c:231 src/host/menu.c:389 src/ui/screens.c:921 src/ui/screens.c:2507
+#: src/host/menu.c:233 src/host/menu.c:393 src/ui/screens.c:920 src/ui/screens.c:2408
 msgid "Controls"
 msgstr ""
 
-#: src/host/menu.c:232
+#: src/host/menu.c:234
 msgid "Exit game"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Core options (640 px rows)
-#: src/host/menu.c:248
+#: src/host/menu.c:250
 msgid "Save for this game"
 msgstr ""
 
-#: src/host/menu.c:249
+#: src/host/menu.c:251
 msgid "Save for all games (this core)"
 msgstr ""
 
-#: src/host/menu.c:250
+#: src/host/menu.c:252
 msgid "Reset to defaults"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Controls: the row of a player
-#: src/host/menu.c:259 src/ui/screens.c:938
+#: src/host/menu.c:261 src/ui/screens.c:937
 #, c-format
 msgid "Player %d"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Controls: a controller's name, and it has an analog stick
-#: src/host/menu.c:265
+#: src/host/menu.c:267
 #, c-format
 msgid "%s (stick)"
 msgstr ""
 
-#: src/host/menu.c:271
+#: src/host/menu.c:273
 msgid "D-pad as left stick (P1)"
 msgstr ""
 
-#: src/host/menu.c:276
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+#: src/host/menu.c:275
+msgid "Stick as D-pad"
+msgstr ""
+
+#: src/host/menu.c:280
 msgctxt "d-pad"
 msgid "Up"
 msgstr ""
 
-#: src/host/menu.c:276
+#: src/host/menu.c:280
 msgctxt "d-pad"
 msgid "Down"
 msgstr ""
 
-#: src/host/menu.c:277
+#: src/host/menu.c:281
 msgctxt "d-pad"
 msgid "Left"
 msgstr ""
 
-#: src/host/menu.c:277
+#: src/host/menu.c:281
 msgctxt "d-pad"
 msgid "Right"
 msgstr ""
 
-#: src/host/menu.c:288
+#: src/host/menu.c:292
 msgid "Left stick"
 msgstr ""
 
-#: src/host/menu.c:288
+#: src/host/menu.c:292
 msgid "Right stick"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Benchmark this game: info rows
 #. (label on the left, value on the right of a 640 px row)
-#: src/host/menu.c:301
+#: src/host/menu.c:305
 msgid "Runs"
 msgstr ""
 
-#: src/host/menu.c:302
+#: src/host/menu.c:306
 msgid "Each run"
 msgstr ""
 
-#: src/host/menu.c:302
+#: src/host/menu.c:306
 msgid "from now, no input"
 msgstr ""
 
 #. TRANSLATORS: benchmark info row; its value is the key combination that stops it
-#: src/host/menu.c:304
+#: src/host/menu.c:308
 msgid "Stop"
 msgstr ""
 
 #. TRANSLATORS: where the benchmark report is written: keep the path
-#: src/host/menu.c:306
+#: src/host/menu.c:310
 msgid "/rsos/logs (SD card)"
 msgstr ""
 
-#: src/host/menu.c:307
+#: src/host/menu.c:311
 msgid "Results"
 msgstr ""
 
-#: src/host/menu.c:308
+#: src/host/menu.c:312
 msgid "Start benchmark"
 msgstr ""
 
 #. TRANSLATORS: benchmark results: a run that started from
 #. the game's boot (not comparable), or whose last picture
 #. was one colour
-#: src/host/menu.c:331
+#: src/host/menu.c:335
 msgid "not ranked"
 msgstr ""
 
-#: src/host/menu.c:331
+#: src/host/menu.c:335
 msgid "blank?"
 msgstr ""
 
-#: src/host/menu.c:336
+#: src/host/menu.c:340
 msgid "Use this for this game"
 msgstr ""
 
-#: src/host/menu.c:337
+#: src/host/menu.c:341
 msgid "Resume game"
 msgstr ""
 
 #. TRANSLATORS: in-game menu page titles (640 px, large text)
-#: src/host/menu.c:391
+#: src/host/menu.c:395
 msgid "Benchmark"
 msgstr ""
 
-#: src/host/menu.c:391
+#: src/host/menu.c:395
 msgid "Benchmark results"
 msgstr ""
 
 #. TRANSLATORS: in-game menu: the save state slot holds nothing
 #. (centred in a 176 px preview box)
-#: src/host/menu.c:435
+#: src/host/menu.c:439
 msgid "Empty"
 msgstr ""
 
 #. TRANSLATORS: in-game menu > Core options, help line (one 592 px
 #. line in small text): "(game)", "(all)" and "*" must match the
 #. tags shown after the values
-#: src/host/menu.c:458
+#: src/host/menu.c:462
 msgid "(game) saved for this game, (all) for all games, * saved on leaving"
 msgstr ""
 
 #. TRANSLATORS: in-game menu, button help (one 592 px line): A and B are
 #. the button names, "</>" the d-pad Left/Right
-#: src/host/menu.c:464
+#: src/host/menu.c:468
 msgid "A: select  B: resume  </>: change"
 msgstr ""
 
-#: src/host/menu.c:465
+#: src/host/menu.c:469
 msgid "A: select  B: back  </>: change"
 msgstr ""
 
 #. TRANSLATORS: in-game menu status line (one 592 px line, small text)
-#: src/host/menu.c:546
+#: src/host/menu.c:555
 #, c-format
 msgid "Saving slot %d..."
 msgstr ""
 
-#: src/host/menu.c:551
+#: src/host/menu.c:560
 #, c-format
 msgid "Slot %d is empty"
 msgstr ""
 
-#: src/host/menu.c:563
+#: src/host/menu.c:572
 #, c-format
 msgid "Disc %d inserted"
 msgstr ""
 
-#: src/host/menu.c:565
+#: src/host/menu.c:574
 #, c-format
 msgid "Cannot change to disc %d"
 msgstr ""
 
-#: src/host/menu.c:590 src/host/menu.c:598 src/host/menu.c:646
+#: src/host/menu.c:599 src/host/menu.c:607 src/host/menu.c:656
 msgid "Could not save the options"
 msgstr ""
 
 #. TRANSLATORS: status line; %s is the game's name
-#: src/host/menu.c:593
+#: src/host/menu.c:602
 #, c-format
 msgid "Saved for %s"
 msgstr ""
 
 #. TRANSLATORS: status line; %s is the emulator core's name ("snes9x")
-#: src/host/menu.c:601
+#: src/host/menu.c:610
 #, c-format
 msgid "Saved for all %s games"
 msgstr ""
 
-#: src/host/menu.c:605
+#: src/host/menu.c:614
 msgid "Defaults restored (saved when you leave)"
 msgstr ""
 
-#: src/host/menu.c:644
+#: src/host/menu.c:654
 msgid "Options saved for this game"
 msgstr ""
 
 #. TRANSLATORS: benchmark results page, status line: the report's path
-#: src/host/menu.c:742
+#: src/host/menu.c:755
 #, c-format
 msgid "Table: %s"
 msgstr ""
@@ -750,75 +755,75 @@ msgstr ""
 msgid "The screen refused this refresh rate"
 msgstr ""
 
-#: src/main.c:2479
+#: src/main.c:2480
 msgid "This game cannot start: its launch script is missing."
 msgstr ""
 
 #. TRANSLATORS: %s is a system error message (in English)
-#: src/main.c:2549 src/main.c:2797
+#: src/main.c:2550 src/main.c:2798
 #, c-format
 msgid "Cannot start the game process (%s)."
 msgstr ""
 
 #. TRANSLATORS: a native game (no emulator) ended with an
 #. error; %d is its exit code
-#: src/main.c:2559
+#: src/main.c:2560
 #, c-format
 msgid "The game ended with an error (%d). Its messages are in rsos/logs on the SD card."
 msgstr ""
 
-#: src/main.c:2608
+#: src/main.c:2609
 msgid "No emulator is installed for this game."
 msgstr ""
 
-#: src/main.c:2615
+#: src/main.c:2616
 msgid "This game cannot start (missing BIOS?)."
 msgstr ""
 
 #. TRANSLATORS: the automatic power-off (no input for a while)
 #. was stopped because the game's state could not be saved
-#: src/main.c:2812
+#: src/main.c:2813
 msgid "Automatic power-off cancelled: the game could not be saved."
 msgstr ""
 
-#: src/main.c:2824 src/ui/ui.c:587
+#: src/main.c:2825 src/ui/ui.c:587
 msgid "The game could not be started."
 msgstr ""
 
 #. TRANSLATORS: boot message: the SD card's data partition (games, saves)
-#: src/main.c:2909
+#: src/main.c:2910
 msgid "The data partition could not be restored. Your games and saves may need to be copied again."
 msgstr ""
 
-#: src/main.c:2913
+#: src/main.c:2914
 msgid "The data partition was unreadable and was reformatted."
 msgstr ""
 
-#: src/main.c:2916
+#: src/main.c:2917
 msgid "The data partition has errors: saving may fail. Back up your saves."
 msgstr ""
 
 #. TRANSLATORS: boot toast: the SD card's data partition is mounted read-only
 #. (its first-boot setup finishes at the next start)
-#: src/main.c:2924
+#: src/main.c:2925
 msgid "Storage is read-only until the console restarts"
 msgstr ""
 
-#: src/main.c:2929 src/ui/update_ui.c:1066
+#: src/main.c:2930 src/ui/update_ui.c:1066
 msgid "The last update didn't start; the previous version was restored."
 msgstr ""
 
-#: src/main.c:2935
+#: src/main.c:2936
 msgid "The SD card was checked after an unexpected power loss"
 msgstr ""
 
 #. TRANSLATORS: boot screen under the logo (first start, or after an update)
-#: src/main.c:3207
+#: src/main.c:3208
 msgid "Preparing the SD card, please wait..."
 msgstr ""
 
 #. TRANSLATORS: boot screen under the logo, after the power was cut
-#: src/main.c:3209
+#: src/main.c:3210
 msgid "Checking the SD card, please wait..."
 msgstr ""
 
@@ -843,11 +848,11 @@ msgid "pairing..."
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: joining this network
-#: src/ui/bt_ui.c:169 src/ui/screens.c:1259
+#: src/ui/bt_ui.c:169 src/ui/screens.c:1258
 msgid "connecting..."
 msgstr ""
 
-#: src/ui/bt_ui.c:169 src/ui/bt_ui.c:239 src/ui/screens.c:994
+#: src/ui/bt_ui.c:169 src/ui/bt_ui.c:239 src/ui/screens.c:993
 msgid "please wait..."
 msgstr ""
 
@@ -872,7 +877,7 @@ msgid "headphones"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: this network is in use
-#: src/ui/bt_ui.c:182 src/ui/screens.c:1257
+#: src/ui/bt_ui.c:182 src/ui/screens.c:1256
 msgid "connected"
 msgstr ""
 
@@ -881,7 +886,7 @@ msgstr ""
 msgid "Searching..."
 msgstr ""
 
-#: src/ui/bt_ui.c:243 src/ui/screens.c:1031 src/ui/screens.c:1225 src/ui/update_ui.c:930
+#: src/ui/bt_ui.c:243 src/ui/screens.c:1030 src/ui/screens.c:1224 src/ui/update_ui.c:930
 #, c-format
 msgid "Cannot run %s"
 msgstr ""
@@ -906,20 +911,19 @@ msgstr ""
 msgid "FORGET"
 msgstr ""
 
-#. TRANSLATORS: dialog buttons, uppercase (CANCEL is selected)
 #. TRANSLATORS: dialog buttons, uppercase, short (CANCEL is selected)
 #. TRANSLATORS: dialog button, uppercase, short
-#: src/ui/bt_ui.c:288 src/ui/screens.c:2198 src/ui/screens.c:3161 src/ui/screens.c:3926
-#: src/ui/storage.c:1058 src/ui/storage.c:1088 src/ui/storage.c:1096 src/ui/storage.c:1143
-#: src/ui/storage.c:1200 src/ui/storage.c:1213 src/ui/storage.c:1225 src/ui/storage.c:1408
-#: src/ui/storage.c:1974 src/ui/storage.c:2016 src/ui/update_ui.c:535 src/ui/update_ui.c:973
+#: src/ui/bt_ui.c:288 src/ui/screens.c:3062 src/ui/screens.c:3827 src/ui/storage.c:1058
+#: src/ui/storage.c:1088 src/ui/storage.c:1096 src/ui/storage.c:1143 src/ui/storage.c:1200
+#: src/ui/storage.c:1213 src/ui/storage.c:1225 src/ui/storage.c:1408 src/ui/storage.c:1916
+#: src/ui/storage.c:1958 src/ui/update_ui.c:535 src/ui/update_ui.c:973
 msgid "CANCEL"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network: the Bluetooth pairing screen
 #. TRANSLATORS: Settings > Network, under the Bluetooth switch: pair
 #. and connect Bluetooth controllers
-#: src/ui/bt_ui.c:305 src/ui/screens.c:1505
+#: src/ui/bt_ui.c:305 src/ui/screens.c:1504
 msgid "Bluetooth devices"
 msgstr ""
 
@@ -960,8 +964,8 @@ msgstr ""
 msgid "%s forgotten"
 msgstr ""
 
-#: src/ui/bt_ui.c:376 src/ui/bt_ui.c:380 src/ui/screens.c:1247 src/ui/screens.c:1415
-#: src/ui/screens.c:1575 src/ui/storage.c:1835 src/ui/transfer_ui.c:1942
+#: src/ui/bt_ui.c:376 src/ui/bt_ui.c:380 src/ui/screens.c:1246 src/ui/screens.c:1414
+#: src/ui/screens.c:1574 src/ui/storage.c:1777 src/ui/transfer_ui.c:1942
 msgid "failed"
 msgstr ""
 
@@ -986,8 +990,8 @@ msgstr ""
 #. TRANSLATORS: help bar at the bottom of the screen: one short word each
 #. TRANSLATORS: first-boot language picker: help bar, one short word each
 #. TRANSLATORS: help bar labels (uppercase, short: ~10 characters)
-#: src/ui/menu.c:99 src/ui/menu.c:479 src/ui/menu.c:482 src/ui/screens.c:2608
-#: src/ui/screens.c:3803 src/ui/storage.c:573 src/ui/view_gamelist.c:1005
+#: src/ui/menu.c:99 src/ui/menu.c:479 src/ui/menu.c:482 src/ui/screens.c:2509
+#: src/ui/screens.c:3704 src/ui/storage.c:573 src/ui/view_gamelist.c:1005
 #: src/ui/view_system.c:115 src/ui/view_system.c:119
 msgid "choose"
 msgstr ""
@@ -996,7 +1000,7 @@ msgstr ""
 msgid "change"
 msgstr ""
 
-#: src/ui/menu.c:99 src/ui/menu.c:479 src/ui/menu.c:482 src/ui/screens.c:3803
+#: src/ui/menu.c:99 src/ui/menu.c:479 src/ui/menu.c:482 src/ui/screens.c:3704
 #: src/ui/storage.c:573 src/ui/view_system.c:115 src/ui/view_system.c:119
 msgid "select"
 msgstr ""
@@ -1008,7 +1012,7 @@ msgstr ""
 
 #. TRANSLATORS: dialog button, uppercase, short
 #. TRANSLATORS: storage task page button
-#: src/ui/menu.c:641 src/ui/screens.c:2608 src/ui/storage.c:537 src/ui/transfer_ui.c:279
+#: src/ui/menu.c:641 src/ui/screens.c:2509 src/ui/storage.c:537 src/ui/transfer_ui.c:279
 msgid "OK"
 msgstr ""
 
@@ -1063,925 +1067,925 @@ msgid "OK"
 msgstr ""
 
 #. TRANSLATORS: HDMI resolution choice: chosen by itself
-#: src/ui/screens.c:65
+#: src/ui/screens.c:64
 msgid "Auto"
 msgstr ""
 
 #. TRANSLATORS: game scaling: keep the picture's shape / whole-pixel steps
-#: src/ui/screens.c:68
+#: src/ui/screens.c:67
 msgid "Aspect"
 msgstr ""
 
-#: src/ui/screens.c:68
+#: src/ui/screens.c:67
 msgid "Integer"
 msgstr ""
 
 #. TRANSLATORS: game list style: automatic, a plain list, list + picture and details
 #. TRANSLATORS: how the battery level is measured: automatic, from the voltage,
 #. or the power chip's (AXP) fuel gauge
-#: src/ui/screens.c:71 src/ui/screens.c:2086
+#: src/ui/screens.c:70 src/ui/screens.c:2085
 msgid "Automatic"
 msgstr ""
 
-#: src/ui/screens.c:71
+#: src/ui/screens.c:70
 msgid "Basic"
 msgstr ""
 
-#: src/ui/screens.c:71
+#: src/ui/screens.c:70
 msgid "Detailed"
 msgstr ""
 
 #. TRANSLATORS: corner of the screen
-#: src/ui/screens.c:75
+#: src/ui/screens.c:74
 msgid "Top right"
 msgstr ""
 
-#: src/ui/screens.c:75
+#: src/ui/screens.c:74
 msgid "Top left"
 msgstr ""
 
-#: src/ui/screens.c:75
+#: src/ui/screens.c:74
 msgid "Bottom right"
 msgstr ""
 
-#: src/ui/screens.c:76
+#: src/ui/screens.c:75
 msgid "Bottom left"
 msgstr ""
 
 #. TRANSLATORS: LCD refresh rate choice; "legacy" = the old, original setting
-#: src/ui/screens.c:81
+#: src/ui/screens.c:80
 msgid "78 Hz (legacy)"
 msgstr ""
 
 #. TRANSLATORS: who is player 1 (value shown right of "Player 1"): keep it short
-#: src/ui/screens.c:85
+#: src/ui/screens.c:84
 msgid "Auto (the controller that starts the game)"
 msgstr ""
 
-#: src/ui/screens.c:86
+#: src/ui/screens.c:85
 msgid "Built-in"
 msgstr ""
 
-#: src/ui/screens.c:86
+#: src/ui/screens.c:85
 msgid "External"
 msgstr ""
 
-#: src/ui/screens.c:111 src/ui/ui.c:450 src/ui/ui.c:681
+#: src/ui/screens.c:110 src/ui/ui.c:450 src/ui/ui.c:681
 msgid "Could not save the settings"
 msgstr ""
 
 #. TRANSLATORS: brightness value while on HDMI (the TV sets it)
-#: src/ui/screens.c:175
+#: src/ui/screens.c:174
 msgid "TV"
 msgstr ""
 
-#: src/ui/screens.c:205
+#: src/ui/screens.c:204
 msgid "LCD refresh rate: 60 Hz"
 msgstr ""
 
-#: src/ui/screens.c:211
+#: src/ui/screens.c:210
 msgid "LCD refresh rate: back to 78 Hz"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/screens.c:237
+#: src/ui/screens.c:236
 msgid "KEEP"
 msgstr ""
 
-#: src/ui/screens.c:238
+#: src/ui/screens.c:237
 msgid "REVERT"
 msgstr ""
 
 #. TRANSLATORS: %d is the number of seconds left (it counts down; keep "%d"
 #. exactly once)
-#: src/ui/screens.c:242
+#: src/ui/screens.c:241
 #, c-format
 msgid ""
 "The screen now refreshes at 60 Hz.\n"
 "Keep this setting? Reverting in %d s"
 msgstr ""
 
-#: src/ui/screens.c:284 src/ui/screens.c:2053 src/ui/screens.c:2506
+#: src/ui/screens.c:283 src/ui/screens.c:2052 src/ui/screens.c:2407
 msgid "Display"
 msgstr ""
 
-#: src/ui/screens.c:290 src/ui/ui.c:1427
+#: src/ui/screens.c:289 src/ui/ui.c:1437
 msgid "Brightness"
 msgstr ""
 
-#: src/ui/screens.c:294
+#: src/ui/screens.c:293
 msgid "LCD refresh rate"
 msgstr ""
 
-#: src/ui/screens.c:298
+#: src/ui/screens.c:297
 msgid "HDMI resolution"
 msgstr ""
 
-#: src/ui/screens.c:301
+#: src/ui/screens.c:300
 msgid "Game scaling"
 msgstr ""
 
-#: src/ui/screens.c:304
+#: src/ui/screens.c:303
 msgid "Game list style"
 msgstr ""
 
-#: src/ui/screens.c:307
+#: src/ui/screens.c:306
 msgid "Battery in games"
 msgstr ""
 
-#: src/ui/screens.c:309
+#: src/ui/screens.c:308
 msgid "Battery position"
 msgstr ""
 
-#: src/ui/screens.c:347 src/ui/screens.c:924
+#: src/ui/screens.c:346 src/ui/screens.c:923
 msgid "Button test"
 msgstr ""
 
-#: src/ui/screens.c:394
+#: src/ui/screens.c:393
 msgid "no stick"
 msgstr ""
 
-#: src/ui/screens.c:399
+#: src/ui/screens.c:398
 msgid "Hold SELECT + START to exit"
 msgstr ""
 
 #. TRANSLATORS: controller set-up wizard: what to press now (big text, one line)
-#: src/ui/screens.c:491 src/ui/screens.c:516 src/ui/screens.c:537
+#: src/ui/screens.c:490 src/ui/screens.c:515 src/ui/screens.c:536
 msgid "Press D-pad UP"
 msgstr ""
 
-#: src/ui/screens.c:492 src/ui/screens.c:517 src/ui/screens.c:538
+#: src/ui/screens.c:491 src/ui/screens.c:516 src/ui/screens.c:537
 msgid "Press D-pad DOWN"
 msgstr ""
 
-#: src/ui/screens.c:493 src/ui/screens.c:518 src/ui/screens.c:539
+#: src/ui/screens.c:492 src/ui/screens.c:517 src/ui/screens.c:538
 msgid "Press D-pad LEFT"
 msgstr ""
 
-#: src/ui/screens.c:494 src/ui/screens.c:519 src/ui/screens.c:540
+#: src/ui/screens.c:493 src/ui/screens.c:518 src/ui/screens.c:539
 msgid "Press D-pad RIGHT"
 msgstr ""
 
-#: src/ui/screens.c:495
+#: src/ui/screens.c:494
 msgid "Press the RIGHT face button (A)"
 msgstr ""
 
-#: src/ui/screens.c:496
+#: src/ui/screens.c:495
 msgid "Press the BOTTOM face button (B)"
 msgstr ""
 
-#: src/ui/screens.c:497
+#: src/ui/screens.c:496
 msgid "Press the TOP face button (X)"
 msgstr ""
 
-#: src/ui/screens.c:498
+#: src/ui/screens.c:497
 msgid "Press the LEFT face button (Y)"
 msgstr ""
 
-#: src/ui/screens.c:499
+#: src/ui/screens.c:498
 msgid "Press L1"
 msgstr ""
 
-#: src/ui/screens.c:500
+#: src/ui/screens.c:499
 msgid "Press R1"
 msgstr ""
 
-#: src/ui/screens.c:501
+#: src/ui/screens.c:500
 msgid "Press L2"
 msgstr ""
 
-#: src/ui/screens.c:502
+#: src/ui/screens.c:501
 msgid "Press R2"
 msgstr ""
 
-#: src/ui/screens.c:503
+#: src/ui/screens.c:502
 msgid "Press SELECT"
 msgstr ""
 
-#: src/ui/screens.c:504 src/ui/screens.c:525 src/ui/screens.c:548
+#: src/ui/screens.c:503 src/ui/screens.c:524 src/ui/screens.c:547
 msgid "Press START"
 msgstr ""
 
-#: src/ui/screens.c:505
+#: src/ui/screens.c:504
 msgid "Press the left stick (L3)"
 msgstr ""
 
-#: src/ui/screens.c:506
+#: src/ui/screens.c:505
 msgid "Press the right stick (R3)"
 msgstr ""
 
-#: src/ui/screens.c:507
+#: src/ui/screens.c:506
 msgid "Push the left stick RIGHT"
 msgstr ""
 
-#: src/ui/screens.c:508
+#: src/ui/screens.c:507
 msgid "Push the left stick DOWN"
 msgstr ""
 
-#: src/ui/screens.c:509
+#: src/ui/screens.c:508
 msgid "Push the right stick RIGHT"
 msgstr ""
 
-#: src/ui/screens.c:510
+#: src/ui/screens.c:509
 msgid "Push the right stick DOWN"
 msgstr ""
 
-#: src/ui/screens.c:520
+#: src/ui/screens.c:519
 msgid "Press A"
 msgstr ""
 
-#: src/ui/screens.c:521 src/ui/screens.c:542
+#: src/ui/screens.c:520 src/ui/screens.c:541
 msgid "Press B"
 msgstr ""
 
-#: src/ui/screens.c:522
+#: src/ui/screens.c:521
 msgid "Press Z (the trigger underneath)"
 msgstr ""
 
-#: src/ui/screens.c:523
+#: src/ui/screens.c:522
 msgid "Press L"
 msgstr ""
 
-#: src/ui/screens.c:524
+#: src/ui/screens.c:523
 msgid "Press R"
 msgstr ""
 
-#: src/ui/screens.c:526
+#: src/ui/screens.c:525
 msgid "Press C-UP"
 msgstr ""
 
-#: src/ui/screens.c:527
+#: src/ui/screens.c:526
 msgid "Press C-DOWN"
 msgstr ""
 
-#: src/ui/screens.c:528
+#: src/ui/screens.c:527
 msgid "Press C-LEFT"
 msgstr ""
 
-#: src/ui/screens.c:529
+#: src/ui/screens.c:528
 msgid "Press C-RIGHT"
 msgstr ""
 
-#: src/ui/screens.c:530 src/ui/screens.c:549
+#: src/ui/screens.c:529 src/ui/screens.c:548
 msgid "Push the stick RIGHT"
 msgstr ""
 
-#: src/ui/screens.c:531 src/ui/screens.c:550
+#: src/ui/screens.c:530 src/ui/screens.c:549
 msgid "Push the stick DOWN"
 msgstr ""
 
-#: src/ui/screens.c:541
+#: src/ui/screens.c:540
 msgid "Press A (the big button)"
 msgstr ""
 
-#: src/ui/screens.c:543
+#: src/ui/screens.c:542
 msgid "Press X"
 msgstr ""
 
-#: src/ui/screens.c:544
+#: src/ui/screens.c:543
 msgid "Press Y"
 msgstr ""
 
-#: src/ui/screens.c:545
+#: src/ui/screens.c:544
 msgid "Press Z"
 msgstr ""
 
-#: src/ui/screens.c:546
+#: src/ui/screens.c:545
 msgid "Press L all the way"
 msgstr ""
 
-#: src/ui/screens.c:547
+#: src/ui/screens.c:546
 msgid "Press R all the way"
 msgstr ""
 
-#: src/ui/screens.c:551
+#: src/ui/screens.c:550
 msgid "Push the C stick RIGHT"
 msgstr ""
 
-#: src/ui/screens.c:552
+#: src/ui/screens.c:551
 msgid "Push the C stick DOWN"
 msgstr ""
 
-#: src/ui/screens.c:585
+#: src/ui/screens.c:584
 msgid "Configure controller"
 msgstr ""
 
-#: src/ui/screens.c:593
+#: src/ui/screens.c:592
 #, c-format
 msgid "Step %d of %d"
 msgstr ""
 
 #. TRANSLATORS: controller wizard; %d is seconds
-#: src/ui/screens.c:597
+#: src/ui/screens.c:596
 #, c-format
 msgid "Not on this pad? Press a button already set, or wait %d s"
 msgstr ""
 
-#: src/ui/screens.c:630
+#: src/ui/screens.c:629
 msgid "Controller saved"
 msgstr ""
 
-#: src/ui/screens.c:632
+#: src/ui/screens.c:631
 msgid "The mapping could not be saved."
 msgstr ""
 
 #. TRANSLATORS: toast after removing a controller's own set-up
-#: src/ui/screens.c:792
+#: src/ui/screens.c:791
 msgid "Controller set up automatically again"
 msgstr ""
 
 #. TRANSLATORS: controller set-up: the first question, a menu title
-#: src/ui/screens.c:802
+#: src/ui/screens.c:801
 msgid "What kind of controller is it?"
 msgstr ""
 
 #. TRANSLATORS: kinds of controller (menu entries)
-#: src/ui/screens.c:809
+#: src/ui/screens.c:808
 msgid "SNES, Xbox, PlayStation, Switch or similar"
 msgstr ""
 
-#: src/ui/screens.c:810
+#: src/ui/screens.c:809
 msgid "Nintendo 64"
 msgstr ""
 
-#: src/ui/screens.c:811 src/ui/screens.c:833
+#: src/ui/screens.c:810 src/ui/screens.c:832
 msgid "GameCube"
 msgstr ""
 
 #. TRANSLATORS: controller set-up: remove your own set-up of this
 #. controller and use the automatic one (or none)
-#: src/ui/screens.c:815
+#: src/ui/screens.c:814
 msgid "Forget my set-up (automatic)"
 msgstr ""
 
 #. TRANSLATORS: how a controller is set up (the value next to its name):
 #. your own mapping of an N64 / GameCube / other pad, a known N64 /
 #. GameCube / other pad, the Linux standard, a keyboard, none
-#: src/ui/screens.c:831
+#: src/ui/screens.c:830
 msgid "N64, custom"
 msgstr ""
 
-#: src/ui/screens.c:831
+#: src/ui/screens.c:830
 msgid "N64"
 msgstr ""
 
-#: src/ui/screens.c:833
+#: src/ui/screens.c:832
 msgid "GameCube, custom"
 msgstr ""
 
-#: src/ui/screens.c:834
+#: src/ui/screens.c:833
 msgid "custom"
 msgstr ""
 
-#: src/ui/screens.c:834
+#: src/ui/screens.c:833
 msgid "known pad"
 msgstr ""
 
-#: src/ui/screens.c:835
+#: src/ui/screens.c:834
 msgid "standard"
 msgstr ""
 
-#: src/ui/screens.c:836
+#: src/ui/screens.c:835
 msgid "keyboard"
 msgstr ""
 
-#: src/ui/screens.c:836
+#: src/ui/screens.c:835
 msgid "not configured"
 msgstr ""
 
-#: src/ui/screens.c:848 src/ui/screens.c:925
+#: src/ui/screens.c:847 src/ui/screens.c:924
 msgid "Configure a controller"
 msgstr ""
 
-#: src/ui/screens.c:867
+#: src/ui/screens.c:866
 msgid "No external controller detected"
 msgstr ""
 
-#: src/ui/screens.c:882
+#: src/ui/screens.c:881
 msgid "built-in"
 msgstr ""
 
-#: src/ui/screens.c:926
+#: src/ui/screens.c:925
 msgid "Player 1"
 msgstr ""
 
-#: src/ui/screens.c:928
+#: src/ui/screens.c:927
 msgid "Extra C/Z buttons fitted"
 msgstr ""
 
 #. TRANSLATORS: Settings > Controls: games can make the USB or Bluetooth
 #. controllers that have motors vibrate (on/off)
-#: src/ui/screens.c:932
+#: src/ui/screens.c:931
 msgid "Controller vibration"
 msgstr ""
 
-#: src/ui/screens.c:934
+#: src/ui/screens.c:933
 msgid "Players"
 msgstr ""
 
 #. TRANSLATORS: "stop when idle for": durations, and never
-#: src/ui/screens.c:951 src/ui/screens.c:2078 src/ui/screens.c:2081
+#: src/ui/screens.c:950 src/ui/screens.c:2077 src/ui/screens.c:2080
 msgid "10 min"
 msgstr ""
 
-#: src/ui/screens.c:951 src/ui/screens.c:2082
+#: src/ui/screens.c:950 src/ui/screens.c:2081
 msgid "30 min"
 msgstr ""
 
-#: src/ui/screens.c:951
+#: src/ui/screens.c:950
 msgid "1 hour"
 msgstr ""
 
 #. TRANSLATORS: dim / turn off the screen after: never, or minutes
-#: src/ui/screens.c:951 src/ui/screens.c:1724 src/ui/screens.c:2076 src/ui/screens.c:2078
-#: src/ui/screens.c:2081
+#: src/ui/screens.c:950 src/ui/screens.c:1723 src/ui/screens.c:2075 src/ui/screens.c:2077
+#: src/ui/screens.c:2080
 msgid "Never"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network: WiFi or Ethernet is on, but has no address (yet)
-#: src/ui/screens.c:1001
+#: src/ui/screens.c:1000
 msgid "not connected"
 msgstr ""
 
-#: src/ui/screens.c:1009
+#: src/ui/screens.c:1008
 msgid "not set"
 msgstr ""
 
 #. TRANSLATORS: the network transfer is on
-#: src/ui/screens.c:1015
+#: src/ui/screens.c:1014
 msgid "running"
 msgstr ""
 
-#: src/ui/screens.c:1024
+#: src/ui/screens.c:1023
 msgid "WiFi: turning off, please wait..."
 msgstr ""
 
-#: src/ui/screens.c:1024
+#: src/ui/screens.c:1023
 msgid "Ethernet: turning off, please wait..."
 msgstr ""
 
-#: src/ui/screens.c:1025
+#: src/ui/screens.c:1024
 msgid "Bluetooth: turning off, please wait..."
 msgstr ""
 
 #. TRANSLATORS: toast: WiFi is being turned on for the update check
-#: src/ui/screens.c:1026 src/ui/update_ui.c:936
+#: src/ui/screens.c:1025 src/ui/update_ui.c:936
 msgid "WiFi: turning on, please wait..."
 msgstr ""
 
-#: src/ui/screens.c:1026
+#: src/ui/screens.c:1025
 msgid "Ethernet: turning on, please wait..."
 msgstr ""
 
-#: src/ui/screens.c:1027
+#: src/ui/screens.c:1026
 msgid "Bluetooth: turning on, please wait..."
 msgstr ""
 
-#: src/ui/screens.c:1076 src/ui/screens.c:1102 src/ui/screens.c:1124 src/ui/screens.c:1319
+#: src/ui/screens.c:1075 src/ui/screens.c:1101 src/ui/screens.c:1123 src/ui/screens.c:1318
 msgid "Could not save the WiFi settings"
 msgstr ""
 
-#: src/ui/screens.c:1080
+#: src/ui/screens.c:1079
 msgid "A WiFi network name has at most 32 characters (accents count double)."
 msgstr ""
 
-#: src/ui/screens.c:1115 src/ui/screens.c:1315
+#: src/ui/screens.c:1114 src/ui/screens.c:1314
 msgid "A WiFi password has at least 8 characters."
 msgstr ""
 
-#: src/ui/screens.c:1120
+#: src/ui/screens.c:1119
 msgid "Set the network name first."
 msgstr ""
 
-#: src/ui/screens.c:1128
+#: src/ui/screens.c:1127
 msgid "WiFi password saved"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: the search runs
 #. TRANSLATORS: Choose cover: the search runs
-#: src/ui/screens.c:1247 src/ui/storage.c:1833
+#: src/ui/screens.c:1246 src/ui/storage.c:1775
 msgid "searching..."
 msgstr ""
 
 #. TRANSLATORS: a WiFi network of a kind the console cannot join
-#: src/ui/screens.c:1253
+#: src/ui/screens.c:1252
 msgid "not supported"
 msgstr ""
 
 #. TRANSLATORS: a WiFi network in the list: "secured · 78%" (needs a password) or
 #. "open · 40%" (none); the number is the signal strength
-#: src/ui/screens.c:1264
+#: src/ui/screens.c:1263
 msgid "secured"
 msgstr ""
 
-#: src/ui/screens.c:1264
+#: src/ui/screens.c:1263
 msgid "open"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: search for networks again
-#: src/ui/screens.c:1276
+#: src/ui/screens.c:1275
 msgid "Search again"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: section header
-#: src/ui/screens.c:1279
+#: src/ui/screens.c:1278
 msgid "Networks around"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: the search found nothing
-#: src/ui/screens.c:1286
+#: src/ui/screens.c:1285
 msgid "No network found"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: type the name of a network (a hidden one)
-#: src/ui/screens.c:1290
+#: src/ui/screens.c:1289
 msgid "Other network..."
 msgstr ""
 
 #. TRANSLATORS: %s: the WiFi network's name
-#: src/ui/screens.c:1307
+#: src/ui/screens.c:1306
 #, c-format
 msgid "Connecting to %s..."
 msgstr ""
 
-#: src/ui/screens.c:1365
+#: src/ui/screens.c:1364
 msgid "WiFi network name"
 msgstr ""
 
 #. TRANSLATORS: keyboard title; %s: the WiFi network's name
-#: src/ui/screens.c:1378
+#: src/ui/screens.c:1377
 #, c-format
 msgid "Password for %s"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network > WiFi network: the list of networks
-#: src/ui/screens.c:1393
+#: src/ui/screens.c:1392
 msgid "WiFi networks"
 msgstr ""
 
-#: src/ui/screens.c:1439 src/ui/screens.c:1499
+#: src/ui/screens.c:1438 src/ui/screens.c:1498
 msgid "WiFi password"
 msgstr ""
 
-#: src/ui/screens.c:1447 src/ui/screens.c:1511
+#: src/ui/screens.c:1446 src/ui/screens.c:1510
 msgid "Console name"
 msgstr ""
 
-#: src/ui/screens.c:1486
+#: src/ui/screens.c:1485
 msgid "Use letters, digits and dashes."
 msgstr ""
 
-#: src/ui/screens.c:1490
+#: src/ui/screens.c:1489
 #, c-format
 msgid "Console name: %s (next transfer)"
 msgstr ""
 
 #. TRANSLATORS: the wireless network ("Wi-Fi" in French, "WLAN" in German)
-#: src/ui/screens.c:1497
+#: src/ui/screens.c:1496
 msgid "WiFi"
 msgstr ""
 
-#: src/ui/screens.c:1498
+#: src/ui/screens.c:1497
 msgid "WiFi network"
 msgstr ""
 
-#: src/ui/screens.c:1509
+#: src/ui/screens.c:1508
 msgid "Transfer games from a computer or phone"
 msgstr ""
 
 #. TRANSLATORS: screen title (the Settings > Network row of the same name)
-#: src/ui/screens.c:1510 src/ui/transfer_ui.c:2087
+#: src/ui/screens.c:1509 src/ui/transfer_ui.c:2087
 msgid "Transfer over network"
 msgstr ""
 
-#: src/ui/screens.c:1512
+#: src/ui/screens.c:1511
 msgid "Stop when idle for"
 msgstr ""
 
-#: src/ui/screens.c:1515
+#: src/ui/screens.c:1514
 msgid "Keep receiving in the background"
 msgstr ""
 
 #. TRANSLATORS: Settings > Network: also share the SD card as a
 #. Windows network folder (\\RETROSTONE) while "Transfer over
 #. network" runs
-#: src/ui/screens.c:1524
+#: src/ui/screens.c:1523
 msgid "Windows file share"
 msgstr ""
 
-#: src/ui/screens.c:1532 src/ui/screens.c:2508
+#: src/ui/screens.c:1531 src/ui/screens.c:2409
 msgid "Network"
 msgstr ""
 
-#: src/ui/screens.c:1563
+#: src/ui/screens.c:1562
 msgid "WiFi off"
 msgstr ""
 
-#: src/ui/screens.c:1563
+#: src/ui/screens.c:1562
 msgid "Ethernet off"
 msgstr ""
 
-#: src/ui/screens.c:1563
+#: src/ui/screens.c:1562
 msgid "Bluetooth off"
 msgstr ""
 
-#: src/ui/screens.c:1564
+#: src/ui/screens.c:1563
 msgid "WiFi on"
 msgstr ""
 
-#: src/ui/screens.c:1564
+#: src/ui/screens.c:1563
 msgid "Ethernet on"
 msgstr ""
 
-#: src/ui/screens.c:1564
+#: src/ui/screens.c:1563
 msgid "Bluetooth on"
 msgstr ""
 
-#: src/ui/screens.c:1605 src/ui/screens.c:2509
+#: src/ui/screens.c:1604 src/ui/screens.c:2410
 msgid "Theme"
 msgstr ""
 
-#: src/ui/screens.c:1616
+#: src/ui/screens.c:1615
 msgid "No theme found"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists > Sort games by: alphabetical, the most
 #. played first (play time), the most recently played first
-#: src/ui/screens.c:1626
+#: src/ui/screens.c:1625
 msgid "Name"
 msgstr ""
 
-#: src/ui/screens.c:1626
+#: src/ui/screens.c:1625
 msgid "Most played"
 msgstr ""
 
-#: src/ui/screens.c:1626
+#: src/ui/screens.c:1625
 msgid "Recently played"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists > Picture style: the game's title screen
 #. (like the RetroStone games), or the picture of its box
-#: src/ui/screens.c:1631
+#: src/ui/screens.c:1630
 msgid "Title screen"
 msgstr ""
 
-#: src/ui/screens.c:1631
+#: src/ui/screens.c:1630
 msgid "Box art"
 msgstr ""
 
-#: src/ui/screens.c:1656
+#: src/ui/screens.c:1655
 msgid "Game lists refreshed"
 msgstr ""
 
-#: src/ui/screens.c:1680 src/ui/screens.c:2510
+#: src/ui/screens.c:1679 src/ui/screens.c:2411
 msgid "Game lists"
 msgstr ""
 
-#: src/ui/screens.c:1683
+#: src/ui/screens.c:1682
 msgid "Favorites first"
 msgstr ""
 
-#: src/ui/screens.c:1685
+#: src/ui/screens.c:1684
 msgid "Favorites & last played pages"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists: the order of the games in a list
-#: src/ui/screens.c:1688
+#: src/ui/screens.c:1687
 msgid "Sort games by"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists: also list the games hidden with
 #. "Hide this game" (or in gamelist.xml)
-#: src/ui/screens.c:1692
+#: src/ui/screens.c:1691
 msgid "Show hidden games"
 msgstr ""
 
-#: src/ui/screens.c:1694
+#: src/ui/screens.c:1693
 msgid "Refresh game lists"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists: pictures from the libretro thumbnail server
-#: src/ui/screens.c:1696
+#: src/ui/screens.c:1695
 msgid "Download game covers"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists: which pictures Download game covers gets
-#: src/ui/screens.c:1698
+#: src/ui/screens.c:1697
 msgid "Picture style"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists: pick a picture for each game that has none
-#: src/ui/screens.c:1702
+#: src/ui/screens.c:1701
 msgid "Choose missing covers"
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists: one entry per multi-disc game (.m3u playlists)
-#: src/ui/screens.c:1704
+#: src/ui/screens.c:1703
 msgid "Group multi-disc games"
 msgstr ""
 
 #. TRANSLATORS: what launching a game that has an automatic save does
-#: src/ui/screens.c:1717 src/ui/screens.c:1724
+#: src/ui/screens.c:1716 src/ui/screens.c:1723
 msgid "Ask"
 msgstr ""
 
-#: src/ui/screens.c:1717
+#: src/ui/screens.c:1716
 msgid "Always resume"
 msgstr ""
 
-#: src/ui/screens.c:1717
+#: src/ui/screens.c:1716
 msgid "Always start fresh"
 msgstr ""
 
 #. TRANSLATORS: Settings > Games > Resume on boot: relaunch the game without
 #. asking / ask / never (the menu comes up)
-#: src/ui/screens.c:1724
+#: src/ui/screens.c:1723
 msgid "Always"
 msgstr ""
 
 #. TRANSLATORS: toggle: copy the games
-#: src/ui/screens.c:1751 src/ui/screens.c:2054 src/ui/screens.c:2511 src/ui/transfer_ui.c:701
+#: src/ui/screens.c:1750 src/ui/screens.c:2053 src/ui/screens.c:2412 src/ui/transfer_ui.c:701
 msgid "Games"
 msgstr ""
 
-#: src/ui/screens.c:1754
+#: src/ui/screens.c:1753
 msgid "Resume games"
 msgstr ""
 
-#: src/ui/screens.c:1755
+#: src/ui/screens.c:1754
 msgid "Auto-save on exit"
 msgstr ""
 
-#: src/ui/screens.c:1757
+#: src/ui/screens.c:1756
 msgid "On launch"
 msgstr ""
 
 #. TRANSLATORS: Settings > Games: what happens at start-up after the
 #. console was turned off during a game
-#: src/ui/screens.c:1762
+#: src/ui/screens.c:1761
 msgid "Resume on boot"
 msgstr ""
 
-#: src/ui/screens.c:1765
+#: src/ui/screens.c:1764
 msgid "Powering off in a game always saves it"
 msgstr ""
 
 #. TRANSLATORS: Settings > Games: section of the in-game shortcuts
-#: src/ui/screens.c:1767
+#: src/ui/screens.c:1766
 msgid "In game"
 msgstr ""
 
 #. TRANSLATORS: Settings > Games: how fast SELECT + R2 runs the game
-#: src/ui/screens.c:1769
+#: src/ui/screens.c:1768
 msgid "Fast-forward speed"
 msgstr ""
 
-#: src/ui/screens.c:1814
+#: src/ui/screens.c:1813
 msgid "Could not update /boot/rsos.env."
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/screens.c:1818
+#: src/ui/screens.c:1817
 msgid "REBOOT NOW"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short (LATER is selected)
-#: src/ui/screens.c:1819 src/ui/screens.c:2122 src/ui/screens.c:2214 src/ui/storage.c:1158
-#: src/ui/storage.c:1173 src/ui/storage.c:1360 src/ui/ui.c:1174 src/ui/update_ui.c:898
+#: src/ui/screens.c:1818 src/ui/screens.c:2140 src/ui/storage.c:1158 src/ui/storage.c:1173
+#: src/ui/storage.c:1360 src/ui/ui.c:1184 src/ui/update_ui.c:898
 msgid "LATER"
 msgstr ""
 
-#: src/ui/screens.c:1821
+#: src/ui/screens.c:1820
 msgid "Reboot required: the change applies at the next start."
 msgstr ""
 
 #. TRANSLATORS: storage: "12.5 GB free of 29.1 GB"
-#: src/ui/screens.c:1851 src/ui/screens.c:1973 src/ui/storage.c:1019
+#: src/ui/screens.c:1850 src/ui/screens.c:1972 src/ui/storage.c:1019
 #, c-format
 msgid "%s free of %s"
 msgstr ""
 
-#: src/ui/screens.c:1876
+#: src/ui/screens.c:1875
 msgid "Game storage"
 msgstr ""
 
 #. TRANSLATORS: a USB stick with no volume label and no vendor name
-#: src/ui/screens.c:1878 src/ui/transfer_ui.c:184 src/ui/transfer_ui.c:805
+#: src/ui/screens.c:1877 src/ui/transfer_ui.c:184 src/ui/transfer_ui.c:805
 #: src/ui/transfer_ui.c:1134
 msgid "USB drive"
 msgstr ""
 
-#: src/ui/screens.c:1879
+#: src/ui/screens.c:1878
 msgid "Import games"
 msgstr ""
 
-#: src/ui/screens.c:1880
+#: src/ui/screens.c:1879
 msgid "Export games"
 msgstr ""
 
-#: src/ui/screens.c:1881
+#: src/ui/screens.c:1880
 msgid "Back up saves"
 msgstr ""
 
-#: src/ui/screens.c:1882
+#: src/ui/screens.c:1881
 msgid "Eject USB drive"
 msgstr ""
 
-#: src/ui/screens.c:1883
+#: src/ui/screens.c:1882
 msgid "Ask when a USB drive is plugged in"
 msgstr ""
 
-#: src/ui/screens.c:1894
+#: src/ui/screens.c:1893
 msgid "Advanced: off for a fast boot, restart needed"
 msgstr ""
 
 #. TRANSLATORS: toggle: make the eMMC visible (needs a restart)
-#: src/ui/screens.c:1896 src/ui/storage.c:923
+#: src/ui/screens.c:1895 src/ui/storage.c:923
 msgid "Internal eMMC"
 msgstr ""
 
 #. TRANSLATORS: toggle: make the M.2 slot work (needs a restart)
-#: src/ui/screens.c:1900 src/ui/storage.c:983
+#: src/ui/screens.c:1899 src/ui/storage.c:983
 msgid "M.2 SATA drive"
 msgstr ""
 
-#: src/ui/screens.c:1907 src/ui/screens.c:2052 src/ui/screens.c:2512
+#: src/ui/screens.c:1906 src/ui/screens.c:2051 src/ui/screens.c:2413
 msgid "Storage"
 msgstr ""
 
-#: src/ui/screens.c:1932
+#: src/ui/screens.c:1931
 msgid "no battery"
 msgstr ""
 
 #. TRANSLATORS: battery: percent, then the time until full: hours, minutes
-#: src/ui/screens.c:1935
+#: src/ui/screens.c:1934
 #, c-format
 msgid "%d %%, full in %d h %02d"
 msgstr ""
 
 #. TRANSLATORS: battery: percent, then about how long it lasts: hours, minutes
-#: src/ui/screens.c:1939
+#: src/ui/screens.c:1938
 #, c-format
 msgid "%d %%, about %d h %02d"
 msgstr ""
 
-#: src/ui/screens.c:1942
+#: src/ui/screens.c:1941
 #, c-format
 msgid "%d %%, charging"
 msgstr ""
 
-#: src/ui/screens.c:1944
+#: src/ui/screens.c:1943
 #, c-format
 msgid "%d %%, full"
 msgstr ""
 
 #. TRANSLATORS: battery percent ("80 %")
-#: src/ui/screens.c:1947
+#: src/ui/screens.c:1946
 #, c-format
 msgid "%d %%"
 msgstr ""
 
 #. TRANSLATORS: power source and battery voltage ("charger, 4.12 V")
-#: src/ui/screens.c:1955
+#: src/ui/screens.c:1954
 #, c-format
 msgid "charger, %s V"
 msgstr ""
 
-#: src/ui/screens.c:1956
+#: src/ui/screens.c:1955
 #, c-format
 msgid "battery, %s V"
 msgstr ""
 
-#: src/ui/screens.c:1958
+#: src/ui/screens.c:1957
 msgid "charger connected"
 msgstr ""
 
-#: src/ui/screens.c:1958
+#: src/ui/screens.c:1957
 msgid "battery"
 msgstr ""
 
-#: src/ui/screens.c:1964
+#: src/ui/screens.c:1963
 #, c-format
 msgid "%d °C (hot)"
 msgstr ""
 
-#: src/ui/screens.c:1964
+#: src/ui/screens.c:1963
 #, c-format
 msgid "%d °C"
 msgstr ""
 
-#: src/ui/screens.c:1975
+#: src/ui/screens.c:1974
 msgid "not mounted"
 msgstr ""
 
 #. TRANSLATORS: display: HDMI or LCD, then the menu's size in pixels
-#: src/ui/screens.c:1980
+#: src/ui/screens.c:1979
 #, c-format
 msgid "%s, UI %dx%d"
 msgstr ""
 
 #. TRANSLATORS: part of "3 systems, 120 games, 1.5 GB"
-#: src/ui/screens.c:1991 src/ui/transfer_ui.c:572
+#: src/ui/screens.c:1990 src/ui/transfer_ui.c:572
 #, c-format
 msgid "%d system"
 msgid_plural "%d systems"
@@ -1989,7 +1993,7 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. TRANSLATORS: "25 games in 3 systems": %s is the "3 systems" part
-#: src/ui/screens.c:1993
+#: src/ui/screens.c:1992
 #, c-format
 msgid "%d game in %s"
 msgid_plural "%d games in %s"
@@ -1997,327 +2001,282 @@ msgstr[0] ""
 msgstr[1] ""
 
 #. TRANSLATORS: System information: the people who made RetroStoneOS
-#: src/ui/screens.c:2006 src/ui/screens.c:2058
+#: src/ui/screens.c:2005 src/ui/screens.c:2057
 msgid "Credits"
 msgstr ""
 
 #. TRANSLATORS: System information > Credits, when the list is missing
-#: src/ui/screens.c:2024
+#: src/ui/screens.c:2023
 msgid "No credits list on this system"
 msgstr ""
 
-#: src/ui/screens.c:2037 src/ui/screens.c:2513
+#: src/ui/screens.c:2036 src/ui/screens.c:2414
 msgid "System information"
 msgstr ""
 
-#: src/ui/screens.c:2042
+#: src/ui/screens.c:2041
 msgid "Version"
 msgstr ""
 
 #. TRANSLATORS: System information: RetroStone2 or RetroStone2 Pro
 #. TRANSLATORS: Settings > Storage: RetroStone2 or RetroStone2 Pro (found at the first start)
-#: src/ui/screens.c:2046 src/ui/storage.c:902
+#: src/ui/screens.c:2045 src/ui/storage.c:902
 msgid "Model"
 msgstr ""
 
-#: src/ui/screens.c:2049
+#: src/ui/screens.c:2048
 msgid "Battery"
 msgstr ""
 
 #. TRANSLATORS: where the power comes from (charger or battery)
-#: src/ui/screens.c:2051
+#: src/ui/screens.c:2050
 msgctxt "power source"
 msgid "Power"
 msgstr ""
 
-#: src/ui/screens.c:2055
+#: src/ui/screens.c:2054
 msgid "Input devices"
 msgstr ""
 
-#: src/ui/screens.c:2056
+#: src/ui/screens.c:2055
 msgid "CPU temperature"
 msgstr ""
 
-#: src/ui/screens.c:2076
+#: src/ui/screens.c:2075
 msgid "1 min"
 msgstr ""
 
-#: src/ui/screens.c:2076 src/ui/screens.c:2078
+#: src/ui/screens.c:2075 src/ui/screens.c:2077
 msgid "2 min"
 msgstr ""
 
-#: src/ui/screens.c:2076 src/ui/screens.c:2078 src/ui/screens.c:2081
+#: src/ui/screens.c:2075 src/ui/screens.c:2077 src/ui/screens.c:2080
 msgid "5 min"
 msgstr ""
 
-#: src/ui/screens.c:2081
+#: src/ui/screens.c:2080
 msgid "15 min"
 msgstr ""
 
-#: src/ui/screens.c:2082
+#: src/ui/screens.c:2081
 msgid "60 min"
 msgstr ""
 
-#: src/ui/screens.c:2086
+#: src/ui/screens.c:2085
 msgid "Voltage"
 msgstr ""
 
-#: src/ui/screens.c:2086
+#: src/ui/screens.c:2085
 msgid "AXP fuel gauge"
 msgstr ""
 
 #. TRANSLATORS: Settings > Power > Memory speed: the DRAM clock (normal 384 MHz,
 #. +12 % = 432 MHz, +25 % = 480 MHz)
-#. TRANSLATORS: Settings > Power > CPU speed: 960 MHz, 1008 MHz (+5 %), 1056 MHz (+10 %)
-#: src/ui/screens.c:2090 src/ui/screens.c:2092
+#: src/ui/screens.c:2089
 msgid "Normal"
 msgstr ""
 
-#: src/ui/screens.c:2090
+#: src/ui/screens.c:2089
 msgid "Faster (+12 %)"
 msgstr ""
 
-#: src/ui/screens.c:2090
+#: src/ui/screens.c:2089
 msgid "Fastest (+25 %)"
 msgstr ""
 
-#: src/ui/screens.c:2092
-msgid "Faster (+5 %)"
-msgstr ""
-
-#: src/ui/screens.c:2092
-msgid "Fastest (+10 %)"
-msgstr ""
-
 #. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/screens.c:2122 src/ui/screens.c:2214 src/ui/storage.c:1158 src/ui/storage.c:1173
-#: src/ui/update_ui.c:898
-msgid "RESTART NOW"
-msgstr ""
-
-#. TRANSLATORS: Settings > Storage: the switch could not be saved
-#: src/ui/screens.c:2126 src/ui/screens.c:2217 src/ui/storage.c:816 src/ui/storage.c:1161
-#: src/ui/storage.c:1177
-msgid "The setting could not be saved."
-msgstr ""
-
-#. TRANSLATORS: Settings > Power > CPU speed, a faster level chosen
-#: src/ui/screens.c:2133
-msgid "The next start tries the faster CPU speed, and a quick test checks it. It is kept while the console is turned off normally. If it freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
-msgstr ""
-
-#. TRANSLATORS: Settings > Power > Memory speed, back to normal
-#: src/ui/screens.c:2136 src/ui/screens.c:2226 src/ui/storage.c:1181
-msgid "Restart required: the change applies at the next start."
-msgstr ""
-
-#. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/screens.c:2170 src/ui/screens.c:3115
+#: src/ui/screens.c:2112 src/ui/screens.c:3016
 msgid "YES"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short (NO is selected)
-#: src/ui/screens.c:2171 src/ui/screens.c:3114 src/ui/screens.c:3507
+#: src/ui/screens.c:2113 src/ui/screens.c:3015 src/ui/screens.c:3408
 msgid "NO"
 msgstr ""
 
-#: src/ui/screens.c:2176
+#: src/ui/screens.c:2118
 msgid "Restart the console?"
 msgstr ""
 
-#: src/ui/screens.c:2181
+#: src/ui/screens.c:2123
 msgid "Power off the console?"
 msgstr ""
 
-#: src/ui/screens.c:2198
-msgid "I ACCEPT THE RISK"
+#. TRANSLATORS: dialog buttons, uppercase, short
+#: src/ui/screens.c:2140 src/ui/storage.c:1158 src/ui/storage.c:1173 src/ui/update_ui.c:898
+msgid "RESTART NOW"
 msgstr ""
 
-#. TRANSLATORS: Settings > Power > CPU speed: the warning before a faster level is saved
-#: src/ui/screens.c:2207
-msgid "At your own risk. This runs the processor above the limits set by its maker. It can cause slow and permanent damage to the console, even if everything seems to work."
+#. TRANSLATORS: Settings > Storage: the switch could not be saved
+#: src/ui/screens.c:2143 src/ui/storage.c:816 src/ui/storage.c:1161 src/ui/storage.c:1177
+msgid "The setting could not be saved."
 msgstr ""
 
 #. TRANSLATORS: Settings > Power > Memory speed, a faster level chosen
-#: src/ui/screens.c:2222
+#: src/ui/screens.c:2148
 msgid "The next start tries the faster memory speed. After 30 seconds without a problem, a quick memory test confirms it. If the console freezes, hold the power button to turn it off: it then starts at the normal speed by itself."
 msgstr ""
 
+#. TRANSLATORS: Settings > Power > Memory speed, back to normal
+#: src/ui/screens.c:2152 src/ui/storage.c:1181
+msgid "Restart required: the change applies at the next start."
+msgstr ""
+
 #. TRANSLATORS: Settings section: restart, power off, battery saving
-#: src/ui/screens.c:2235 src/ui/screens.c:2518
+#: src/ui/screens.c:2161 src/ui/screens.c:2419
 msgctxt "settings"
 msgid "Power"
 msgstr ""
 
-#: src/ui/screens.c:2238
+#: src/ui/screens.c:2164
 msgid "Restart"
 msgstr ""
 
-#: src/ui/screens.c:2239
+#: src/ui/screens.c:2165
 msgid "Power off"
 msgstr ""
 
-#: src/ui/screens.c:2240
+#: src/ui/screens.c:2166
 msgid "Battery saving"
 msgstr ""
 
-#: src/ui/screens.c:2241
+#: src/ui/screens.c:2167
 msgid "Dim the screen after"
 msgstr ""
 
-#: src/ui/screens.c:2244
+#: src/ui/screens.c:2170
 msgid "Screen off after"
 msgstr ""
 
 #. TRANSLATORS: Settings > Power: turn the console off by itself after
 #. this long without a button pressed (never while copying or updating)
-#: src/ui/screens.c:2249
+#: src/ui/screens.c:2175
 msgid "Power off after"
 msgstr ""
 
-#: src/ui/screens.c:2252
+#: src/ui/screens.c:2178
 msgid "Battery gauge"
 msgstr ""
 
 #. TRANSLATORS: Settings > Power section header
-#: src/ui/screens.c:2263
+#: src/ui/screens.c:2187
 msgid "Performance"
 msgstr ""
 
 #. TRANSLATORS: Settings > Power: the faster memory did not work on this unit
-#: src/ui/screens.c:2267
-msgid "Last faster memory try failed"
+#: src/ui/screens.c:2191
+msgid "Last faster try failed"
 msgstr ""
 
-#. TRANSLATORS: value: the console went back to the normal speed
-#: src/ui/screens.c:2269 src/ui/screens.c:2279
+#. TRANSLATORS: value: the console went back to the normal memory speed
+#: src/ui/screens.c:2193
 msgid "normal speed"
 msgstr ""
 
-#: src/ui/screens.c:2272
+#: src/ui/screens.c:2196
 msgid "Memory clock now"
 msgstr ""
 
-#. TRANSLATORS: Settings > Power: the faster CPU froze or failed its test on this unit
-#: src/ui/screens.c:2278
-msgid "Last faster CPU try failed"
-msgstr ""
-
-#. TRANSLATORS: Settings > Power: the CPU's top clock in this start
-#: src/ui/screens.c:2283
-msgid "CPU clock now"
-msgstr ""
-
-#: src/ui/screens.c:2284
-#, c-format
-msgid "up to %d MHz"
-msgstr ""
-
 #. TRANSLATORS: Settings > Power: the DRAM clock
-#: src/ui/screens.c:2289
+#: src/ui/screens.c:2201
 msgid "Memory speed"
 msgstr ""
 
-#. TRANSLATORS: Settings > Power: the processor's clock
-#: src/ui/screens.c:2294
-msgid "CPU speed"
-msgstr ""
-
-#: src/ui/screens.c:2336
+#: src/ui/screens.c:2237
 #, c-format
 msgid "Time zone: %s"
 msgstr ""
 
-#: src/ui/screens.c:2342 src/ui/screens.c:2422
+#: src/ui/screens.c:2243 src/ui/screens.c:2323
 msgid "Time zone"
 msgstr ""
 
-#: src/ui/screens.c:2396
+#: src/ui/screens.c:2297
 msgid "That date is not valid."
 msgstr ""
 
-#: src/ui/screens.c:2401
+#: src/ui/screens.c:2302
 msgid "The clock could not be set."
 msgstr ""
 
-#: src/ui/screens.c:2403
+#: src/ui/screens.c:2304
 msgid "Date and time set"
 msgstr ""
 
-#: src/ui/screens.c:2405
+#: src/ui/screens.c:2306
 msgid "Setting the clock needs the power module"
 msgstr ""
 
-#: src/ui/screens.c:2414 src/ui/screens.c:2517
+#: src/ui/screens.c:2315 src/ui/screens.c:2418
 msgid "Date & time"
 msgstr ""
 
 #. TRANSLATORS: the date and time now
-#: src/ui/screens.c:2421
+#: src/ui/screens.c:2322
 msgid "Now"
 msgstr ""
 
-#: src/ui/screens.c:2423
+#: src/ui/screens.c:2324
 msgid "Set the clock"
 msgstr ""
 
-#: src/ui/screens.c:2424
+#: src/ui/screens.c:2325
 msgid "Year"
 msgstr ""
 
-#: src/ui/screens.c:2428
+#: src/ui/screens.c:2329
 msgid "Month"
 msgstr ""
 
-#: src/ui/screens.c:2432
+#: src/ui/screens.c:2333
 msgid "Day"
 msgstr ""
 
-#: src/ui/screens.c:2436
+#: src/ui/screens.c:2337
 msgid "Hour"
 msgstr ""
 
-#: src/ui/screens.c:2440
+#: src/ui/screens.c:2341
 msgid "Minute"
 msgstr ""
 
-#: src/ui/screens.c:2444
+#: src/ui/screens.c:2345
 msgid "Set date and time"
 msgstr ""
 
 #. TRANSLATORS: Settings item that opens the list of languages
-#: src/ui/screens.c:2493
+#: src/ui/screens.c:2394
 msgid "Language"
 msgstr ""
 
-#: src/ui/screens.c:2503
+#: src/ui/screens.c:2404
 msgid "Settings"
 msgstr ""
 
 #. TRANSLATORS: Settings item: check for and install a new RetroStoneOS version
-#: src/ui/screens.c:2516 src/ui/update_ui.c:1269
+#: src/ui/screens.c:2417 src/ui/update_ui.c:1269
 msgid "System update"
 msgstr ""
 
 #. TRANSLATORS: Settings item: find a game by its name in every system
-#: src/ui/screens.c:2520 src/ui/screens.c:2899
+#: src/ui/screens.c:2421 src/ui/screens.c:2800
 msgid "Search all games"
 msgstr ""
 
-#: src/ui/screens.c:2559
+#: src/ui/screens.c:2460
 #, c-format
 msgid "%s is not installed"
 msgstr ""
 
 #. TRANSLATORS: first-boot language picker title (shown in each language as
 #. the cursor moves: keep it short and simple, children read it)
-#: src/ui/screens.c:2619 src/ui/screens.c:2681
+#: src/ui/screens.c:2520 src/ui/screens.c:2582
 msgid "Choose your language"
 msgstr ""
 
 #. TRANSLATORS: title of the search keyboard, with the number of games
 #. that match what is typed so far
-#: src/ui/screens.c:2830
+#: src/ui/screens.c:2731
 #, c-format
 msgid "Search: %s game"
 msgid_plural "Search: %s games"
@@ -2327,260 +2286,260 @@ msgstr[1] ""
 #. TRANSLATORS: title of the search keyboard (nothing typed yet)
 #. TRANSLATORS: game options: find games of this list by name (the
 #. keyboard opens; the list shows the matches as you type)
-#: src/ui/screens.c:2833 src/ui/screens.c:2867 src/ui/screens.c:3649
+#: src/ui/screens.c:2734 src/ui/screens.c:2768 src/ui/screens.c:3550
 msgid "Search this list"
 msgstr ""
 
 #. TRANSLATORS: toast: "Search all games" found nothing; %s is the text searched
-#: src/ui/screens.c:2888
+#: src/ui/screens.c:2789
 #, c-format
 msgid "No game found for \"%s\""
 msgstr ""
 
 #. TRANSLATORS: toast after "Hide this game"; the menu path must match
 #. your translations of Settings, Game lists and Show hidden games
-#: src/ui/screens.c:2920
+#: src/ui/screens.c:2821
 msgid "Game hidden: Settings > Game lists > Show hidden games shows it again"
 msgstr ""
 
 #. TRANSLATORS: after "Delete this game": the saves question is not asked, because
 #. another game file has the same name (the saves belong to both)
-#: src/ui/screens.c:3057 src/ui/screens.c:3106
+#: src/ui/screens.c:2958 src/ui/screens.c:3007
 msgid "Game deleted. Its saves were kept: another game uses the same save files."
 msgstr ""
 
 #. TRANSLATORS: toast after deleting a game and its saves
-#: src/ui/screens.c:3062
+#: src/ui/screens.c:2963
 msgid "Game and saves deleted"
 msgstr ""
 
 #. TRANSLATORS: toast after deleting a game (its saves are kept)
-#: src/ui/screens.c:3065
+#: src/ui/screens.c:2966
 msgid "Game deleted"
 msgstr ""
 
 #. TRANSLATORS: the game file could not be deleted; %s is the system's reason
-#: src/ui/screens.c:3089
+#: src/ui/screens.c:2990
 #, c-format
 msgid "The game could not be deleted (%s)."
 msgstr ""
 
 #. TRANSLATORS: second question after deleting a game
-#: src/ui/screens.c:3118
+#: src/ui/screens.c:3019
 msgid "Also delete its saves and save states?"
 msgstr ""
 
 #. TRANSLATORS: delete confirmation; %s is the game's file name (French
 #. quotes: « %s »)
-#: src/ui/screens.c:3151
+#: src/ui/screens.c:3052
 #, c-format
 msgid "Delete \"%s\" from the SD card?"
 msgstr ""
 
 #. TRANSLATORS: added to the delete confirmation of a multi-disc playlist
-#: src/ui/screens.c:3156
+#: src/ui/screens.c:3057
 msgid "Only this playlist is deleted: the disc files it lists stay on the SD card."
 msgstr ""
 
 #. TRANSLATORS: added to the delete confirmation of a CD image's .cue file
-#: src/ui/screens.c:3158
+#: src/ui/screens.c:3059
 msgid "Only this .cue file is deleted: the track files it lists stay on the SD card."
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short (CANCEL is selected)
-#: src/ui/screens.c:3160
+#: src/ui/screens.c:3061
 msgid "DELETE"
 msgstr ""
 
 #. TRANSLATORS: Rename this game failed; %s is the system's reason
-#: src/ui/screens.c:3414
+#: src/ui/screens.c:3315
 #, c-format
 msgid "The game could not be renamed (%s)."
 msgstr ""
 
 #. TRANSLATORS: Rename this game: the characters a file name cannot have on the card
-#: src/ui/screens.c:3441
+#: src/ui/screens.c:3342
 msgid "A game name cannot start with a dot or contain / \\ : * ? \" < > |"
 msgstr ""
 
 #. TRANSLATORS: Rename this game: the new name is taken
-#: src/ui/screens.c:3448 src/ui/screens.c:3479
+#: src/ui/screens.c:3349 src/ui/screens.c:3380
 msgid "Another game already has this name."
 msgstr ""
 
 #. TRANSLATORS: toast after Rename this game
-#: src/ui/screens.c:3502
+#: src/ui/screens.c:3403
 msgid "Game renamed"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/screens.c:3507
+#: src/ui/screens.c:3408
 msgid "SEARCH"
 msgstr ""
 
 #. TRANSLATORS: after Rename this game
-#: src/ui/screens.c:3510
+#: src/ui/screens.c:3411
 msgid "Look for a cover with the new name now?"
 msgstr ""
 
 #. TRANSLATORS: on-screen keyboard title: the game's new file name
-#: src/ui/screens.c:3539
+#: src/ui/screens.c:3440
 msgid "Rename game"
 msgstr ""
 
-#: src/ui/screens.c:3550
+#: src/ui/screens.c:3451
 msgid "This game is not in the list any more"
 msgstr ""
 
 #. TRANSLATORS: the game is one of the favorites (on/off)
-#: src/ui/screens.c:3641
+#: src/ui/screens.c:3542
 msgid "Favorite"
 msgstr ""
 
 #. TRANSLATORS: core for this game: the one chosen for the whole system
-#: src/ui/screens.c:3656
+#: src/ui/screens.c:3557
 msgid "System default"
 msgstr ""
 
 #. TRANSLATORS: a core (emulator) name, marked as not finished
-#: src/ui/screens.c:3660
+#: src/ui/screens.c:3561
 #, c-format
 msgid "%s (experimental)"
 msgstr ""
 
 #. TRANSLATORS: the default core of a system, with its name
-#: src/ui/screens.c:3665 src/ui/screens.c:3706
+#: src/ui/screens.c:3566 src/ui/screens.c:3607
 #, c-format
 msgid "Default (%s)"
 msgstr ""
 
 #. TRANSLATORS: no core
 #. TRANSLATORS: value: no card in the slot
-#: src/ui/screens.c:3667 src/ui/storage.c:955
+#: src/ui/screens.c:3568 src/ui/storage.c:955
 msgid "none"
 msgstr ""
 
 #. TRANSLATORS: "core" = the emulator used to run the game
-#: src/ui/screens.c:3681
+#: src/ui/screens.c:3582
 msgid "Core for this game"
 msgstr ""
 
 #. TRANSLATORS: %s is a system name ("Core for all Game Boy games")
-#: src/ui/screens.c:3692
+#: src/ui/screens.c:3593
 #, c-format
 msgid "Core for all %s games"
 msgstr ""
 
-#: src/ui/screens.c:3697
+#: src/ui/screens.c:3598
 msgid "Core"
 msgstr ""
 
-#: src/ui/screens.c:3698
+#: src/ui/screens.c:3599
 msgid "none installed"
 msgstr ""
 
 #. TRANSLATORS: start the game
-#: src/ui/screens.c:3731
+#: src/ui/screens.c:3632
 msgid "Launch"
 msgstr ""
 
 #. TRANSLATORS: game options: take the game out of the lists (Settings >
 #. Game lists > Show hidden games brings it back)
-#: src/ui/screens.c:3734
+#: src/ui/screens.c:3635
 msgid "Hide this game"
 msgstr ""
 
 #. TRANSLATORS: game options: delete the game's file from the SD card (asks first)
-#: src/ui/screens.c:3740
+#: src/ui/screens.c:3641
 msgid "Delete this game"
 msgstr ""
 
 #. TRANSLATORS: game options: change the game's file name (covers are found by it)
-#: src/ui/screens.c:3743
+#: src/ui/screens.c:3644
 msgid "Rename this game"
 msgstr ""
 
 #. TRANSLATORS: game options: pick this game's picture from the cover server, or your own
 #. TRANSLATORS: menu title: the pictures for one game
-#: src/ui/screens.c:3747 src/ui/storage.c:2060
+#: src/ui/screens.c:3648 src/ui/storage.c:2002
 msgid "Choose cover"
 msgstr ""
 
 #. TRANSLATORS: game options: the time spent playing this game
-#: src/ui/screens.c:3749
+#: src/ui/screens.c:3650
 msgid "Play time"
 msgstr ""
 
 #. TRANSLATORS: the game's file name
-#: src/ui/screens.c:3752
+#: src/ui/screens.c:3653
 msgid "File"
 msgstr ""
 
 #. TRANSLATORS: storage problem screen (the data partition of the SD card could not be read)
-#: src/ui/screens.c:3782
+#: src/ui/screens.c:3683
 msgid "The SD card reports read errors: it may be failing."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen; %s is a file system name ("ntfs", "ext4")
-#: src/ui/screens.c:3785
+#: src/ui/screens.c:3686
 #, c-format
 msgid "The data partition uses a format this console does not use (%s)."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen; %s is a file system name ("exfat")
-#: src/ui/screens.c:3788
+#: src/ui/screens.c:3689
 #, c-format
 msgid "The data partition (%s) could not be opened: it may be damaged."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen
-#: src/ui/screens.c:3791
+#: src/ui/screens.c:3692
 msgid "The data partition could not be opened: it may be damaged."
 msgstr ""
 
 #. TRANSLATORS: title of the screen shown instead of the menu when the storage
 #. (the SD card's data partition: games, saves) cannot be read
-#: src/ui/screens.c:3810
+#: src/ui/screens.c:3711
 msgid "The storage could not be read"
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: formatted, the console restarts
-#: src/ui/screens.c:3815
+#: src/ui/screens.c:3716
 msgid "Done. Restarting..."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen, while the format runs
-#: src/ui/screens.c:3817
+#: src/ui/screens.c:3718
 msgid "Formatting the storage, please wait. Do not turn the console off."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen, after what happened
-#: src/ui/screens.c:3822
+#: src/ui/screens.c:3723
 msgid "Nothing was erased: your games and saves may still be recoverable. Turn the console off and read the SD card on a PC to copy them."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: the format did not work; %d is its exit code
-#: src/ui/screens.c:3828
+#: src/ui/screens.c:3729
 #, c-format
 msgid "The storage could not be formatted (error %d)."
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: power off, to read the SD card on a computer
-#: src/ui/screens.c:3847
+#: src/ui/screens.c:3748
 msgid "Turn off (to back up on a PC)"
 msgstr ""
 
 #. TRANSLATORS: storage problem screen: erase the data partition and start again
-#: src/ui/screens.c:3849
+#: src/ui/screens.c:3750
 msgid "Format the storage (erases everything)"
 msgstr ""
 
-#: src/ui/screens.c:3926
+#: src/ui/screens.c:3827
 msgid "FORMAT"
 msgstr ""
 
 #. TRANSLATORS: the second question before formatting the storage
-#: src/ui/screens.c:3930
+#: src/ui/screens.c:3831
 msgid "Erase everything on the storage? All games, saves and settings on it are lost. This cannot be undone."
 msgstr ""
 
@@ -2655,7 +2614,7 @@ msgid "The secure connection failed. Check the date and time (Settings > Date & 
 msgstr ""
 
 #. TRANSLATORS: game covers failed
-#: src/ui/storage.c:380 src/ui/storage.c:2024
+#: src/ui/storage.c:380 src/ui/storage.c:1966
 msgid "The storage is full."
 msgstr ""
 
@@ -2801,7 +2760,7 @@ msgid "Game covers: downloading in the background"
 msgstr ""
 
 #. TRANSLATORS: a storage task or cover download is still running
-#: src/ui/storage.c:773 src/ui/storage.c:2047
+#: src/ui/storage.c:773 src/ui/storage.c:1989
 msgid "Please wait: another task is still running."
 msgstr ""
 
@@ -3073,7 +3032,7 @@ msgid "Connect to WiFi first (Settings > Network), then try again."
 msgstr ""
 
 #. TRANSLATORS: Settings > Game lists > Download game covers
-#: src/ui/storage.c:1403 src/ui/storage.c:2181
+#: src/ui/storage.c:1403 src/ui/storage.c:2123
 msgid "All your games already have a picture."
 msgstr ""
 
@@ -3085,11 +3044,11 @@ msgid "Download pictures for %d games (%d systems) from the libretro thumbnail s
 msgstr ""
 
 #. TRANSLATORS: a picture style, in a sentence and after a name in Choose cover
-#: src/ui/storage.c:1416 src/ui/storage.c:1856
+#: src/ui/storage.c:1416 src/ui/storage.c:1798
 msgid "box art"
 msgstr ""
 
-#: src/ui/storage.c:1416 src/ui/storage.c:1856
+#: src/ui/storage.c:1416 src/ui/storage.c:1798
 msgid "title screen"
 msgstr ""
 
@@ -3105,76 +3064,76 @@ msgid "%d multi-disc games grouped: each is one entry now. Change discs in the i
 msgstr ""
 
 #. TRANSLATORS: a game's Choose cover: type words to look for
-#: src/ui/storage.c:1830
+#: src/ui/storage.c:1772
 msgid "Search by name..."
 msgstr ""
 
 #. TRANSLATORS: Choose cover without a network
-#: src/ui/storage.c:1838
+#: src/ui/storage.c:1780
 msgid "Connect to WiFi to search"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: section header; %s: the words typed
-#: src/ui/storage.c:1843
+#: src/ui/storage.c:1785
 #, c-format
 msgid "Found for \"%s\""
 msgstr ""
 
 #. TRANSLATORS: Choose cover: section header: the names that look like the game's
-#: src/ui/storage.c:1847
+#: src/ui/storage.c:1789
 msgid "Closest names"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: this picture is being downloaded
-#: src/ui/storage.c:1853
+#: src/ui/storage.c:1795
 msgid "downloading..."
 msgstr ""
 
 #. TRANSLATORS: Choose cover: the search found nothing close
-#: src/ui/storage.c:1861
+#: src/ui/storage.c:1803
 msgid "Nothing similar found"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: section header
-#: src/ui/storage.c:1865
+#: src/ui/storage.c:1807
 msgid "Other"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: how to use a picture of your own
-#: src/ui/storage.c:1867
+#: src/ui/storage.c:1809
 msgid "Use my own picture..."
 msgstr ""
 
 #. TRANSLATORS: Choose cover: delete this game's picture
-#: src/ui/storage.c:1870
+#: src/ui/storage.c:1812
 msgid "Remove the picture"
 msgstr ""
 
 #. TRANSLATORS: toast after Choose cover > Remove the picture
-#: src/ui/storage.c:1926
+#: src/ui/storage.c:1868
 msgid "Picture removed"
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Use my own picture: the drives
-#: src/ui/storage.c:1939
+#: src/ui/storage.c:1881
 msgid "internal storage: "
 msgstr ""
 
-#: src/ui/storage.c:1940
+#: src/ui/storage.c:1882
 msgid "SD card: "
 msgstr ""
 
-#: src/ui/storage.c:1941
+#: src/ui/storage.c:1883
 msgid "M.2 drive: "
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Search by name: keyboard title
-#: src/ui/storage.c:1962
+#: src/ui/storage.c:1904
 msgid "Search covers"
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Use my own picture; %s: the file name, then the folder
-#: src/ui/storage.c:1968
+#: src/ui/storage.c:1910
 #, c-format
 msgid ""
 "Copy a picture (PNG, or JPG) named\n"
@@ -3184,41 +3143,41 @@ msgid ""
 "from a computer. It is shown instead of a downloaded one; 640 x 480 looks like the RetroStone games."
 msgstr ""
 
-#: src/ui/storage.c:1974
+#: src/ui/storage.c:1916
 msgid "REMOVE"
 msgstr ""
 
 #. TRANSLATORS: Choose cover > Remove the picture
-#: src/ui/storage.c:1977
+#: src/ui/storage.c:1919
 msgid "Remove this game's picture?"
 msgstr ""
 
 #. TRANSLATORS: toast after choosing a picture in Choose cover
-#: src/ui/storage.c:2013
+#: src/ui/storage.c:1955
 msgid "Picture saved"
 msgstr ""
 
-#: src/ui/storage.c:2016 src/ui/transfer_ui.c:1231
+#: src/ui/storage.c:1958 src/ui/transfer_ui.c:1231
 msgid "REPLACE"
 msgstr ""
 
 #. TRANSLATORS: Choose cover: the player put a picture there, and picks one of the list
-#: src/ui/storage.c:2020
+#: src/ui/storage.c:1962
 msgid "This game has a picture of your own. Replace it with the one from the list? Your picture is deleted."
 msgstr ""
 
 #. TRANSLATORS: Choose cover: the download failed
-#: src/ui/storage.c:2027
+#: src/ui/storage.c:1969
 msgid "The picture could not be downloaded."
 msgstr ""
 
 #. TRANSLATORS: menu title: Settings > Game lists > Choose missing covers
-#: src/ui/storage.c:2185
+#: src/ui/storage.c:2127
 msgid "Games without a picture"
 msgstr ""
 
 #. TRANSLATORS: Choose missing covers: the list shows 90 games; %d more are not shown
-#: src/ui/storage.c:2197
+#: src/ui/storage.c:2139
 #, c-format
 msgid "%d more (give these a picture first)"
 msgstr ""
@@ -4305,11 +4264,11 @@ msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short: continue the saved game /
 #. start the game from the beginning
-#: src/ui/ui.c:741 src/ui/ui.c:935
+#: src/ui/ui.c:741 src/ui/ui.c:945
 msgid "RESUME"
 msgstr ""
 
-#: src/ui/ui.c:742 src/ui/ui.c:936
+#: src/ui/ui.c:742 src/ui/ui.c:946
 msgid "START FRESH"
 msgstr ""
 
@@ -4330,110 +4289,110 @@ msgstr ""
 msgid "Resume %s?"
 msgstr ""
 
-#: src/ui/ui.c:837 src/ui/ui.c:940
+#: src/ui/ui.c:837 src/ui/ui.c:950
 msgid "No emulator is installed for this system."
 msgstr ""
 
-#: src/ui/ui.c:950
+#: src/ui/ui.c:960
 msgid "Files are being copied. Wait for the copy to finish, or cancel it."
 msgstr ""
 
-#: src/ui/ui.c:974
+#: src/ui/ui.c:984
 msgid "Resume where you left off?"
 msgstr ""
 
 #. TRANSLATORS: dialog buttons, uppercase, short
-#: src/ui/ui.c:1173
+#: src/ui/ui.c:1183
 msgid "SETTINGS"
 msgstr ""
 
-#: src/ui/ui.c:1196
+#: src/ui/ui.c:1206
 #, c-format
 msgid "Controller connected: %s"
 msgstr ""
 
-#: src/ui/ui.c:1199
+#: src/ui/ui.c:1209
 #, c-format
 msgid "Controller removed: %s"
 msgstr ""
 
 #. TRANSLATORS: %s is the controller's name; "Settings > Controls" is
 #. the menu path: use your translations of "Settings" and "Controls"
-#: src/ui/ui.c:1209 src/ui/ui.c:1216
+#: src/ui/ui.c:1219 src/ui/ui.c:1226
 #, c-format
 msgid "New controller: %s (Settings > Controls)"
 msgstr ""
 
-#: src/ui/ui.c:1213
+#: src/ui/ui.c:1223
 #, c-format
 msgid "New controller: %s. Configure it in Settings > Controls?"
 msgstr ""
 
 #. TRANSLATORS: first boot, "Preparing your console": %s is a system name
-#: src/ui/ui.c:1271
+#: src/ui/ui.c:1281
 #, c-format
 msgid "Reading %s games"
 msgstr ""
 
 #. TRANSLATORS: first boot, while the game lists are read
-#: src/ui/ui.c:1395
+#: src/ui/ui.c:1405
 msgid "Preparing your console..."
 msgstr ""
 
-#: src/ui/ui.c:1667
+#: src/ui/ui.c:1677
 #, c-format
 msgid "Battery low (%d %%)"
 msgstr ""
 
-#: src/ui/ui.c:1676
+#: src/ui/ui.c:1686
 msgid "Battery empty, saving..."
 msgstr ""
 
-#: src/ui/ui.c:1681
+#: src/ui/ui.c:1691
 msgid "Restarting..."
 msgstr ""
 
 #. TRANSLATORS: the console is hot and runs slower to cool down
-#: src/ui/ui.c:1690
+#: src/ui/ui.c:1700
 msgid "Hot, slowing down"
 msgstr ""
 
 #. TRANSLATORS: charge screen (the console is off, on the charger)
-#: src/ui/ui.c:1733
+#: src/ui/ui.c:1743
 msgid "Charging"
 msgstr ""
 
-#: src/ui/ui.c:1738
+#: src/ui/ui.c:1748
 msgid "Fully charged"
 msgstr ""
 
-#: src/ui/ui.c:1740
+#: src/ui/ui.c:1750
 msgid "Charger unplugged"
 msgstr ""
 
-#: src/ui/ui.c:1743
+#: src/ui/ui.c:1753
 msgid "Not charging"
 msgstr ""
 
 #. TRANSLATORS: the big battery percentage of the charge screen ("80%")
 #. TRANSLATORS: battery level in the help bar ("%d %%" in French)
-#: src/ui/ui.c:1756 src/ui/widgets.c:750
+#: src/ui/ui.c:1766 src/ui/widgets.c:750
 #, c-format
 msgctxt "battery"
 msgid "%d%%"
 msgstr ""
 
 #. TRANSLATORS: charge screen: time until the battery is full (hours, minutes)
-#: src/ui/ui.c:1763
+#: src/ui/ui.c:1773
 #, c-format
 msgid "Full in %d h %02d min"
 msgstr ""
 
-#: src/ui/ui.c:1769
+#: src/ui/ui.c:1779
 msgid "Press the power button to start"
 msgstr ""
 
-#: src/ui/ui.c:1780
+#: src/ui/ui.c:1790
 msgid "Battery very low: plug in the charger"
 msgstr ""
 

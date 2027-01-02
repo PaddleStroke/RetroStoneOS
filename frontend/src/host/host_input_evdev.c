@@ -460,6 +460,13 @@ void hin_set_dpad_to_analog(int port, bool on)
 		E.dpad_to_analog = on;
 }
 
+void hin_set_stick_to_dpad(int port, bool on)
+{
+	/* not in this fallback (see the top of the file) */
+	(void)port;
+	(void)on;
+}
+
 const char *hin_load_remap(const char *system, const char *game)
 {
 	(void)system;

@@ -343,6 +343,10 @@ msgstr "%s (stick)"
 msgid "D-pad as left stick (P1)"
 msgstr "D-pad als linker stick (S1)"
 
+#. TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick
+msgid "Stick as D-pad"
+msgstr "Stick als D-pad"
+
 msgctxt "d-pad"
 msgid "Up"
 msgstr "Omhoog"

@@ -446,7 +446,8 @@ bool ui_data_problem_busy(const struct ui *ui);
  *  - ui_game_add_playtime(): seconds played, added to the game's play time
  *    (gamedb.tsv, saved now; "playtime" lines of the game process).
  *  - ui_game_set_option(): "scale" / "cpu" changed in the in-game menu:
- *    saved for this game.
+ *    saved for this game; "stick_dpad": saved for the system, in the
+ *    settings (stick_dpad.<system>).
  */
 int ui_recent_games(struct ui *ui, struct ui_recent_game *out, int max);
 void ui_switch_to(struct ui *ui, const char *system, const char *rom_path, const char *core);

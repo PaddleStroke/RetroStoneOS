@@ -82,6 +82,7 @@ The child writes lines on `--status-fd N` (fd 3 from `host_launch()`): `error <m
 `running <game>`, `autostate <bytes> <ms>` (the `.state.auto` was written at exit: `res.auto_state_saved`, section
 7.1), `poweroff`; batch 2: `playtime <s>` (the total play time of this run, every `--playtime-report` s (300) and
 at exit: `res.playtime_s`), `setting scale|cpu <value>` (changed in the in-game menu, to be kept for this game),
+`setting stick_dpad 0|1` (the same, kept for the system),
 `switch <n>` (the game switcher's choice: `res.switch_to`). `host_launch_opts.on_status(kind, arg, user)` gets
 each line as it comes (main.c saves the play time as it grows).
 
@@ -682,6 +683,11 @@ the input layer; the host only consumes its hotkey queue:
 **N64 without a stick**: `input_set_dpad_to_analog(port, true)` for every port without an analog source (also a toggle
 on the Controls page).
 
+**The stick as the d-pad** (Controls page, "Stick as D-pad", off by default): `input_set_stick_to_dpad()` on every port. The
+left stick presses the d-pad from 50 % until it is back under 35 %, a diagonal presses two, the real d-pad wins on its
+axis, and the core reads a centred stick. Kept per system in settings.ini (`stick_dpad.<system> = 1`): N64, PlayStation,
+Doom and others use the stick themselves.
+
 **Fast-forward** (Select+R2 toggles it; also the menu's Fast-forward item, `host_set_ff()`): N runs of the core per
 shown frame, N = `ff_speed` (2..4, default 3; `--ff-speed`). Only the last run is shown; the audio of every run is
 dropped and the ring gets silence, so the sound is muted while it lasts (no pitch-shifted chipmunk sound, no ring
@@ -729,7 +735,7 @@ UI navigation (key repeat). Pages:
 - **Benchmark**: how many settings, the estimated time, "Start benchmark" (section 18). **Benchmark results** (opened
   by itself after a benchmark): the runs in rank order with speed and effective fps, "Use this for this game",
   "Resume game"; the status line gives the report's path.
-- **Controls**: players 1-4 (pad name, stick), "D-pad as left stick (P1)", the core's input descriptors for P1.
+- **Controls**: players 1-4 (pad name, stick), "D-pad as left stick (P1)", "Stick as D-pad", the core's input descriptors for P1.
 
 A: select, B/Start: back (resume from the main page), L/R: page up/down. On close the game surface is restored and
 the pacing restarts from zero. `rsos-run --menu-shot FILE.png` renders the main and options pages without a display.

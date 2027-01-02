@@ -826,6 +826,52 @@ static void consumed_analog(void)
 	rig_close(&r);
 }
 
+/* The left stick as the d-pad, for games without a stick (issue #59). */
+static void stick_as_dpad(void)
+{
+	const uint16_t up = BTN_MASK(IN_UP), down = BTN_MASK(IN_DOWN), left = BTN_MASK(IN_LEFT),
+		right = BTN_MASK(IN_RIGHT);
+	struct rig r;
+
+	puts("input: the left stick as the d-pad");
+	rig_open(&r);
+	r.in.mode = INPUT_MODE_GAME;
+	for (int a = ABS_X; a <= ABS_Y; a++) {
+		r.ext.ax[a] = (struct axmap){ AX_STICK, 0, (int8_t)(a == ABS_Y), false, false };
+		r.ext.absinfo[a] = (struct input_absinfo){ .minimum = -32768, .maximum = 32767 };
+	}
+	r.ext.key_map[BTN_DPAD_LEFT] = IN_LEFT;
+	axis(&r, ABS_X, 32767);
+	CHECK(!input_port_buttons(&r.in, 1) && input_port_analog(&r.in, 1, 0, 0) > 0x7f00,
+	      "off: the stick is a stick");
+	input_set_stick_to_dpad(&r.in, 1, true);
+	CHECK(input_port_buttons(&r.in, 1) == right && !input_port_analog(&r.in, 1, 0, 0),
+	      "on: right, and the stick reads centred");
+	axis(&r, ABS_Y, -32768);
+	CHECK(input_port_buttons(&r.in, 1) == (up | right), "a diagonal presses two");
+	key(&r, true, BTN_DPAD_LEFT, 1);
+	CHECK(input_port_buttons(&r.in, 1) == (up | left), "the d-pad wins: never left and right at once");
+	key(&r, true, BTN_DPAD_LEFT, 0);
+	axis(&r, ABS_Y, 0);
+	axis(&r, ABS_X, 15000);
+	CHECK(input_port_buttons(&r.in, 1) == right, "pressed until 35 %");
+	axis(&r, ABS_X, 11000);
+	CHECK(!input_port_buttons(&r.in, 1), "then released");
+	axis(&r, ABS_X, 15000);
+	CHECK(!input_port_buttons(&r.in, 1), "and pressed again only from 50 %: a resting stick does nothing");
+	axis(&r, ABS_X, 0);
+	axis(&r, ABS_Y, 32767);
+	r.in.remap[IN_DOWN] = IN_B;
+	CHECK(input_port_buttons(&r.in, 1) == BTN_MASK(IN_B), "a remap of the d-pad counts for it too");
+	r.in.remap[IN_DOWN] = IN_DOWN;
+	CHECK(input_port_buttons(&r.in, 1) == down && !input_port_buttons(&r.in, 0), "only on its own port");
+	input_set_dpad_to_analog(&r.in, 1, true);
+	key(&r, true, BTN_DPAD_LEFT, 1);
+	CHECK(input_port_buttons(&r.in, 1) == down && input_port_analog(&r.in, 1, 0, 0) == -0x7fff,
+	      "with \"D-pad as left stick\" too: the two change places");
+	rig_close(&r);
+}
+
 /* N64 without a stick: the host turns the d-pad mode on, then the player's own
  * n64.ini is read. */
 static void remap_dpad_mode(void)
@@ -1255,6 +1301,7 @@ int main(void)
 	n64_pad();
 	known_pads();
 	consumed_analog();
+	stick_as_dpad();
 	remap_dpad_mode();
 	classify();
 	pad_comes_back();

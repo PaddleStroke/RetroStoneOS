@@ -16,7 +16,8 @@
  * is left), controls, benchmark (start) and benchmark results ("Use this").
  * Scaling and the CPU profile changed here are sent to the menu process
  * ("setting scale|cpu <value>" status lines) when the menu closes, which
- * keeps them for this game (gamedb.tsv).
+ * keeps them for this game (gamedb.tsv). "Stick as D-pad" goes the same way
+ * ("setting stick_dpad 0|1") and is kept for the system (settings.ini).
  */
 #include <drm_fourcc.h>
 #include <poll.h>
@@ -60,7 +61,7 @@ enum page { PG_MAIN = 0, PG_OPTIONS, PG_CONTROLS, PG_BENCH, PG_BENCH_RESULTS };
 enum item_id {
 	IT_RESUME, IT_SAVE, IT_LOAD, IT_DISC, IT_RESET, IT_OPTIONS, IT_SCALE, IT_FPS,
 	IT_FF, IT_CONTROLS, IT_EXIT, IT_BENCH, IT_BENCH_GO, IT_BENCH_USE,
-	IT_OPT_SAVE_GAME, IT_OPT_SAVE_SYS, IT_OPT_RESET, IT_DPAD_ANALOG, IT_INFO, IT_CPU,
+	IT_OPT_SAVE_GAME, IT_OPT_SAVE_SYS, IT_OPT_RESET, IT_DPAD_ANALOG, IT_STICK_DPAD, IT_INFO, IT_CPU,
 	/* Core option i is IT_OPT_BASE + i: this range must stay last (review
 	 * F-H3: IT_DPAD_ANALOG and IT_INFO used to equal options #1 and #2). */
 	IT_OPT_BASE = 1000,
@@ -101,6 +102,7 @@ static struct {
 	/* per-game settings when the menu opened: a change is reported to the
 	 * menu UI when it closes (saved for this game) */
 	int scale0;
+	bool stick_dpad0;      /* this one is saved for the system */
 	char cpu0[16];
 } M;
 
@@ -269,6 +271,8 @@ static void build(void)
 			add(IT_INFO, l, v);
 		}
 		add_t(IT_DPAD_ANALOG, N_("D-pad as left stick (P1)"), on_off(M.dpad_analog, t, sizeof(t)));
+		/* TRANSLATORS: in-game menu > Controls: on = the analog stick works as the D-pad, for games without a stick */
+		add_t(IT_STICK_DPAD, N_("Stick as D-pad"), on_off(H.stick_dpad, t, sizeof(t)));
 		for (int i = 0; i < H.ndesc; i++) {
 			/* the buttons' printed names are not translated, the d-pad
 			 * directions are */
@@ -521,6 +525,11 @@ static void change(int dir)
 		M.dpad_analog = !M.dpad_analog;
 		hin_set_dpad_to_analog(0, M.dpad_analog);
 		break;
+	case IT_STICK_DPAD:
+		H.stick_dpad = !H.stick_dpad;
+		for (int p = 0; p < HOST_MAX_PORTS; p++)
+			hin_set_stick_to_dpad(p, H.stick_dpad);
+		break;
 	default:
 		if (is_option(it->id))
 			opts_step(it->id - IT_OPT_BASE, dir);
@@ -626,6 +635,7 @@ static void activate(void)
 	case IT_FPS:
 	case IT_FF:
 	case IT_DPAD_ANALOG:
+	case IT_STICK_DPAD:
 	default:
 		change(+1);
 		return;
@@ -651,6 +661,7 @@ static void autosave(void)
 static void settings_snapshot(void)
 {
 	M.scale0 = H.scale;
+	M.stick_dpad0 = H.stick_dpad;
 	hstrlcpy(M.cpu0, H.cpu_profile, sizeof(M.cpu0));
 }
 
@@ -660,6 +671,8 @@ static void settings_report(void)
 		host_setting_changed("scale", scale_key(H.scale));
 	if (strcmp(H.cpu_profile, M.cpu0))
 		host_setting_changed("cpu", H.cpu_profile);
+	if (H.stick_dpad != M.stick_dpad0)
+		host_setting_changed("stick_dpad", H.stick_dpad ? "1" : "0");
 	settings_snapshot();
 }
 
