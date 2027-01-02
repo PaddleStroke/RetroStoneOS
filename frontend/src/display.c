@@ -2532,6 +2532,19 @@ static void handle_drm(void)
 	drmHandleEvent(D.fd, &ev);
 }
 
+/*
+ * A flip that completed since the events were last handled, without waiting
+ * (only DRM events, no hotplug handling): for callers that skip a frame when
+ * the screen is busy. The flip usually completes while the core runs.
+ */
+static void read_flip(void)
+{
+	struct pollfd pfd = { D.fd, POLLIN, 0 };
+
+	if (D.flip_pending && poll(&pfd, 1, 0) > 0 && (pfd.revents & POLLIN))
+		handle_drm();
+}
+
 /* Waits for the outstanding flip (only DRM events, no hotplug handling). */
 static void drain_flip(int timeout_ms)
 {
@@ -3664,6 +3677,7 @@ const struct display_surface *display_get_surface(void)
 
 bool display_flip_pending(void)
 {
+	read_flip();
 	return D.flip_pending;
 }
 
@@ -3837,6 +3851,7 @@ static int free_or_steal(void)
 int display_begin_frame(int timeout_ms)
 {
 	int64_t end = timeout_ms >= 0 ? display_now_ms() + timeout_ms : 0;
+	bool looked = false;
 
 	if (!D.inited || !D.surf_set)
 		return -EINVAL;
@@ -3867,8 +3882,14 @@ int display_begin_frame(int timeout_ms)
 			if (timeout_ms >= 0) {
 				int64_t l = end - display_now_ms();
 
-				if (l <= 0)
-					return -ETIMEDOUT;
+				if (l <= 0) {
+					/* the flip may be done, its event not read yet */
+					if (looked)
+						return -ETIMEDOUT;
+					looked = true;
+					read_flip();
+					continue;
+				}
 				left = (int)l;
 			}
 			r = display_wait_events(left);

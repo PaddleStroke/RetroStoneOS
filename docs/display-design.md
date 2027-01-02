@@ -376,7 +376,7 @@ forced (`no_hw_scale`, `rsos-kmstest --no-scale`):
 | `display_set_game_surface(max_w, max_h, fmt, flags)` | allocate the surface and pick the strategy; returns `display_surface` (buffers with stride, frame and max size, `hw_scaled`, `direct`, `plane_format`, dst rect) |
 | `display_set_frame_size(w, h)` | change the frame size inside the capacity, no modeset |
 | `display_set_scaling(mode, aspect)` | aspect / integer / stretch, image aspect ratio |
-| `display_begin_frame(timeout)` | index of the buffer to draw into; waits for vsync when both buffers are busy |
+| `display_begin_frame(timeout)` | index of the buffer to draw into; waits for vsync when both buffers are busy (0: never waits, but sees a flip that has completed) |
 | `display_present()` | queue the drawn frame for the next vblank |
 | `display_present_copy(src, pitch)` / `display_present_frame(src, w, h, pitch)` | libretro-style copy + convert + present |
 | `display_output()` | output type (LCD/HDMI), connector name, EDID monitor name, mode, exact refresh (mHz), measured refresh (mHz, §3.1), CRTC and plane |

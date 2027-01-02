@@ -315,6 +315,57 @@ void cv_blit_rgb(struct canvas *c, int dx, int dy, int dw, int dh, const uint8_t
 /* Pixel (x, y) of the turned frame comes from s[x * sx + y * sy]. In tiles:
  * a quarter turn reads a column per line, one cache line for each pixel. */
 #define ROT_TILE 16
+
+#if defined(__ARM_NEON) || defined(__ARM_NEON__)
+#include <arm_neon.h>
+
+/* A quarter turn of 8x8 pixels of 16 bits: source row x (at s + x * sx)
+ * becomes column x. sy < 0: the rows are read from their other end. */
+static inline void rotate_8x8(uint16_t *d, ptrdiff_t dw, const uint16_t *s, ptrdiff_t sx, ptrdiff_t sy)
+{
+	uint16x8x2_t a, b, c, e;
+	uint32x4x2_t p, q, r, t;
+	uint16x8_t v[8];
+
+	if (sy < 0) {           /* the last line first */
+		s -= 7;
+		d += 7 * dw;
+		dw = -dw;
+	}
+	a = vtrnq_u16(vld1q_u16(s), vld1q_u16(s + sx));
+	b = vtrnq_u16(vld1q_u16(s + 2 * sx), vld1q_u16(s + 3 * sx));
+	c = vtrnq_u16(vld1q_u16(s + 4 * sx), vld1q_u16(s + 5 * sx));
+	e = vtrnq_u16(vld1q_u16(s + 6 * sx), vld1q_u16(s + 7 * sx));
+	p = vtrnq_u32(vreinterpretq_u32_u16(a.val[0]), vreinterpretq_u32_u16(b.val[0]));
+	q = vtrnq_u32(vreinterpretq_u32_u16(a.val[1]), vreinterpretq_u32_u16(b.val[1]));
+	r = vtrnq_u32(vreinterpretq_u32_u16(c.val[0]), vreinterpretq_u32_u16(e.val[0]));
+	t = vtrnq_u32(vreinterpretq_u32_u16(c.val[1]), vreinterpretq_u32_u16(e.val[1]));
+#define ROT_HALF(n, hi, x, y) v[n] = vreinterpretq_u16_u32(vcombine_u32(vget_##hi##_u32(x), vget_##hi##_u32(y)))
+	ROT_HALF(0, low, p.val[0], r.val[0]);
+	ROT_HALF(1, low, q.val[0], t.val[0]);
+	ROT_HALF(2, low, p.val[1], r.val[1]);
+	ROT_HALF(3, low, q.val[1], t.val[1]);
+	ROT_HALF(4, high, p.val[0], r.val[0]);
+	ROT_HALF(5, high, q.val[0], t.val[0]);
+	ROT_HALF(6, high, p.val[1], r.val[1]);
+	ROT_HALF(7, high, q.val[1], t.val[1]);
+#undef ROT_HALF
+	for (int y = 0; y < 8; y++)
+		vst1q_u16(d + y * dw, v[y]);
+}
+
+/* A quarter turn of a 16 bit frame whose sides are multiples of 8. */
+static void rotate_neon(uint16_t *d, int dw, int dh, const uint16_t *s, ptrdiff_t sx, ptrdiff_t sy)
+{
+	for (int ty = 0; ty < dh; ty += ROT_TILE)
+		for (int tx = 0; tx < dw; tx += ROT_TILE)
+			for (int y = ty; y < dh && y < ty + ROT_TILE; y += 8)
+				for (int x = tx; x < dw && x < tx + ROT_TILE; x += 8)
+					rotate_8x8(d + (ptrdiff_t)y * dw + x, dw, s + x * sx + y * sy, sx, sy);
+}
+#define ROT_NEON 1
+#endif
+
 #define ROTATE(type) do { \
 	const type *s = (const type *)(const void *)first; \
 	type *d = dst; \
@@ -358,6 +409,12 @@ void frame_rotate(void *dst, const void *src, int w, int h, int pitch, int bpp, 
 		sy = line;
 		break;
 	}
+#ifdef ROT_NEON
+	if (bpp == 2 && (turns & 1) && !(w & 7) && !(h & 7)) {
+		rotate_neon(dst, dw, dh, (const uint16_t *)(const void *)first, sx, sy);
+		return;
+	}
+#endif
 	if (bpp == 4)
 		ROTATE(uint32_t);
 	else
