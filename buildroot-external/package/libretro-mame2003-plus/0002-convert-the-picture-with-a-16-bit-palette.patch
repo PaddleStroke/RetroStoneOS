@@ -1,0 +1,86 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] convert the picture with a 16-bit palette
+
+Games with a palette get their picture converted to RGB565 in every frame, and
+each pixel was put together from its 32-bit colour again. The palette is now
+kept in RGB565 too. Only colours that the core marked as changed are converted,
+and only in frames in which the palette changed.
+
+Picture, sound and saved games are unchanged.
+---
+--- a/src/mame2003/video.c
++++ b/src/mame2003/video.c
+@@ -272,12 +272,37 @@
+    *to = video_palette[*from];
+ }
+ 
++/* The palette as RGB565, one entry for every value a 16-bit pixel can have */
++static uint16_t video_palette565[65536];
++
++/* Only the colours that the core marked as changed are converted. All of them
++ * are marked when a game starts. (With artwork, the other reader of this list,
++ * the picture has 32-bit colours and does not come here.) */
++static void update_palette565(struct mame_display *display)
++{
++   const rgb_t *palette = display->game_palette;
++   unsigned entries = display->game_palette_entries;
++   unsigned i, j;
++
++   if (entries > 65536)
++      entries = 65536;
++
++   for (i = 0; i < entries; i += 32)
++   {
++      if (!display->game_palette_dirty[i / 32])
++         continue;
++      display->game_palette_dirty[i / 32] = 0;
++
++      for (j = i; j < i + 32 && j < entries; j++)
++         video_palette565[j] = (palette[j] & 0x00F80000) >> 8 | /* red */
++                               (palette[j] & 0x0000FC00) >> 5 | /* green */
++                               (palette[j] & 0x000000F8) >> 3;  /* blue */
++   }
++}
++
+ static INLINE void pix_convert_palto565(uint16_t *from, uint16_t *to)
+ {
+-   const uint32_t color = video_palette[*from];
+-   *to = (color & 0x00F80000) >> 8 | /* red */
+-         (color & 0x0000FC00) >> 5 | /* green */
+-         (color & 0x000000F8) >> 3;  /* blue */
++   *to = video_palette565[*from];
+ }
+ 
+ static void frame_convert(struct mame_display *display)
+@@ -311,8 +336,18 @@
+          for (y = 0; y < h; y++)\
+          {\
+             if (!FLIP_X)\
+-               for (x = 0; x < w; x++)\
++            {\
++               for (x = w; x >= 4; x -= 4)\
++               {\
++                  CONVERT_FUNC(&in[0], &out[0]);\
++                  CONVERT_FUNC(&in[1], &out[1]);\
++                  CONVERT_FUNC(&in[2], &out[2]);\
++                  CONVERT_FUNC(&in[3], &out[3]);\
++                  in += 4; out += 4;\
++               }\
++               for (; x > 0; x--)\
+                   CONVERT_FUNC(in++, out++);\
++            }\
+             else\
+                for (x = 0; x < w; x++)\
+                   CONVERT_FUNC(in--, out++);\
+@@ -445,7 +480,11 @@
+ 
+       /* Update the palette */
+       if (display->changed_flags & GAME_PALETTE_CHANGED)
++      {
+          video_palette = display->game_palette;
++         if (video_palette && video_conversion_type == VCT_PALTO565)
++            update_palette565(display);
++      }
+ 
+       /* Update the game bitmap */
+       if (video_cb)
