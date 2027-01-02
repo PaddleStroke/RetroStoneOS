@@ -12,3 +12,5 @@ buildroot-external/package/libretro-fbneo/0001-*.patch -text
 *.otf binary
 # patches a source file with CRLF line ends
 buildroot-external/package/libretro-picodrive/0001-*.patch -text
+# reverb.c has CRLF line ends, so this patch must keep them
+/buildroot-external/package/libretro-pcsx-rearmed/0003-*.patch -text
