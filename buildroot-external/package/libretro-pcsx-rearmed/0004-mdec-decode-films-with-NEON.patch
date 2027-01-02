@@ -1,0 +1,270 @@
+From: 8BCraft <pierrelouis.boyer@gmail.com>
+Subject: [PATCH] mdec: decode films with NEON
+
+The inverse DCT and the two colour conversions of the film decoder, four
+columns or eight pixels at a time. Same result as the C code, bit for bit.
+---
+diff --git a/libpcsxcore/mdec.c b/libpcsxcore/mdec.c
+index 18b8566..3bcb71b 100644
+--- a/libpcsxcore/mdec.c
++++ b/libpcsxcore/mdec.c
+@@ -87,6 +87,7 @@ static inline void fillrow(int *blk, int val) {
+ 		= blk[4] = blk[5] = blk[6] = blk[7] = val;
+ }
+ 
++#if !defined(__ARM_NEON) && !defined(__ARM_NEON__)
+ static void idct(int *block,int used_col) {
+ 	int tmp0, tmp1, tmp2, tmp3, tmp4, tmp5, tmp6, tmp7;
+ 	int z5, z10, z11, z12, z13;
+@@ -206,6 +207,7 @@ static void idct(int *block,int used_col) {
+ 		}
+ 	}
+ }
++#endif // !NEON
+ 
+ // mdec0: command register
+ #define MDEC0_STP			0x02000000
+@@ -270,6 +272,11 @@ static void iqtab_init(int *iqtab, const unsigned char *iq_y) {
+ 
+ #define	MDEC_END_OF_DATA	0xfe00
+ 
++#if defined(__ARM_NEON) || defined(__ARM_NEON__)
++#define MDEC_NEON
++#include "mdec_neon.h"
++#endif
++
+ static const unsigned short *rl2blk(int *blk, const unsigned short *mdec_rl) {
+ 	int i, k, q_scale, rl, used_col;
+  	int *iqtab;
+@@ -296,7 +303,11 @@ static const unsigned short *rl2blk(int *blk, const unsigned short *mdec_rl) {
+ 			// zigzag transformation
+ 			blk[zscan[k]] = SCALER(RLE_VAL(rl) * iqtab[k] * q_scale, AAN_EXTRA);
+ 			// keep track of used columns to speed up the idtc
++#ifdef MDEC_NEON
++			used_col |= 1 << (zscan[k] & 7);
++#else
+ 			used_col |= (zscan[k] > 7) ? 1 << (zscan[k] & 7) : 0;
++#endif
+ 		}
+ 
+ 		if (k == 0) used_col = -1;
+@@ -305,7 +316,11 @@ static const unsigned short *rl2blk(int *blk, const unsigned short *mdec_rl) {
+ 		// at least one non zero cofficient in the rows 1-7
+ 		// single coefficients in row 0 are treted specially 
+ 		// in the idtc function
++#ifdef MDEC_NEON
++		idct_neon(blk, used_col);
++#else
+ 		idct(blk, used_col);
++#endif
+ 		blk += DSIZE2;
+ 	}
+ 	return mdec_rl;
+@@ -377,6 +392,12 @@ static inline void yuv2rgb15(int *blk, unsigned short *image) {
+ 	int *Crblk = blk;
+ 	int *Cbblk = blk + DSIZE2;
+ 
++#ifdef MDEC_NEON
++	if (!Config.Mdec) {
++		yuv2rgb15_neon(blk, image, mdec.reg0 & MDEC0_STP);
++		return;
++	}
++#endif
+ 	if (!Config.Mdec) {
+ 		for (y = 0; y < 16; y += 2, Crblk += 4, Cbblk += 4, Yblk += 8, image += 24) {
+ 			if (y == 8) Yblk += DSIZE2;
+@@ -436,6 +457,12 @@ static void yuv2rgb24(int *blk, u8 *image) {
+ 	int *Crblk = blk;
+ 	int *Cbblk = blk + DSIZE2;
+ 
++#ifdef MDEC_NEON
++	if (!Config.Mdec) {
++		yuv2rgb24_neon(blk, image);
++		return;
++	}
++#endif
+ 	if (!Config.Mdec) {
+ 		for (y = 0; y < 16; y += 2, Crblk += 4, Cbblk += 4, Yblk += 8, image += 8 * 3 * 3) {
+ 			if (y == 8) Yblk += DSIZE2;
+diff --git a/libpcsxcore/mdec_neon.h b/libpcsxcore/mdec_neon.h
+new file mode 100644
+index 0000000..0dd3252
+--- /dev/null
++++ b/libpcsxcore/mdec_neon.h
+@@ -0,0 +1,176 @@
++/*
++ * mdec.c idct() and yuv2rgb24/15() for NEON, bit-exact with the C versions.
++ *
++ * This work is licensed under the terms of GNU GPL version 2 or later.
++ * See the COPYING file in the top-level directory.
++ *
++ * The shortcuts of the C idct() for empty columns and rows give the same
++ * numbers as the full calculation, so they are only needed for speed: here
++ * 4 columns (rows) cost as much as one.
++ */
++#include <arm_neon.h>
++
++#define MULSQ(v, c) vshrq_n_s32(vmulq_n_s32(v, c), AAN_CONST_BITS)
++
++// 4 idcts of 8 points at once
++static inline __attribute__((always_inline)) void idct_1d_x4(int32x4_t p[8])
++{
++	int32x4_t z5, z10, z11, z12, z13;
++	int32x4_t t0, t1, t2, t3, t4, t5, t6, t7;
++
++	z10 = vaddq_s32(p[0], p[4]);
++	z11 = vsubq_s32(p[0], p[4]);
++	z13 = vaddq_s32(p[2], p[6]);
++	z12 = vsubq_s32(MULSQ(vsubq_s32(p[2], p[6]), FIX_1_414213562), z13);
++	t0 = vaddq_s32(z10, z13);
++	t3 = vsubq_s32(z10, z13);
++	t1 = vaddq_s32(z11, z12);
++	t2 = vsubq_s32(z11, z12);
++
++	z13 = vaddq_s32(p[3], p[5]);
++	z10 = vsubq_s32(p[3], p[5]);
++	z11 = vaddq_s32(p[1], p[7]);
++	z12 = vsubq_s32(p[1], p[7]);
++	t7 = vaddq_s32(z11, z13);
++	z5 = vmulq_n_s32(vsubq_s32(z12, z10), FIX_1_847759065);
++	t6 = vsubq_s32(vshrq_n_s32(vmlaq_n_s32(z5, z10, FIX_2_613125930),
++		AAN_CONST_BITS), t7);
++	t5 = vsubq_s32(MULSQ(vsubq_s32(z11, z13), FIX_1_414213562), t6);
++	t4 = vaddq_s32(vshrq_n_s32(vsubq_s32(vmulq_n_s32(z12, FIX_1_082392200), z5),
++		AAN_CONST_BITS), t5);
++
++	p[0] = vaddq_s32(t0, t7);
++	p[7] = vsubq_s32(t0, t7);
++	p[1] = vaddq_s32(t1, t6);
++	p[6] = vsubq_s32(t1, t6);
++	p[2] = vaddq_s32(t2, t5);
++	p[5] = vsubq_s32(t2, t5);
++	p[4] = vaddq_s32(t3, t4);
++	p[3] = vsubq_s32(t3, t4);
++}
++
++static inline void idct_cols_x4(int *b)
++{
++	int32x4_t p[8];
++	int i;
++	for (i = 0; i < 8; i++)
++		p[i] = vld1q_s32(b + i * DSIZE);
++	idct_1d_x4(p);
++	for (i = 0; i < 8; i++)
++		vst1q_s32(b + i * DSIZE, p[i]);
++}
++
++static inline void idct_rows_x4(int *b)
++{
++	int32x4_t p[8];
++	int32x4x2_t t;
++	int i;
++	for (i = 0; i < 2; i++) {
++		int32x4_t r0 = vld1q_s32(b + i * 4 + DSIZE * 0);
++		int32x4_t r1 = vld1q_s32(b + i * 4 + DSIZE * 1);
++		int32x4_t r2 = vld1q_s32(b + i * 4 + DSIZE * 2);
++		int32x4_t r3 = vld1q_s32(b + i * 4 + DSIZE * 3);
++		int32x4x2_t u = vtrnq_s32(r0, r1);
++		t = vtrnq_s32(r2, r3);
++		p[i * 4 + 0] = vcombine_s32(vget_low_s32(u.val[0]), vget_low_s32(t.val[0]));
++		p[i * 4 + 1] = vcombine_s32(vget_low_s32(u.val[1]), vget_low_s32(t.val[1]));
++		p[i * 4 + 2] = vcombine_s32(vget_high_s32(u.val[0]), vget_high_s32(t.val[0]));
++		p[i * 4 + 3] = vcombine_s32(vget_high_s32(u.val[1]), vget_high_s32(t.val[1]));
++	}
++	idct_1d_x4(p);
++	for (i = 0; i < 2; i++) {
++		int32x4x2_t u = vtrnq_s32(p[i * 4 + 0], p[i * 4 + 1]);
++		t = vtrnq_s32(p[i * 4 + 2], p[i * 4 + 3]);
++		vst1q_s32(b + i * 4 + DSIZE * 0, vcombine_s32(vget_low_s32(u.val[0]), vget_low_s32(t.val[0])));
++		vst1q_s32(b + i * 4 + DSIZE * 1, vcombine_s32(vget_low_s32(u.val[1]), vget_low_s32(t.val[1])));
++		vst1q_s32(b + i * 4 + DSIZE * 2, vcombine_s32(vget_high_s32(u.val[0]), vget_high_s32(t.val[0])));
++		vst1q_s32(b + i * 4 + DSIZE * 3, vcombine_s32(vget_high_s32(u.val[1]), vget_high_s32(t.val[1])));
++	}
++}
++
++// used_col: -1 for only the DC coefficient, else a mask of the columns with
++// anything but the DC coefficient
++static void idct_neon(int *block, int used_col)
++{
++	int i;
++	if (used_col == -1) {
++		int32x4_t v = vdupq_n_s32(block[0]);
++		for (i = 0; i < DSIZE2; i += 4)
++			vst1q_s32(block + i, v);
++		return;
++	}
++	idct_cols_x4(block);
++	if (used_col & 0xf0) // else all zero
++		idct_cols_x4(block + 4);
++	idct_rows_x4(block);
++	idct_rows_x4(block + DSIZE * 4);
++}
++
++// the chroma part of 8 pixels (4 Cr, 4 Cb), each value doubled
++static inline __attribute__((always_inline)) void yuv_chroma_x4(const int *Crblk,
++	int32_t bias_, int32x4x2_t *r, int32x4x2_t *g, int32x4x2_t *b)
++{
++	int32x4_t bias = vdupq_n_s32(bias_);
++	int32x4_t cr = vld1q_s32(Crblk), cb = vld1q_s32(Crblk + DSIZE2), t;
++	t = vmlaq_n_s32(bias, cr, 1434);
++	*r = vzipq_s32(t, t);
++	t = vmlaq_n_s32(vmlaq_n_s32(bias, cb, -351), cr, -728);
++	*g = vzipq_s32(t, t);
++	t = vmlaq_n_s32(bias, cb, 1807);
++	*b = vzipq_s32(t, t);
++}
++
++// (y + c) >> 16, + ofs without wrapping (the C version adds it after the shift)
++#define YUV_ADD(yl, yh, c, ofs) \
++	vqaddq_s16(vcombine_s16(vshrn_n_s32(vaddq_s32(yl, c.val[0]), 16), \
++				vshrn_n_s32(vaddq_s32(yh, c.val[1]), 16)), ofs)
++
++static void yuv2rgb24_neon(const int *blk, u8 *image)
++{
++	const int16x8_t ofs = vdupq_n_s16(128 << 4);
++	int x, y, l;
++	for (y = 0; y < 8; y++, image += 16 * 3 * 2) {
++		const int *Yblk = blk + DSIZE2 * 2 + (y & 4) * (DSIZE2 / 4) + y * 16;
++		for (x = 0; x < 2; x++) {
++			int32x4x2_t r, g, b;
++			yuv_chroma_x4(blk + y * 8 + x * 4, 1 << 19, &r, &g, &b);
++			for (l = 0; l < 2; l++) {
++				const int *Y = Yblk + x * DSIZE2 + l * 8;
++				int32x4_t yl = vshlq_n_s32(vld1q_s32(Y), 10);
++				int32x4_t yh = vshlq_n_s32(vld1q_s32(Y + 4), 10);
++				uint8x8x3_t o;
++				o.val[0] = vqshrun_n_s16(YUV_ADD(yl, yh, r, ofs), 4);
++				o.val[1] = vqshrun_n_s16(YUV_ADD(yl, yh, g, ofs), 4);
++				o.val[2] = vqshrun_n_s16(YUV_ADD(yl, yh, b, ofs), 4);
++				vst3_u8(image + l * 16 * 3 + x * 8 * 3, o);
++			}
++		}
++	}
++}
++
++static void yuv2rgb15_neon(const int *blk, u16 *image, int stp)
++{
++	const int16x8_t ofs = vdupq_n_s16(16 << 7);
++	uint16x8_t a = vdupq_n_u16(stp ? 0x8000 : 0);
++	int x, y, l;
++	for (y = 0; y < 8; y++, image += 16 * 2) {
++		const int *Yblk = blk + DSIZE2 * 2 + (y & 4) * (DSIZE2 / 4) + y * 16;
++		for (x = 0; x < 2; x++) {
++			int32x4x2_t r, g, b;
++			yuv_chroma_x4(blk + y * 8 + x * 4, 1 << 22, &r, &g, &b);
++			for (l = 0; l < 2; l++) {
++				const int *Y = Yblk + x * DSIZE2 + l * 8;
++				int32x4_t yl = vshlq_n_s32(vld1q_s32(Y), 10);
++				int32x4_t yh = vshlq_n_s32(vld1q_s32(Y + 4), 10);
++				// clamped to 0..31 in the top 5 bits
++				uint16x8_t r5 = vqshluq_n_s16(YUV_ADD(yl, yh, r, ofs), 4);
++				uint16x8_t g5 = vqshluq_n_s16(YUV_ADD(yl, yh, g, ofs), 4);
++				uint16x8_t b5 = vqshluq_n_s16(YUV_ADD(yl, yh, b, ofs), 4);
++				uint16x8_t o = vshrq_n_u16(b5, 1);
++				o = vsriq_n_u16(o, g5, 6);
++				o = vsriq_n_u16(o, r5, 11);
++				vst1q_u16(image + l * 16 + x * 8, vorrq_u16(o, a));
++			}
++		}
++	}
++}
