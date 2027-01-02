@@ -1,0 +1,150 @@
+From: RetroStoneOS <noreply@retrostoneos>
+Subject: [PATCH] m68000: read opcodes directly from mapped memory
+
+The C core of the 68000 (the one in use, the option for Cyclone is off by
+default) fetched every opcode word through M68KFetchWord(), a call into
+another file. m68k_fetch_word() does the same test of the same memory map in
+place, and only calls for addresses without a page. The map is set by
+c68000_intf.cpp (builds with Cyclone) or m68000_intf.cpp (all the others).
+
+The cheat search callback was also called for every instruction, as an empty
+function when there is none. It is now only called when it is set.
+
+Picture, sound and saved games are unchanged.
+---
+--- a/src/cpu/c68000_intf.cpp
++++ b/src/cpu/c68000_intf.cpp
+@@ -44,6 +44,7 @@
+ 
+ INT32 nSekCount = -1;							// Number of allocated 68000s
+ struct SekExt *SekExt[SEK_MAX] = { NULL, }, *pSekExt = NULL;
++extern "C" { UINT8 **pSekFetchMap = NULL; }				// Code pages of the open cpu, for m68kconf.h
+ 
+ INT32 nSekActive = -1;								// The cpu which is currently being emulated
+ INT32 nSekCyclesTotal, nSekCyclesScanline, nSekCyclesSegment, nSekCyclesDone, nSekCyclesToDo;
+@@ -53,7 +54,8 @@
+ INT32 nSekCyclesToDoCache[SEK_MAX], nSekm68k_ICount[SEK_MAX];
+ INT32 nSekCPUOffsetAddress[SEK_MAX];
+ 
+-static UINT32 nSekAddressMask[SEK_MAX], nSekAddressMaskActive;
++static UINT32 nSekAddressMask[SEK_MAX];
++extern "C" { UINT32 nSekAddressMaskActive; }
+ 
+ cpu_core_config SekConfig =
+ {
+@@ -1049,6 +1051,7 @@
+ 		nSekActive = i;
+ 
+ 		pSekExt = SekExt[nSekActive];						// Point to cpu context
++		pSekFetchMap = pSekExt->MemMap + SEK_WADD * 2;
+ 
+ 		nSekAddressMaskActive = nSekAddressMask[nSekActive];
+ 
+--- a/src/cpu/m68000_intf.cpp
++++ b/src/cpu/m68000_intf.cpp
+@@ -26,6 +26,7 @@
+ 
+ INT32 nSekCount = -1;							// Number of allocated 68000s
+ struct SekExt *SekExt[SEK_MAX] = { NULL, }, *pSekExt = NULL;
++extern "C" { UINT8 **pSekFetchMap = NULL; }				// Code pages of the open cpu, for m68kconf.h
+ 
+ INT32 nSekActive = -1;								// The cpu which is currently being emulated
+ INT32 nSekCyclesTotal, nSekCyclesScanline, nSekCyclesSegment, nSekCyclesDone, nSekCyclesToDo;
+@@ -35,7 +36,8 @@
+ INT32 nSekCyclesToDoCache[SEK_MAX], nSekm68k_ICount[SEK_MAX];
+ INT32 nSekCPUOffsetAddress[SEK_MAX];
+ 
+-static UINT32 nSekAddressMask[SEK_MAX], nSekAddressMaskActive;
++static UINT32 nSekAddressMask[SEK_MAX];
++extern "C" { UINT32 nSekAddressMaskActive; }
+ 
+ cpu_core_config SekConfig =
+ {
+@@ -1356,6 +1358,7 @@
+ 		nSekActive = i;
+ 
+ 		pSekExt = SekExt[nSekActive];						// Point to cpu context
++		pSekFetchMap = pSekExt->MemMap + SEK_WADD * 2;
+ 
+ 		nSekAddressMaskActive = nSekAddressMask[nSekActive];
+ 
+--- a/src/cpu/m68000_intf.h
++++ b/src/cpu/m68000_intf.h
+@@ -22,14 +22,14 @@
+ #endif
+ 
+ // Number of bits used for each page in the fast memory map
+-#define SEK_BITS		(10)					// 10 = 0x0400 page size
++#define SEK_BITS		(10)					// 10 = 0x0400 page size (also in m68k/m68kconf.h)
+ #define SEK_PAGE_COUNT  (1 << (24 - SEK_BITS))	// Number of pages
+ #define SEK_SHIFT		(SEK_BITS)				// Shift value = page bits
+ #define SEK_PAGE_SIZE	(1 << SEK_BITS)			// Page size
+ #define SEK_PAGEM		(SEK_PAGE_SIZE - 1)
+ #define SEK_WADD		(SEK_PAGE_COUNT)		// Value to add for write section = Number of pages
+ #define SEK_MASK		(SEK_WADD - 1)
+-#define SEK_MAXHANDLER	(10)						// Max. number of handlers for memory access
++#define SEK_MAXHANDLER	(10)						// Max. number of handlers for memory access (also in m68k/m68kconf.h)
+ 
+ #if SEK_MAXHANDLER < 1
+  #error At least one set of handlers for memory access must be used.
+--- a/src/cpu/m68k/m68kconf.h
++++ b/src/cpu/m68k/m68kconf.h
+@@ -261,7 +261,23 @@
+ #define m68k_read_pcrelative_32(address) M68KFetchLong(address)
+ 
+ /* Read data immediately following the PC */
++#if defined LSB_FIRST
++/* Plain memory is read right here (1 KB pages, see FIND_F and FetchWord in c68000_intf.cpp) */
++extern unsigned char **pSekFetchMap;
++extern unsigned int nSekAddressMaskActive;
++
++static __inline unsigned int m68k_fetch_word(unsigned int a)
++{
++	unsigned int m = a & nSekAddressMaskActive;
++	unsigned char *pr = pSekFetchMap[m >> 10];
++
++	if ((size_t)pr >= 10 && !(m & 1)) return *(unsigned short *)(pr + (m & 0x3ff));
++	return M68KFetchWord(a);
++}
++#define m68k_read_immediate_16(address) m68k_fetch_word(address)
++#else
+ #define m68k_read_immediate_16(address) M68KFetchWord(address)
++#endif
+ #define m68k_read_immediate_32(address) M68KFetchLong(address)
+ 
+ /* Memory access for the disassembler */
+--- a/src/cpu/m68k/m68kcpu.c
++++ b/src/cpu/m68k/m68kcpu.c
+@@ -463,12 +463,11 @@
+ }
+ #endif	
+ 
+-static int dummy_insn_cb(int unused) { (void)unused; return 0; }
+-static int (*insn_cb)(int) = dummy_insn_cb;
++static int (*insn_cb)(int) = NULL;
+ 
+ // caveat: only works on singular 68k.  stops on: address error, cpu sleeps / timeslice hacking
+ void m68k_set_insn_cb(int (*cbf)(int)) {
+-	insn_cb = (!cbf) ? dummy_insn_cb : cbf;
++	insn_cb = cbf;
+ }
+ 
+ /* Interrupt acknowledge */
+@@ -831,7 +830,7 @@
+ 	m68ki_check_interrupts();
+ 
+ 
+-	insn_cb(insn_cycles - GET_CYCLES());
++	if (insn_cb) insn_cb(insn_cycles - GET_CYCLES());
+ 
+ 	/* Make sure we're not stopped */
+ 	if(!CPU_STOPPED)
+@@ -868,7 +867,7 @@
+ 			/* Trace m68k_exception, if necessary */
+ 			m68ki_exception_if_trace(); /* auto-disable (see m68kcpu.h) */
+ 
+-			insn_cb(insn_cycles - GET_CYCLES()); // dink
++			if (insn_cb) insn_cb(insn_cycles - GET_CYCLES()); // dink
+ 		} while(GET_CYCLES() > 0 && !m68ki_cpu.end_run);
+ 
+ 		/* set previous PC to current PC for the next entry into the loop */
